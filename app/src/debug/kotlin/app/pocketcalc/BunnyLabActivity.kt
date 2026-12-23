@@ -67,7 +67,11 @@ import kotlinx.coroutines.withTimeoutOrNull
 class BunnyLabActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { BunnyLab() }
+        // A 3D run asked for from adb: see Mochi3DTest.kt.
+        val run = if (intent.getStringExtra("run") == "mochi3d") {
+            Mochi3DRun(intent.getBooleanExtra("brain", false), intent.getBooleanExtra("talk", false), intent.getIntExtra("seconds", 60), auto = true, intent.getIntExtra("maxfps", 60))
+        } else null
+        setContent { BunnyLab(run) }
     }
 }
 
@@ -76,11 +80,17 @@ private val Panel = Color(0xFF241B33)
 private val Ink = Color(0xFFF7F0FB)
 
 @Composable
-private fun BunnyLab() {
+private fun BunnyLab(mochi3dRun: Mochi3DRun? = null) {
     // The speed test takes the whole screen, and the bunny's frame loop stops while it runs, so it doesn't skew the timing.
     var speedTest by remember { mutableStateOf(false) }
     if (speedTest) {
         SpeedTestScreen { speedTest = false }
+        return
+    }
+    // So does the Filament Mochi's test (Mochi3DTest.kt).
+    var mochi3d by remember { mutableStateOf(mochi3dRun != null) }
+    if (mochi3d) {
+        Mochi3DTestScreen(mochi3dRun) { mochi3d = false }
         return
     }
     val context = LocalContext.current
@@ -215,7 +225,7 @@ private fun BunnyLab() {
         }
 
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Buttons(listOf("Speed test" to { speedTest = true }, (if (in3d) "show 2D" else "show 3D") to { in3d = !in3d }, "face us" to { turn = 0f }))
+            Buttons(listOf("Speed test" to { speedTest = true }, (if (in3d) "show 2D" else "show 3D") to { in3d = !in3d }, "face us" to { turn = 0f }, "Mochi 3D" to { mochi3d = true }))
             Label("Moves")
             Buttons(Anim.entries.map { it.id to { motion.play(it) } })
             Label("Rare moments")

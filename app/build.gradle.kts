@@ -138,6 +138,9 @@ dependencies {
     implementation(libs.camerax.camera2)
     implementation(libs.camerax.lifecycle)
     implementation(libs.camerax.view)
+    // Mochi in 3D: Filament renders her and gltfio plays her clips (assets/pet/mochi.glb).
+    implementation(libs.filament.android)
+    implementation(libs.gltfio.android)
     torBinary(libs.tor.android) { artifact { type = "aar" } }
 
     coreLibraryDesugaring(libs.desugar.jdk.libs)
