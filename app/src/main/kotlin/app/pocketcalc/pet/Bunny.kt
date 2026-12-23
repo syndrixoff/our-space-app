@@ -97,11 +97,7 @@ class Bunny private constructor(private val art: SvgArt) {
     /** Draws [pose] with the ground under the feet at [ground]; [height] is the bunny's height on screen in pixels. */
     fun draw(scope: DrawScope, pose: BunnyPose, ground: Offset, height: Float) {
         val now = pose.timeMs
-        if (pose.face != face) {
-            previousFace = face
-            face = pose.face
-            faceChangedAt = now
-        }
+        track(pose)
         val s = height / 900f
         with(scope) {
             withTransform({
@@ -154,6 +150,51 @@ class Bunny private constructor(private val art: SvgArt) {
         }
     }
 
+    /** Notes a change of face, so the new one can arrive behind a quick blink. */
+    private fun track(pose: BunnyPose) {
+        if (pose.face != face) {
+            previousFace = face
+            face = pose.face
+            faceChangedAt = pose.timeMs
+        }
+    }
+
+    /**
+     * Only her face, in the art's coordinates and without the head's own motion: cheeks, eyes, brows and mouth, as
+     * [draw] does them (blinks, glances, a new face arriving behind a blink, the mouth opening). The 3D bunny wears
+     * this as a texture on the front of her head.
+     */
+    fun drawFace(scope: DrawScope, pose: BunnyPose) {
+        val now = pose.timeMs
+        track(pose)
+        with(scope) {
+            val glow = (pose.blush * face.blush).coerceIn(0f, 2.2f)
+            scale(1f + (glow - 1f).coerceAtLeast(0f) * 0.25f, pivot = Offset(400f, 506f)) { drawSvg(cheeks, alpha = glow.coerceAtMost(1f)) }
+            val change = ((now - faceChangedAt) / FADE_MS).coerceIn(0f, 1f)
+            if (change < 0.5f) eyes(previousFace, pose, change * 2f) else eyes(face, pose, (1f - change) * 2f)
+            if (change < 1f) features(previousFace, pose, 1f - change)
+            features(face, pose, change)
+        }
+    }
+
+    /** What [drawFace] would draw now, as numbers: when they change, the face needs drawing again. */
+    fun faceKey(pose: BunnyPose): Long {
+        track(pose)
+        val change = ((pose.timeMs - faceChangedAt) / FADE_MS).coerceIn(0f, 1f)
+        var key = face.ordinal.toLong() * 31 + previousFace.ordinal
+        fun mix(v: Float, steps: Float) {
+            key = key * 131 + (v * steps).toInt()
+        }
+        mix(change, 20f)
+        mix(pose.blink, 24f)
+        mix(pose.lookX, 18f)
+        mix(pose.lookY, 18f)
+        mix(pose.mouthOpen, 24f)
+        mix(pose.blush, 16f)
+        if (face == BunnyFace.EATING) key = key * 3 + (pose.timeMs / 170) % 2
+        return key
+    }
+
     private fun DrawScope.arms(pose: BunnyPose) {
         arm(armLeft, pose.armLeft, pose.armUpLeft, 300f, 1f)
         arm(armRight, -pose.armRight, pose.armUpRight, 500f, -1f)
@@ -166,11 +207,11 @@ class Bunny private constructor(private val art: SvgArt) {
         }
     }
 
-    /** The head's own motion: its nod, lean and sideways move, a bob a beat behind the breathing, following the eyes. */
+    /** The head's own motion: its nod, lean and sideways move, a bob a beat behind the breathing, turning after the eyes. */
     private inline fun DrawScope.head(pose: BunnyPose, draw: DrawScope.() -> Unit) {
         withTransform({
-            translate(pose.headX + pose.lookX * 4f, pose.headNod + pose.headBob * 3.5f)
-            rotate(pose.headTilt + pose.lookX * 2.5f + sin(pose.timeMs / 1900.0).toFloat() * 1.2f, pivot = Offset(400f, 575f))
+            translate(pose.headX + pose.gazeX * 4f, pose.headNod + pose.headBob * 3.5f + pose.gazeY * 2f)
+            rotate(pose.headTilt + pose.gazeX * 2.5f + sin(pose.timeMs / 1900.0).toFloat() * 1.2f, pivot = Offset(400f, 575f))
         }) { draw() }
     }
 

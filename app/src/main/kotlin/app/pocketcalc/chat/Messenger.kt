@@ -2,6 +2,8 @@ package app.pocketcalc.chat
 
 import android.content.ContentValues
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Base64
@@ -12,10 +14,13 @@ import app.pocketcalc.call.CallSignal
 import kotlin.math.abs
 import app.pocketcalc.data.MessageStore
 import app.pocketcalc.pairing.Invite
+import app.pocketcalc.pairing.PairCode
+import app.pocketcalc.pairing.PairRequest
 import app.pocketcalc.transport.NonceJournal
 import app.pocketcalc.transport.PeerAuth
 import app.pocketcalc.transport.TorTransport
 import java.io.File
+import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
@@ -102,6 +107,7 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
     val live: StateFlow<Long> = _live
     private var retry: ScheduledFuture<*>? = null
     @Volatile private var tor: TorTransport? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
     @Volatile private var closed = false
 
     private val _changes = MutableStateFlow(0L)
@@ -130,6 +136,22 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
     /** The partner's care for the pet as it arrives, so the pet can react live while you're both looking. */
     val partnerPet: SharedFlow<PetEvent> = _partnerPet
 
+    // Pairing with one scan (PairRequest): a request that arrived while the Pair screen was open, and our own waiting.
+    @Volatile private var openToRequests = false
+    @Volatile private var asking: Invite? = null
+    @Volatile private var askingName: String? = null
+    /** Someone who scanned this phone's code, asking to pair: by the name they sent (null if they sent none). */
+    class PairAsk(val name: String?)
+    private val _pairingAsk = MutableStateFlow<PairAsk?>(null)
+    /** Someone asking to pair, until it's answered ([answerPairing]) or the Pair screen closes. */
+    val pairingAsk: StateFlow<PairAsk?> = _pairingAsk
+    @Volatile private var awaitingAnswer = false
+    // Bumped by each request and by cancelling, so a request still retrying knows to stop.
+    @Volatile private var pairAttempt = 0
+    private val _pairAnswer = MutableStateFlow<Boolean?>(null)
+    /** After asking to pair ([requestPairing]): true once they accept, false if they decline. */
+    val pairAnswer: StateFlow<Boolean?> = _pairAnswer
+
     private val _places = MutableStateFlow(0L)
     /** Bumps when the partner's shared location changes or stops. */
     val places: StateFlow<Long> = _places
@@ -149,6 +171,37 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
         partner()?.let { transport.pin(it.deviceId.toString(), it.authKey) }
         tor = transport
         transport.start()
+        watchNetwork()
+    }
+
+    /**
+     * Tells Tor whenever the phone moves to another network (Wi-Fi to mobile data, or back) or loses it, so it rebuilds
+     * its connections at once; when they're back, [onReady] sends anything waiting.
+     */
+    private fun watchNetwork() {
+        val connectivity = context.getSystemService(ConnectivityManager::class.java) ?: return
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            private var current: Network? = null
+            private var lost = false
+
+            override fun onAvailable(network: Network) {
+                // The first call is the network it starts on: nothing has changed yet.
+                if ((current != null && current != network) || lost) tor?.networkChanged(true)
+                current = network
+                lost = false
+            }
+
+            override fun onLost(network: Network) {
+                if (network != current) return
+                current = null
+                lost = true
+                tor?.networkChanged(false)
+            }
+        }
+        runCatching {
+            connectivity.registerDefaultNetworkCallback(callback)
+            networkCallback = callback
+        }
     }
 
     /** Retries the outbox now, e.g. when the phone wakes from deep sleep. */
@@ -437,6 +490,8 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
 
     fun close() {
         closed = true
+        networkCallback?.let { callback -> runCatching { context.getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(callback) } }
+        networkCallback = null
         worker.shutdownNow()
         pinger.shutdownNow()
         signals.shutdownNow()
@@ -458,14 +513,48 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
 
     // Pairing
 
-    /** This phone's invite as text (also shown as a QR code), or null until Tor has an onion address. */
-    fun myInvite(): String? {
-        val onion = tor?.onion?.takeIf { it.isNotEmpty() } ?: return null
-        val signed = Protocol.invite(signal, identity, onion).sign(identity.authSeed)
-        return Base64.encodeToString(signed, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
+    /** This phone's pairing code as text (shown as a QR code), or null until Tor has an onion address. */
+    fun myCode(): String? {
+        val signed = myInviteBytes() ?: return null
+        return PairCode.of(Invite.parse(signed), signed).encode()
     }
 
-    /** Checks the partner's invite and starts the session. Throws [IllegalArgumentException] with a user-facing reason. */
+    private fun myInviteBytes(): ByteArray? {
+        val onion = tor?.onion?.takeIf { it.isNotEmpty() } ?: return null
+        return Protocol.invite(signal, identity, onion).sign(identity.authSeed)
+    }
+
+    // Names, in the vault: the one you go by (sent when pairing), and what you call your partner here.
+
+    fun myName(): String? = meta(MY_NAME)
+
+    fun setMyName(name: String?) = setMeta(MY_NAME, PairRequest.cleanName(name))
+
+    /** What you call your partner on this phone: the name they sent when you paired, until you change it. */
+    fun contactName(): String? = meta(CONTACT_NAME)
+
+    fun setContactName(name: String?) {
+        setMeta(CONTACT_NAME, PairRequest.cleanName(name))
+        changed()
+    }
+
+    /** Your partner's name to show: what you call them, else the name from an imported chat; null if neither. */
+    fun partnerName(): String? = contactName() ?: meta(IMPORTED_NAME)
+
+    private fun meta(key: String): String? = db.rawQuery("SELECT value FROM meta WHERE key = ?", arrayOf(key)).use { if (it.moveToFirst()) it.getString(0) else null }
+
+    private fun setMeta(key: String, value: String?) {
+        if (value == null) {
+            db.delete("meta", "key = ?", arrayOf(key))
+        } else {
+            db.insertWithOnConflict("meta", null, ContentValues().apply {
+                put("key", key)
+                put("value", value)
+            }, net.zetetic.database.sqlcipher.SQLiteDatabase.CONFLICT_REPLACE)
+        }
+    }
+
+    /** Checks the partner's full invite (an older, long code) and starts the session. Throws [IllegalArgumentException] with a user-facing reason. */
     @Synchronized
     fun pair(text: String) {
         val bytes = try {
@@ -478,6 +567,11 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
         } catch (invalid: Exception) {
             throw IllegalArgumentException("That code is damaged or was tampered with.")
         }
+        pairWith(invite)
+    }
+
+    @Synchronized
+    private fun pairWith(invite: Invite) {
         require(invite.deviceId != identity.deviceId) { "That's your own code. Scan your partner's." }
         val existing = partner()
         require(existing == null || existing.deviceId == invite.deviceId) { "This app is already paired with someone." }
@@ -505,6 +599,189 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
         changed()
     }
 
+    /** While the Pair screen is open, someone who scans this phone's code may ask to pair. Closing it drops any request. */
+    fun openForPairing(open: Boolean) {
+        openToRequests = open
+        if (!open) {
+            asking = null
+            askingName = null
+            _pairingAsk.value = null
+        }
+    }
+
+    /**
+     * Pairs with one scan: asks their phone to pair, with this phone's invite and name. Their reply carries their full
+     * invite, used only if it matches the code's fingerprint; then they're pinned here. Returns true if they had
+     * scanned this phone's code too, so it's done; otherwise [pairAnswer] says when they answer. Throws
+     * [IllegalArgumentException] for a bad code or reply, or [IOException] if their phone couldn't be asked, and then
+     * nothing is kept. Takes up to a couple of minutes over Tor: call off the main thread.
+     */
+    fun requestPairing(text: String): Boolean {
+        val code = PairCode.decode(text) ?: return requestWithInvite(text)
+        require(code.deviceId != identity.deviceId) { "That's your own code. Scan your partner's." }
+        val existing = partner()
+        require(existing == null || existing.deviceId == code.deviceId) { "This app is already paired with someone." }
+        var paired = false
+        val attempt = ++pairAttempt
+        try {
+            readyTor()
+            val mine = myInviteBytes() ?: throw IOException("no address yet")
+            _pairAnswer.value = null
+            awaitingAnswer = true
+            val reply = askTheirPhone(code.onionHost, PairRequest.body(code.deviceId, mine, myName()), attempt)
+            // Their full invite, which must be the very one their code was made from.
+            val theirs = PairRequest.inviteIn(reply) ?: throw IOException("no invite in the reply")
+            require(code.matches(theirs)) { "Their phone answered with different keys from its code. Pair again, face to face." }
+            val invite = runCatching { Invite.parse(theirs) }.getOrNull()?.takeIf { it.deviceId == code.deviceId && it.onionHost == code.onionHost }
+                ?: throw IllegalArgumentException("Their phone's answer was damaged. Try again.")
+            pairWith(invite)
+            paired = existing == null
+            PairRequest.nameIn(reply)?.let { if (contactName() == null) setContactName(it) }
+            return finish(reply)
+        } catch (failed: Exception) {
+            awaitingAnswer = false
+            if (paired) unpair()
+            throw failed
+        }
+    }
+
+    /** An older code that carries the whole invite: pinned straight from it, then asked the same way. */
+    private fun requestWithInvite(text: String): Boolean {
+        pair(text)
+        val partner = partner() ?: throw IOException("not paired")
+        val attempt = ++pairAttempt
+        try {
+            readyTor()
+            val mine = myInviteBytes() ?: throw IOException("no address yet")
+            _pairAnswer.value = null
+            awaitingAnswer = true
+            val reply = askTheirPhone(partner.onion, PairRequest.body(partner.deviceId, mine, myName()), attempt)
+            PairRequest.nameIn(reply)?.let { if (contactName() == null) setContactName(it) }
+            return finish(reply)
+        } catch (failed: Exception) {
+            awaitingAnswer = false
+            unpair()
+            throw failed
+        }
+    }
+
+    /**
+     * Sends the request to their phone, trying again for a few minutes: a phone that has only just started (a fresh
+     * install, or a new network) takes a minute or two to be reachable over Tor. Stops if pairing is cancelled. A
+     * refusal ends it at once, with the likely reason.
+     */
+    private fun askTheirPhone(onion: String, body: ByteArray, attempt: Int): ByteArray {
+        val deadline = SystemClock.elapsedRealtime() + PAIR_RETRY_MS
+        var wait = 3_000L
+        while (true) {
+            if (attempt != pairAttempt) throw IOException("cancelled")
+            try {
+                return readyTor().post(onion, PeerAuth.PAIR_PATH, body, PAIR_TIMEOUT_MS)
+            } catch (failed: IOException) {
+                if (failed.message?.startsWith("partner refused") == true) {
+                    throw IllegalArgumentException("Their phone turned the request away. Make sure its Pair screen is open, and it isn't paired already.")
+                }
+                if (SystemClock.elapsedRealtime() + wait > deadline) throw failed
+                Thread.sleep(wait)
+                wait = minOf(wait * 2, 15_000L)
+            }
+        }
+    }
+
+    /** Done if they'd already scanned us too; otherwise waiting for their answer. */
+    private fun finish(reply: ByteArray): Boolean {
+        if (PairRequest.parseAnswer(reply) == true) {
+            awaitingAnswer = false
+            return true
+        }
+        if (!PairRequest.isWaiting(reply)) throw IOException("unexpected reply")
+        return false
+    }
+
+    /** Stops asking, or waiting for their answer: forgets them, as if their code had never been scanned. */
+    fun cancelPairing() {
+        pairAttempt++
+        if (!awaitingAnswer) return
+        awaitingAnswer = false
+        unpair()
+    }
+
+    /**
+     * Answers the request to pair ([pairingAsk]). Accepting pins them exactly as if their code had been scanned here,
+     * and saves them as [saveAs] (or the name they sent); either way they're told, with this phone's name. Throws
+     * [IllegalArgumentException] if this phone can't pair with them. Call off the main thread.
+     */
+    fun answerPairing(accept: Boolean, saveAs: String? = null) {
+        val (invite, name) = synchronized(this) {
+            val asked = asking to askingName
+            asking = null
+            askingName = null
+            _pairingAsk.value = null
+            asked
+        }
+        if (invite == null) return
+        if (accept) {
+            pairWith(invite)
+            setContactName(PairRequest.cleanName(saveAs) ?: name)
+        }
+        val answer = PairRequest.answer(accept, if (accept) myName() else null)
+        // They pinned this phone when they asked, so they take the answer. In the background: over Tor it can take a
+        // while, and if it's lost, any message from this phone tells them just the same.
+        Thread({ runCatching { readyTor().post(invite.onionHost, PeerAuth.PAIR_PATH, answer, PAIR_TIMEOUT_MS) } }, "pair-answer")
+            .apply { isDaemon = true }
+            .start()
+    }
+
+    /** Tor, once it can reach the other phone; it may still be starting, so this waits up to a minute. */
+    private fun readyTor(): TorTransport {
+        val deadline = SystemClock.elapsedRealtime() + TOR_WAIT_MS
+        while (true) {
+            val transport = tor ?: throw IOException("tor stopped")
+            if (transport.ready) return transport
+            if (SystemClock.elapsedRealtime() > deadline) throw IOException("tor not ready")
+            Thread.sleep(500)
+        }
+    }
+
+    override fun openToPairing(): Boolean = openToRequests && partner() == null
+
+    override fun pairingKey(sender: String, body: ByteArray): ByteArray? =
+        if (openToPairing()) PairRequest.parse(body, sender, identity.deviceId)?.deviceAuthKey else null
+
+    /** A request to pair, or the answer to ours ([PairRequest]). */
+    private fun pairingRequest(sender: String, body: ByteArray): ByteArray? {
+        val partner = partner()
+        if (partner != null) {
+            if (sender != partner.deviceId.toString()) return null
+            PairRequest.parseAnswer(body)?.let { accepted ->
+                if (awaitingAnswer) {
+                    if (accepted) PairRequest.nameIn(body)?.let { if (contactName() == null) setContactName(it) }
+                    heardBack(accepted)
+                }
+                return PONG
+            }
+            // They scanned this phone's code as well: already paired both ways.
+            if (PairRequest.parse(body, sender, identity.deviceId) == null) return null
+            return PairRequest.answer(true, myName(), myInviteBytes())
+        }
+        if (!openToRequests) return null
+        val invite = PairRequest.parse(body, sender, identity.deviceId) ?: return null
+        // One at a time: a second phone can't slip in over the first.
+        val waiting = asking
+        if (waiting != null && waiting.deviceId != invite.deviceId) return null
+        val mine = myInviteBytes() ?: return null
+        asking = invite
+        askingName = PairRequest.nameIn(body)
+        _pairingAsk.value = PairAsk(askingName)
+        return PairRequest.waiting(mine, myName())
+    }
+
+    private fun heardBack(accepted: Boolean) {
+        awaitingAnswer = false
+        if (!accepted) unpair()
+        _pairAnswer.value = accepted
+    }
+
     fun safetyNumber(): String? {
         val partner = partner() ?: return null
         return Protocol.safetyNumber(identity.deviceId, identity.keyPair.publicKey, partner.deviceId, IdentityKey(partner.identityKey, 0))
@@ -520,12 +797,14 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
     /** Forgets the partner, their session and anything still waiting to be sent. Messages stay. */
     @Synchronized
     fun unpair() {
+        partner()?.let { tor?.unpin(it.deviceId.toString()) }
         db.beginTransaction()
         try {
             db.execSQL("DELETE FROM partner")
             db.execSQL("DELETE FROM signal_sessions")
             db.execSQL("DELETE FROM signal_identities")
             db.execSQL("DELETE FROM outbox")
+            db.delete("meta", "key = ?", arrayOf(CONTACT_NAME))
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
@@ -702,8 +981,11 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
     override fun onRequest(sender: String, path: String, body: ByteArray): ByteArray? = synchronized(this) {
         // Long enough to store the message and send the delivery receipt, even in deep sleep.
         Wake.lease(context, 20_000L)
+        if (path == PeerAuth.PAIR_PATH) return pairingRequest(sender, body)
         val partner = partner() ?: return null
         if (sender != partner.deviceId.toString()) return null
+        // Hearing from them at all means they accepted our request to pair, even if their answer got lost on the way.
+        if (awaitingAnswer) heardBack(true)
         if (path == PeerAuth.PING_PATH) {
             hearLive(body)
             partnerOnline(partner)
@@ -913,6 +1195,14 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
         private val PING_BODY = "{}".encodeToByteArray()
         private val PONG = """{"online":true}""".encodeToByteArray()
         private const val SEND_TIMEOUT_MS = 90_000
+        // Reaching a phone for the first time over Tor can take a while.
+        private const val PAIR_TIMEOUT_MS = 90_000
+        private const val MY_NAME = "my_name"
+        private const val CONTACT_NAME = "contact_name"
+        /** The partner's name from an imported chat (MessageStore). */
+        private const val IMPORTED_NAME = "partner_name"
+        private const val TOR_WAIT_MS = 60_000L
+        private const val PAIR_RETRY_MS = 180_000L
         private val ENVELOPE_ID = Regex("[0-9a-f-]{36}")
     }
 }

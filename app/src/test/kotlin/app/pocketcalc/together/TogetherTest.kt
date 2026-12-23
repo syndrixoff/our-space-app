@@ -39,4 +39,16 @@ class TogetherTest {
         assertEquals("2 years 3 months ago", countdown(LocalDate.of(2024, 9, 22), false, today))
         assertEquals("5 days ago", countdown(today.minusDays(5), false, today))
     }
+
+    @Test
+    fun theFiveMoodsReadTheirOwnEmojiAndTheOldEight() {
+        for (mood in DayMood.entries) assertEquals(mood, DayMood.of(mood.emoji))
+        val old = mapOf(
+            "😊" to DayMood.GOOD, "😍" to DayMood.GREAT, "😌" to DayMood.GOOD, "🥱" to DayMood.OKAY,
+            "😔" to DayMood.LOW, "😤" to DayMood.UPSET, "😰" to DayMood.LOW, "🤒" to DayMood.LOW,
+        )
+        for ((emoji, mood) in old) assertEquals(emoji, mood, DayMood.of(emoji))
+        assertEquals(null, DayMood.of("x"))
+        assertEquals(null, DayMood.of(null))
+    }
 }

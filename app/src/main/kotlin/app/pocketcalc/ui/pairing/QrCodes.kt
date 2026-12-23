@@ -3,11 +3,15 @@ package app.pocketcalc.ui.pairing
 import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.util.Size
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.AspectRatioStrategy
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.Image
@@ -94,7 +98,17 @@ fun QrScanner(onScanned: (String) -> Unit, modifier: Modifier = Modifier) {
                 val provider = providerFuture.get()
                 val reader = QRCodeReader()
                 val hints = mapOf(DecodeHintType.TRY_HARDER to true, DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE))
-                val analysis = ImageAnalysis.Builder().setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
+                // A pairing code is a dense QR, about 170 squares across (the Kyber key alone is 1,569 bytes). CameraX's
+                // default 640 × 480 frames give each square about 2 pixels, too few to read, so ask for the sharpest
+                // 4:3 frames up to 1920 × 1440 (whatever the camera can stream alongside the preview).
+                val sharp = ResolutionSelector.Builder()
+                    .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
+                    .setResolutionStrategy(ResolutionStrategy(Size(1920, 1440), ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER))
+                    .build()
+                val analysis = ImageAnalysis.Builder()
+                    .setResolutionSelector(sharp)
+                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                    .build()
                 analysis.setAnalyzer(analysisThread) { image ->
                     image.use {
                         if (done.get()) return@use

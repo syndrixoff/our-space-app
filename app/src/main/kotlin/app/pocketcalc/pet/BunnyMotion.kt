@@ -18,6 +18,8 @@ class BunnyPose {
     var flip = 0f
     /** 1 facing us, -1 turned round (mirrored), in between while spinning. */
     var spinX = 1f
+    /** How far round she has turned, in turns (0 facing us, 0.5 her back to us): the 3D pet really turns. */
+    var spin = 0f
     var squashX = 1f
     var squashY = 1f
     /** Head: lean (degrees), nod (down, SVG units) and sideways. */
@@ -36,9 +38,11 @@ class BunnyPose {
     var earRight = 0f
     var tail = 0f
     var scarf = 0f
-    /** Where the eyes look, -1..1. */
+    /** Where the eyes look, -1..1. They dart; the head turns after them, more slowly ([gazeX], [gazeY]). */
     var lookX = 0f
     var lookY = 0f
+    var gazeX = 0f
+    var gazeY = 0f
     /** 0 open .. 1 shut. */
     var blink = 0f
     /** 0 closed .. 1 a wide yawn. */
@@ -64,8 +68,15 @@ class SoftPart(private val tuning: BunnyTuning.Spring) {
         v += impulse
     }
 
-    fun step(dt: Float, force: Float) {
-        val a = tuning.stiffness * (target - x) - tuning.damping * v + force
+    /** Moves on by [dt] under [force]; [loose] below 1 makes it floppier (a tired bunny's ears). */
+    fun step(dt: Float, force: Float, loose: Float = 1f) {
+        val k = tuning.stiffness * loose
+        var a = k * (target - x) - tuning.damping * v + force
+        // The cushion near each limit: slows it into the stop.
+        val high = tuning.max * BunnyTuning.CUSHION_FROM
+        val low = tuning.min * BunnyTuning.CUSHION_FROM
+        if (x > high && high > 0f) a -= tuning.stiffness * BunnyTuning.CUSHION_STIFFNESS * (x - high)
+        if (x < low && low < 0f) a -= tuning.stiffness * BunnyTuning.CUSHION_STIFFNESS * (x - low)
         v += a * dt   // semi-implicit Euler: stable for these stiffnesses at 120 Hz
         x += v * dt
         if (x < tuning.min) {
@@ -122,9 +133,12 @@ internal object Ch {
  * Mochi's body: planned moves for the acting, springs for the soft parts.
  *
  * A planned move (BunnyActs) sets her lift, lean, arms and head over time, and where each soft part should settle.
- * The soft parts (ears, tail, scarf, squash, head lean, body sway) are springs that also feel her real movement, so a
- * jump makes the ears lag and then settle, and touch adds force on top. Physics runs at a fixed 120 Hz whatever the
- * frame rate. A new move or touch blends in from wherever she is, so nothing jumps.
+ * The soft parts (ears, tail, scarf, squash, head lean, body sway, neck) are springs that also feel her real
+ * movement, so a jump makes the ears lag and then settle, and touch adds force on top. Her body obeys gravity: the
+ * plan can lift her, but only falling brings her down, so a jump cut short lands for real. The floppy parts feel the
+ * air as she moves, the head rides on a springy neck and carries the ears, and every part slows into its limits.
+ * Physics runs at a fixed 120 Hz whatever the frame rate. A new move or touch blends in from wherever she is, so
+ * nothing jumps.
  *
  * Call [advance] once a frame (only while she's on screen), then draw [pose]. Main thread only.
  */
@@ -146,6 +160,7 @@ class BunnyMotion(private val random: Random = Random.Default) {
     private val squash = SoftPart(BunnyTuning.squash)
     private val head = SoftPart(BunnyTuning.head)
     private val sway = SoftPart(BunnyTuning.sway)
+    private val neck = SoftPart(BunnyTuning.neck)
 
     private val acting = FloatArray(Ch.COUNT)
     private val from = FloatArray(Ch.COUNT)
@@ -175,6 +190,22 @@ class BunnyMotion(private val random: Random = Random.Default) {
     private var liftSpeed = 0f
     private var shiftSpeed = 0f
     private var tiltSpeed = 0f
+    // Her body's real height: it rises with the plan, but comes down no faster than she'd fall.
+    private var bodyLift = 0f
+    private var fallSpeed = 0f
+    // The head's own motion last tick, which the ears feel.
+    private var lastNeck = 0f
+    private var lastHead = 0f
+    private var neckSpeed = 0f
+    private var headSpeed = 0f
+    private var neckAccel = 0f
+    private var headAccel = 0f
+    // The eyes dart to a new point, then hold it with tiny flicks; the head follows them more slowly.
+    private var nextFlick = 1f
+    private var flickX = 0f
+    private var flickY = 0f
+    private var gazeX = 0f
+    private var gazeY = 0f
 
     private var nextTwitch = 2f
     private var nextBlink = 2.2f
@@ -366,8 +397,21 @@ class BunnyMotion(private val random: Random = Random.Default) {
         val w = smooth((time - blendStart) / BLEND)
         for (i in 0 until Ch.COUNT) acting[i] = from[i] + (planned[i] - from[i]) * w
 
+        // Gravity: she rises with the plan, but if the plan drops faster than she could fall (a jump cut short in the
+        // air), she falls instead, and lands when she meets it.
+        val plannedLift = acting[Ch.LIFT]
+        val wasAt = bodyLift
+        if (plannedLift >= bodyLift) {
+            bodyLift = plannedLift
+        } else {
+            fallSpeed += BunnyTuning.GRAVITY * dt
+            bodyLift = maxOf(plannedLift, bodyLift - fallSpeed * dt)
+        }
+        // Her real speed down, so a fall carries on from wherever she was already heading.
+        fallSpeed = ((wasAt - bodyLift) / dt).coerceAtLeast(0f)
+
         // How her body is really moving, swaying from a touch included: the soft parts feel its acceleration.
-        val lift = acting[Ch.LIFT]
+        val lift = bodyLift
         val shift = acting[Ch.SHIFT]
         val turn = acting[Ch.TILT] + acting[Ch.FLIP] + sway.x
         val newLiftSpeed = (lift - lastLift) / dt
@@ -403,13 +447,28 @@ class BunnyMotion(private val random: Random = Random.Default) {
         }
 
         val t = BunnyTuning
-        earLeft.step(dt, ay * t.EARS_FROM_LIFT + at * t.EARS_FROM_TURN + ax * t.EARS_FROM_SHIFT)
-        earRight.step(dt, ay * t.EARS_FROM_LIFT - at * t.EARS_FROM_TURN - ax * t.EARS_FROM_SHIFT)
-        tail.step(dt, ay * t.TAIL_FROM_LIFT - at * t.TAIL_FROM_TURN)
-        scarf.step(dt, ax * t.SCARF_FROM_SHIFT - at * t.SCARF_FROM_TURN)
+        // The ears ride on the head and catch the air: they lag its nods and leans, trail as she rises and stream up as
+        // she falls. A tired or sad bunny's ears are floppier.
+        val earsLoose = (1f - droop * 0.35f) * if (energy > 1f) 1.1f else 1f
+        val earsUp = ay * t.EARS_FROM_LIFT + liftSpeed * t.EARS_DRAG - neckAccel * t.EARS_FROM_NECK
+        val earsSide = at * t.EARS_FROM_TURN + ax * t.EARS_FROM_SHIFT + shiftSpeed * t.EARS_DRAG_X + headAccel * t.EARS_FROM_HEAD
+        earLeft.step(dt, earsUp + earsSide, earsLoose)
+        earRight.step(dt, earsUp - earsSide, earsLoose)
+        tail.step(dt, ay * t.TAIL_FROM_LIFT - at * t.TAIL_FROM_TURN + liftSpeed * t.TAIL_DRAG)
+        scarf.step(dt, ax * t.SCARF_FROM_SHIFT - at * t.SCARF_FROM_TURN + shiftSpeed * t.SCARF_DRAG_X)
         squash.step(dt, -ay * t.SQUASH_FROM_LIFT)
         head.step(dt, -at * t.HEAD_FROM_TURN - ax * t.HEAD_FROM_SHIFT)
         sway.step(dt, -ax * t.SWAY_FROM_SHIFT)
+        neck.step(dt, ay * t.NECK_FROM_LIFT)
+        // How the head itself moved this tick, for the ears next tick.
+        val newNeckSpeed = (neck.x - lastNeck) / dt
+        val newHeadSpeed = (head.x - lastHead) / dt
+        neckAccel = kick(newNeckSpeed - neckSpeed, BunnyTuning.MAX_KICK) / dt
+        headAccel = kick(newHeadSpeed - headSpeed, BunnyTuning.MAX_TURN_KICK) / dt
+        neckSpeed = newNeckSpeed
+        headSpeed = newHeadSpeed
+        lastNeck = neck.x
+        lastHead = head.x
 
         // Breathing, blinking and where the eyes wander.
         breath += dt * 2 * PI / (2.6 / energy.coerceIn(0.5f, 2f))
@@ -419,9 +478,17 @@ class BunnyMotion(private val random: Random = Random.Default) {
             lookTargetX = random.nextFloat() * 1.4f - 0.7f
             lookTargetY = random.nextFloat() * 0.6f - 0.3f
         }
-        val follow = if (time - lastTouch < 0.8f) 0.2f else 0.06f
-        lookX += (lookTargetX - lookX) * follow
-        lookY += (lookTargetY - lookY) * follow
+        // Eyes don't glide: they dart to the new point in a few hundredths of a second, then hold it with tiny flicks.
+        // The head turns after them, over a third of a second or so.
+        if (time > nextFlick) {
+            nextFlick = time + 0.5f + random.nextFloat() * 1.1f
+            flickX = (random.nextFloat() - 0.5f) * 0.1f
+            flickY = (random.nextFloat() - 0.5f) * 0.07f
+        }
+        lookX += (lookTargetX + flickX - lookX) * EYE_DART
+        lookY += (lookTargetY + flickY - lookY) * EYE_DART
+        gazeX += (lookTargetX - gazeX) * HEAD_FOLLOW
+        gazeY += (lookTargetY - gazeY) * HEAD_FOLLOW
     }
 
     private fun write() {
@@ -429,15 +496,16 @@ class BunnyMotion(private val random: Random = Random.Default) {
         val inhale = sin(breath).toFloat()
         p.inhale = inhale
         p.headBob = sin(breath - 0.7).toFloat()
-        p.lift = acting[Ch.LIFT]
+        p.lift = bodyLift
         p.shiftX = acting[Ch.SHIFT]
         p.tilt = acting[Ch.TILT] + sway.x
         p.flip = acting[Ch.FLIP]
-        p.spinX = cos(acting[Ch.SPIN] * 2 * PI).toFloat()
+        p.spin = acting[Ch.SPIN]
+        p.spinX = cos(p.spin * 2 * PI).toFloat()
         p.squashY = 1f + squash.x
         p.squashX = 1f - squash.x * 0.55f
         p.headTilt = head.x
-        p.headNod = acting[Ch.HEAD_NOD]
+        p.headNod = acting[Ch.HEAD_NOD] + neck.x
         p.headX = acting[Ch.HEAD_X]
         p.armLeft = acting[Ch.ARM_L] - inhale * 2f
         p.armRight = acting[Ch.ARM_R] - inhale * 2f
@@ -450,6 +518,8 @@ class BunnyMotion(private val random: Random = Random.Default) {
         p.scarf = scarf.x
         p.lookX = (lookX + acting[Ch.LOOK_X]).coerceIn(-1.2f, 1.2f)
         p.lookY = (lookY + acting[Ch.LOOK_Y]).coerceIn(-1.2f, 1.2f)
+        p.gazeX = (gazeX + acting[Ch.LOOK_X]).coerceIn(-1.2f, 1.2f)
+        p.gazeY = (gazeY + acting[Ch.LOOK_Y]).coerceIn(-1.2f, 1.2f)
         val blinking = if (!still && time >= nextBlink && time <= nextBlink + 0.14f) 1f else 0f
         p.blink = maxOf(blinking, acting[Ch.EYES_SHUT].coerceIn(0f, 1f))
         p.mouthOpen = acting[Ch.MOUTH_OPEN].coerceIn(0f, 1f)
@@ -468,7 +538,15 @@ class BunnyMotion(private val random: Random = Random.Default) {
         act = null
         acting.fill(0f)
         from.fill(0f)
-        for (part in listOf(earLeft, earRight, tail, scarf, squash, head, sway)) part.reset()
+        for (part in listOf(earLeft, earRight, tail, scarf, squash, head, sway, neck)) part.reset()
+        bodyLift = 0f
+        fallSpeed = 0f
+        lastNeck = 0f
+        lastHead = 0f
+        neckSpeed = 0f
+        headSpeed = 0f
+        neckAccel = 0f
+        headAccel = 0f
         lastLift = 0f
         lastShift = 0f
         lastTilt = 0f
@@ -519,6 +597,8 @@ class BunnyMotion(private val random: Random = Random.Default) {
     internal val squashAmount get() = squash.x
     internal val swayAngle get() = sway.x
     internal val headAngle get() = head.x
+    internal val neckDrop get() = neck.x
+    internal val tailAngle get() = tail.x
     internal fun actingValue(channel: Int) = acting[channel]
 
     private fun kick(speedChange: Float, max: Float) = speedChange.coerceIn(-max, max)
@@ -532,6 +612,9 @@ class BunnyMotion(private val random: Random = Random.Default) {
         const val BLEND = 0.16f
         /** How long a touch quiets her own activity. */
         const val IDLE_PAUSE = 8f
+        /** Per 120 Hz step: the eyes close most of the way to a new point at once; the head follows far more slowly. */
+        private const val EYE_DART = 0.35f
+        private const val HEAD_FOLLOW = 0.045f
 
         private const val SOURCE_NONE = 0
         private const val SOURCE_ACT = 1

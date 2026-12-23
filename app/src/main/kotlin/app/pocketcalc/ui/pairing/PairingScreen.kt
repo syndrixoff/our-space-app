@@ -43,6 +43,11 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import app.pocketcalc.pairing.PairRequest
+import kotlinx.coroutines.flow.MutableStateFlow
+import androidx.compose.ui.window.Dialog
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -82,11 +87,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class Step { Codes, Scan, Paste, SafetyNumber }
+private enum class Step { Codes, Scan, Paste, Waiting, SafetyNumber }
 
 /**
- * Pairing, in person: each phone shows its signed code, each scans the other's, and then both
- * compare the 60-digit safety number. Messages can't be sent until both confirm it matches.
+ * Pairing, in person: one of you scans the other's signed code, which sends the other phone a request to pair; they
+ * accept it (or decline). Then both compare the 60-digit safety number. Messages can't be sent until both confirm it
+ * matches. Scanning each other's codes, as before, works too.
  */
 @Composable
 fun PairingScreen(startAtSafetyNumber: Boolean, onDone: () -> Unit) {
@@ -100,45 +106,118 @@ fun PairingScreen(startAtSafetyNumber: Boolean, onDone: () -> Unit) {
     var pasted by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var safetyNumber by remember { mutableStateOf<String?>(null) }
+    var myName by remember { mutableStateOf("") }
+    var nameLoaded by remember { mutableStateOf(false) }
 
-    BackHandler { if (step == Step.Scan || step == Step.Paste) step = Step.Codes else onDone() }
+    // Back from scanning or waiting returns to the codes (waiting is cancelled); from the codes it leaves.
+    fun back() {
+        when (step) {
+            Step.Scan, Step.Paste -> step = Step.Codes
+            Step.Waiting -> {
+                messenger?.let { chat -> Thread({ chat.cancelPairing() }, "pair-cancel").start() }
+                step = Step.Codes
+            }
+            else -> onDone()
+        }
+    }
+    BackHandler { back() }
 
     LaunchedEffect(Unit) {
         val chat = withContext(Dispatchers.IO) { Session.messenger(context) }
         messenger = chat
+        myName = withContext(Dispatchers.IO) { chat.myName() }.orEmpty()
+        nameLoaded = true
         // The code needs this phone's onion address, which Tor creates in the first seconds.
         while (myCode == null) {
             withContext(Dispatchers.IO) {
-                myCode = chat.myInvite()
+                myCode = chat.myCode()
                 torProgress = chat.status().torProgress
             }
             if (myCode == null) delay(1000)
         }
     }
+    // Your name, saved a moment after you stop typing. It goes with your request to pair, or your answer to one.
+    LaunchedEffect(myName, nameLoaded) {
+        val chat = messenger ?: return@LaunchedEffect
+        if (!nameLoaded) return@LaunchedEffect
+        delay(400)
+        withContext(Dispatchers.IO) { chat.setMyName(myName) }
+    }
     LaunchedEffect(step, messenger) {
         if (step == Step.SafetyNumber) safetyNumber = withContext(Dispatchers.IO) { messenger?.safetyNumber() }
     }
+    // While this screen is open, a phone that scans this one's code may ask to pair. Leaving drops any request, and
+    // stops waiting for an answer to ours (nothing is kept from it).
+    DisposableEffect(messenger) {
+        val chat = messenger
+        chat?.openForPairing(true)
+        onDispose {
+            chat?.openForPairing(false)
+            if (chat != null) Thread({ chat.cancelPairing() }, "pair-cancel").start()
+        }
+    }
+    val asked by (messenger?.pairingAsk ?: remember { MutableStateFlow<Messenger.PairAsk?>(null) }).collectAsState()
+    // Their answer to our request.
+    LaunchedEffect(messenger) {
+        messenger?.pairAnswer?.collect { answer ->
+            if (step != Step.Waiting) return@collect
+            when (answer) {
+                true -> step = Step.SafetyNumber
+                false -> {
+                    error = "Your partner declined."
+                    step = Step.Codes
+                }
+                null -> Unit
+            }
+        }
+    }
 
+    /** Their code, scanned or pasted: check it, then ask their phone to pair. */
     fun pair(text: String) {
         val chat = messenger ?: return
+        val name = myName
+        error = null
+        step = Step.Waiting
         scope.launch {
-            error = try {
-                withContext(Dispatchers.IO) { chat.pair(text) }
-                step = Step.SafetyNumber
-                null
+            try {
+                val done = withContext(Dispatchers.IO) {
+                    chat.setMyName(name)
+                    chat.requestPairing(text)
+                }
+                if (done && step == Step.Waiting) step = Step.SafetyNumber
             } catch (refused: IllegalArgumentException) {
+                error = refused.message
                 step = Step.Codes
-                refused.message
             } catch (failed: Exception) {
+                if (step == Step.Waiting) {
+                    error = "Couldn't reach their phone in 3 minutes. Check both phones are online, keep their Pair screen open, then scan again."
+                    step = Step.Codes
+                }
+            }
+        }
+    }
+
+    /** Someone who scanned this phone's code asked to pair; [saveAs] is what to call them. */
+    fun answer(accept: Boolean, saveAs: String?) {
+        val chat = messenger ?: return
+        val name = myName
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    chat.setMyName(name)
+                    chat.answerPairing(accept, saveAs)
+                }
+                if (accept) step = Step.SafetyNumber
+            } catch (refused: IllegalArgumentException) {
+                error = refused.message
                 step = Step.Codes
-                "Couldn't pair. Try again."
             }
         }
     }
 
     GlowBackground(calm = true) {
         Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-            ScreenTitle(if (step == Step.SafetyNumber) "Safety number" else "Pair", onBack = { if (step == Step.Scan || step == Step.Paste) step = Step.Codes else onDone() })
+            ScreenTitle(if (step == Step.SafetyNumber) "Safety number" else "Pair", onBack = ::back)
             Steps(if (step == Step.SafetyNumber) 1 else 0)
             Column(
                 modifier = Modifier
@@ -153,13 +232,25 @@ fun PairingScreen(startAtSafetyNumber: Boolean, onDone: () -> Unit) {
                         when (shown) {
                             Step.Codes -> {
                                 Text(
-                                    "Do this together, in person. Each of you shows your code and scans the other's. Nobody else ever sees it: there is no server.",
+                                    "Do this together, in person. One of you scans the other's code, and the other phone taps Accept. Nobody else ever sees it: there is no server.",
                                     color = Palette.TextDim,
                                     fontSize = 15.sp,
                                 )
                                 FormMessage(error)
                                 GlassCard(Modifier.fillMaxWidth()) {
-                                    SectionLabel("1 · Your code")
+                                    SectionLabel("Your name")
+                                    Text("Your partner sees it when you pair.", color = Palette.TextDim, fontSize = 14.sp)
+                                    Field {
+                                        PrivateTextField(
+                                            value = myName,
+                                            onValueChange = { myName = it.take(PairRequest.MAX_NAME * 2) },
+                                            hint = "Your name",
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                    }
+                                }
+                                GlassCard(Modifier.fillMaxWidth()) {
+                                    SectionLabel("Your code")
                                     val code = myCode
                                     if (code == null) {
                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -192,7 +283,7 @@ fun PairingScreen(startAtSafetyNumber: Boolean, onDone: () -> Unit) {
                                     }
                                 }
                                 GlassCard(Modifier.fillMaxWidth()) {
-                                    SectionLabel("2 · Their code")
+                                    SectionLabel("Or scan theirs")
                                     PrimaryButton("Scan their QR code", Modifier.fillMaxWidth()) {
                                         error = null
                                         step = Step.Scan
@@ -229,6 +320,21 @@ fun PairingScreen(startAtSafetyNumber: Boolean, onDone: () -> Unit) {
                                 SecondaryButton("Cancel", Modifier.fillMaxWidth()) { step = Step.Codes }
                             }
 
+                            Step.Waiting -> {
+                                GlassCard(Modifier.fillMaxWidth()) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                        CircularProgressIndicator(color = Palette.Rose, strokeWidth = 3.dp, modifier = Modifier.size(28.dp))
+                                        Text("Asking their phone…", color = Palette.Text, fontWeight = FontWeight.Bold)
+                                    }
+                                    Text(
+                                        "Ask your partner to tap Accept on their phone. Keep both Pair screens open. The first time, Tor can take a couple of minutes to find their phone: it keeps trying.",
+                                        color = Palette.TextDim,
+                                        fontSize = 15.sp,
+                                    )
+                                }
+                                SecondaryButton("Cancel", Modifier.fillMaxWidth(), onClick = ::back)
+                            }
+
                             Step.SafetyNumber -> SafetyNumber(
                                 number = safetyNumber,
                                 onMatch = {
@@ -250,10 +356,34 @@ fun PairingScreen(startAtSafetyNumber: Boolean, onDone: () -> Unit) {
                 }
             }
         }
+        asked?.let { ask -> PairAsk(ask.name, onAccept = { saveAs -> answer(true, saveAs) }, onDecline = { answer(false, null) }) }
     }
 }
 
-/** Two steps, two dots: exchange codes, then compare the safety number. */
+/** Someone who just scanned this phone's code is asking to pair, by the [name] they sent; you choose what to call them. */
+@Composable
+private fun PairAsk(name: String?, onAccept: (String) -> Unit, onDecline: () -> Unit) {
+    var saveAs by remember(name) { mutableStateOf(name.orEmpty()) }
+    Dialog(onDismissRequest = {}) {
+        GlassCard(Modifier.fillMaxWidth(), padding = 22.dp) {
+            Text(if (name != null) "$name wants to pair" else "Pair with this phone?", color = Palette.Text, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+            Text(
+                "A phone that just scanned your code is asking to pair. Only accept if it's your partner, next to you right now. " +
+                    "Then you'll both check the safety number.",
+                color = Palette.TextDim,
+                fontSize = 15.sp,
+            )
+            SectionLabel("Save as")
+            Field {
+                PrivateTextField(value = saveAs, onValueChange = { saveAs = it.take(PairRequest.MAX_NAME * 2) }, hint = "Their name", modifier = Modifier.fillMaxWidth())
+            }
+            PrimaryButton("Accept", Modifier.fillMaxWidth()) { onAccept(saveAs) }
+            SecondaryButton("Decline", Modifier.fillMaxWidth(), onClick = onDecline)
+        }
+    }
+}
+
+/** Two steps, two dots: scan a code (and accept), then compare the safety number. */
 @Composable
 private fun Steps(current: Int) {
     Row(
@@ -261,7 +391,7 @@ private fun Steps(current: Int) {
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.padding(horizontal = 20.dp),
     ) {
-        listOf("Exchange codes", "Compare").forEachIndexed { i, label ->
+        listOf("Scan one code", "Compare").forEachIndexed { i, label ->
             val on = i <= current
             val width by animateDpAsState(if (i == current) 28.dp else 10.dp, label = "dot")
             Box(Modifier.size(width, 10.dp).clip(CircleShape).background(if (on) LoveGradient else SolidColor(Palette.Stroke)))

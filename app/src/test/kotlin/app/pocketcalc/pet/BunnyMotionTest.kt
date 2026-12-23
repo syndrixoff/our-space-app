@@ -105,6 +105,8 @@ class BunnyMotionTest {
             assertTrue(m.squashAmount in t.squash.min..t.squash.max)
             assertTrue(m.swayAngle in t.sway.min..t.sway.max)
             assertTrue(m.headAngle in t.head.min..t.head.max)
+            assertTrue(m.neckDrop in t.neck.min..t.neck.max)
+            assertTrue(m.tailAngle in t.tail.min..t.tail.max)
             assertTrue(m.pose.squashY in 0.7f..1.3f)
         }
     }
@@ -207,6 +209,85 @@ class BunnyMotionTest {
     }.getOrNull()
 
     @Test
+    fun aJumpCutShortInTheAirFallsAndLands() {
+        // Where the jump peaks (the same seed plays it the same way), so she's cut short with no speed up or down.
+        val probe = motion()
+        probe.play(Anim.JUMP)
+        var peakStep = 0
+        var top = 0f
+        for (step in 1..108) {
+            probe.advance(1f / 120)
+            if (probe.pose.lift > top) {
+                top = probe.pose.lift
+                peakStep = step
+            }
+        }
+        val m = motion()
+        m.play(Anim.JUMP)
+        repeat(peakStep) { m.advance(1f / 120) }
+        val from = m.pose.lift
+        assertTrue("up in the air ($from)", from > 80f)
+        // Something new that stays on the ground: the plan drops her at once, but only gravity can bring her down.
+        m.play(Anim.NUZZLE)
+        val dt = 1f / 120
+        var t = 0f
+        var landedAt = -1f
+        m.run(1f, fps = 120) {
+            t += dt
+            val fallen = from - m.pose.lift
+            // A free fall from rest, stepped at 120 Hz, allowing a step's worth of speed at the top.
+            val allowed = 0.5f * BunnyTuning.GRAVITY * t * (t + dt) + BunnyTuning.GRAVITY * dt * t + 0.5f
+            assertTrue("at $t s she's fallen $fallen, more than gravity allows ($allowed)", fallen <= allowed)
+            if (landedAt < 0f && m.pose.lift == 0f) landedAt = t
+        }
+        near(kotlin.math.sqrt(2f * from / BunnyTuning.GRAVITY), landedAt, 0.03f, "lands after a free fall")
+        assertTrue("and stays down", m.pose.lift == 0f)
+    }
+
+    @Test
+    fun theHeadSinksOnLandingAndBobsBack() {
+        val m = motion()
+        m.play(Anim.JUMP)
+        var deepest = 0f
+        m.run(0.9f, fps = 120) { deepest = maxOf(deepest, m.neckDrop) }
+        assertTrue("the head sinks onto her as she lands ($deepest)", deepest > 4f)
+        m.run(1.5f)
+        assertTrue("and settles back (${m.neckDrop})", abs(m.neckDrop) < 1f)
+    }
+
+    @Test
+    fun theEyesDartAndTheHeadFollows() {
+        val m = motion()
+        m.run(0.5f)
+        m.lookAt(1f, 0f)
+        m.run(0.06f, fps = 120)
+        assertTrue("the eyes are nearly there in 60 ms (${m.pose.lookX})", m.pose.lookX > 0.8f)
+        assertTrue("the head still turning (${m.pose.gazeX})", m.pose.gazeX < 0.4f)
+        m.run(1.2f)
+        assertTrue("the head catches up (${m.pose.gazeX})", m.pose.gazeX > 0.9f)
+    }
+
+    @Test
+    fun tiredEarsHangLooser() {
+        fun swing(droop: Float): Float {
+            val m = motion()
+            m.droop = droop
+            m.run(1f)
+            m.play(Anim.JUMP)
+            var widest = 0f
+            var narrowest = 1000f
+            m.run(1.4f, fps = 120) {
+                widest = maxOf(widest, m.earLeftAngle)
+                narrowest = minOf(narrowest, m.earLeftAngle)
+            }
+            return widest - narrowest
+        }
+        val perky = swing(0f)
+        val tired = swing(1f)
+        assertTrue("a jump swings tired ears further ($tired° vs $perky°)", tired > perky)
+    }
+
+    @Test
     fun heldStillOnlyHerFaceChanges() {
         val m = motion()
         m.play(Anim.DANCE)
@@ -257,6 +338,20 @@ class BunnyMotionTest {
             m.startIdle(idle)
             m.run(0.3f)
         }
+        // And the rarer paths, so the JVM has compiled them before measuring: jumps cut short in the air (she falls),
+        // hard swipes and flicks into the limits (the cushions), the eyes darting about, then a long run.
+        repeat(40) {
+            m.play(Anim.JUMP)
+            m.run(0.2f, fps = 120)
+            m.play(Anim.NUZZLE)
+            m.run(0.25f, fps = 120)
+            m.stroke(60f, 1f, 20_000f)
+            m.poke(BunnyPart.EAR_LEFT, -1f)
+            m.poke(BunnyPart.EAR_RIGHT, 1f)
+            m.lookAt(if (it % 2 == 0) 1f else -1f, 0.3f)
+            m.run(0.3f)
+        }
+        m.run(60f)
         // The measuring itself costs a few bytes; 10 s of frames must cost nothing beyond that: a move (varied, so
         // mirrored or not) and then her idle activity.
         val empty = measure!!().let { start -> measure() - start }

@@ -103,8 +103,9 @@ internal fun heartPath() = Path().apply {
  * The room behind her, drawn once per size and time of day: wall, picture rail, wainscot and wooden floor, the arched
  * window (sun and a cloud, or the moon and stars), the shelf with a plant and the jar of notes, the rug, her bowl and
  * her ball. [panelTop] is where the panel starts (the floor runs on under it); the furniture rises in by [risen].
+ * While [toys] has the ball or a carrot in the air, the room leaves it out (the pet's canvas draws it flying).
  */
-internal fun Modifier.room(colors: RoomColors, panelTop: () -> Float, risen: () -> Float): Modifier = drawWithCache {
+internal fun Modifier.room(colors: RoomColors, panelTop: () -> Float, risen: () -> Float, toys: Toys? = null): Modifier = drawWithCache {
     fun d(v: Float) = v.dp.toPx()
     val w = size.width
     val top = panelTop()
@@ -242,15 +243,46 @@ internal fun Modifier.room(colors: RoomColors, panelTop: () -> Float, risen: () 
             drawOval(colors.rugDots, rugDots.topLeft, rugDots.size, style = dots, alpha = a)
             drawLine(Leaf, Offset(bowlX - d(8f), trim + d(19f)), Offset(bowlX - d(12f), trim + d(8f)), leafStroke.width, StrokeCap.Round, alpha = a)
             drawLine(Leaf, Offset(bowlX + d(2f), trim + d(22f)), Offset(bowlX + d(6f), trim + d(11f)), leafStroke.width, StrokeCap.Round, alpha = a)
-            drawPath(carrot, Carrot, alpha = a)
+            toys?.frame
+            if (toys?.carrotFlying != true) drawPath(carrot, Carrot, alpha = a)
             drawPath(bowl, Bowl, alpha = a)
             drawOval(BowlRim, Offset(bowlX - d(26f), trim + d(30f)), Size(d(52f), d(7f)), alpha = a)
-            drawCircle(Ball, ballR, ball, alpha = a)
-            clipPath(ballClip) {
-                drawArc(Stripe, 0f, 90f, false, ball + Offset(-ballR * 2.1f, -ballR * 2.1f), Size(ballR * 2.2f, ballR * 2.2f), style = stripe, alpha = a)
-                drawArc(Stripe, 180f, 90f, false, ball + Offset(-ballR * 0.1f, -ballR * 0.1f), Size(ballR * 2.2f, ballR * 2.2f), style = stripe, alpha = a)
-            }
+            if (toys?.ballOut != true) drawBall(ball, ballR, 0f, ballClip, stripe, a)
         }
+    }
+}
+
+/** Where her bowl's carrot and her ball rest in the room drawn by [room], on a screen [width] wide. */
+internal fun bowlSpot(width: Float, panelTop: Float, density: Float) = Offset(width * 0.123f, panelTop - 153f * density + 27f * density)
+internal fun ballSpot(width: Float, panelTop: Float, density: Float) = Offset(width * 0.892f, panelTop - 153f * density + 51.5f * density)
+internal const val BALL_RADIUS_DP = 16.5f
+
+/** Her ball: pink with two cream stripes, turned [turn] degrees as it rolls. [clip] is a scratch path. */
+internal fun DrawScope.drawBall(center: Offset, r: Float, turn: Float, clip: Path, stripe: Stroke, alpha: Float = 1f) {
+    drawCircle(Ball, r, center, alpha = alpha)
+    clip.rewind()
+    clip.addOval(Rect(center, r))
+    clipPath(clip) {
+        rotate(turn, center) {
+            drawArc(Stripe, 0f, 90f, false, center + Offset(-r * 2.1f, -r * 2.1f), Size(r * 2.2f, r * 2.2f), style = stripe, alpha = alpha)
+            drawArc(Stripe, 180f, 90f, false, center + Offset(-r * 0.1f, -r * 0.1f), Size(r * 2.2f, r * 2.2f), style = stripe, alpha = alpha)
+        }
+    }
+}
+
+/** A carrot from her bowl, [length] long, pointing [turn] degrees from straight up. */
+internal fun DrawScope.drawCarrot(center: Offset, length: Float, turn: Float) {
+    rotate(turn, center) {
+        val half = length / 2f
+        val body = Path().apply {
+            moveTo(center.x - length * 0.2f, center.y - half * 0.55f)
+            lineTo(center.x + length * 0.2f, center.y - half * 0.55f)
+            lineTo(center.x, center.y + half)
+            close()
+        }
+        drawPath(body, Carrot)
+        drawLine(Leaf, Offset(center.x, center.y - half * 0.55f), Offset(center.x - length * 0.12f, center.y - half), length * 0.09f, StrokeCap.Round)
+        drawLine(Leaf, Offset(center.x, center.y - half * 0.55f), Offset(center.x + length * 0.12f, center.y - half * 0.95f), length * 0.09f, StrokeCap.Round)
     }
 }
 

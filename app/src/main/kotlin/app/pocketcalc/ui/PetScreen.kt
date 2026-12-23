@@ -2,7 +2,30 @@ package app.pocketcalc.ui
 
 import app.pocketcalc.ui.theme.press
 import app.pocketcalc.pet.Daylight
-import app.pocketcalc.ui.theme.Baloo
+import app.pocketcalc.ui.theme.Hand
+import androidx.compose.animation.core.spring
+import androidx.compose.ui.graphics.StrokeCap
+import app.pocketcalc.ui.theme.HeartLayer
+import app.pocketcalc.ui.theme.Key
+import app.pocketcalc.ui.theme.Wobble
+import app.pocketcalc.ui.theme.inkSheet
+import app.pocketcalc.ui.theme.moved
+import app.pocketcalc.ui.theme.rememberFountain
+import app.pocketcalc.ui.theme.rememberMoves
+import app.pocketcalc.ui.theme.wobblyPath
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import app.pocketcalc.ui.theme.InkIcon
 import app.pocketcalc.ui.theme.InkIcons
 import app.pocketcalc.ui.theme.LocalCalm
@@ -158,6 +181,8 @@ fun PetScreen(onBack: () -> Unit) {
 
     // Her body: planned moves plus springs. The other pets borrow its pose too, through one reused Pose.
     val motion = remember { BunnyMotion() }
+    // The bunny in 3D (made in Blender), moved by the same pose; drawn in 2D until it's up, or if it can't be.
+    val pet3d = remember { Pet3DState() }
     // Her unpredictability: idle activities, rare moments, when she talks.
     val whims = remember { PetWhims() }
     // Kinds of care either of you has ever given her: the first of each always gets a word.
@@ -175,6 +200,13 @@ fun PetScreen(onBack: () -> Unit) {
     var showingMenu by remember { mutableStateOf(false) }
     val heart = remember { heartPath() }
     val envelopeEdge = remember { Stroke(width = with(density) { 1.5.dp.toPx() }) }
+    // Her carrot and ball when thrown, and hearts thrown up from her, all by physics.
+    val toys = remember(density) { Toys(gravity = 2600f * density.density) }
+    val fountain = rememberFountain()
+    val ballClip = remember { Path() }
+    val ballStripe = remember(density) { Stroke(width = with(density) { 2.5.dp.toPx() }) }
+    // Where her canvas is on the screen, for throwing hearts from her.
+    var canvasAt by remember { mutableStateOf(Offset.Zero) }
     // Her clock, bumped once a frame so only the pet redraws.
     var clock by remember { mutableLongStateOf(0L) }
     val floaters = remember { ArrayList<Floater>() }
@@ -213,15 +245,24 @@ fun PetScreen(onBack: () -> Unit) {
         }
     }
 
-    /** What she calls your partner, from the vault; "your partner" until it's set. */
+    /** Hearts thrown up from her chest. */
+    fun hearts() {
+        val w = area.width.toFloat()
+        val g = ground(w)
+        fountain.burst(canvasAt + Offset(g.x, g.y - petHeight() * 0.42f), count = 6, power = 1.25f)
+    }
+
+    /** What she calls your partner, from the vault: their nickname, else their contact name; "your partner" until either is set. */
     suspend fun reloadNames() {
-        partnerName = runCatching { withContext(Dispatchers.IO) { Session.pet(context).names.partner } }.getOrNull()?.takeIf { it.isNotBlank() }
+        partnerName = runCatching {
+            withContext(Dispatchers.IO) { Session.pet(context).names.partner?.takeIf { it.isNotBlank() } ?: messenger?.partnerName() }
+        }.getOrNull()
     }
 
     fun react(anim: Anim) {
         motion.play(anim)
         when (anim) {
-            Anim.NUZZLE, Anim.HEART_EYES, Anim.BLUSH -> float("💕", count = 5)
+            Anim.NUZZLE, Anim.HEART_EYES, Anim.BLUSH -> hearts()
             Anim.YAWN, Anim.SLEEP -> float("💤", count = 2, rise = 0.35f, life = 1800)
             else -> Unit
         }
@@ -342,7 +383,12 @@ fun PetScreen(onBack: () -> Unit) {
                 } else {
                     withFrameNanos { it }
                 }
-                if (last >= 0) motion.advance((nanos - last) / 1_000_000_000f)
+                if (last >= 0) {
+                    val dt = (nanos - last) / 1_000_000_000f
+                    motion.advance(dt)
+                    toys.step(dt.coerceAtMost(0.05f))
+                    if (pet?.species == Species.BUNNY) pet3d.submit(motion.pose, bunny, ground(area.width.toFloat()), petHeight())
+                }
                 last = nanos
                 val now = motion.pose.timeMs
                 clock = now
@@ -542,12 +588,23 @@ fun PetScreen(onBack: () -> Unit) {
         // Her room, then her, then the words and buttons over them. Sections rise in 100 ms apart:
         // the header, her bubble, the room with her in it, the meters, the buttons, the link.
         val furniture = rememberRise(2)
-        Spacer(Modifier.fillMaxSize().room(colors, { panelTop }, { furniture.value }))
+        Spacer(Modifier.fillMaxSize().room(colors, { panelTop }, { furniture.value }, toys))
+        if (state.species == Species.BUNNY && !pet3d.failed) {
+            Pet3D(
+                pet3d,
+                Modifier.fillMaxSize().graphicsLayer {
+                    val p = furniture.value
+                    translationY = (1f - p) * 34.dp.toPx()
+                    alpha = p.coerceIn(0f, 1f)
+                },
+            )
+        }
 
         // Her, drawn live. One handler for every touch, so she reacts the moment a finger lands.
         Canvas(
             Modifier
                 .fillMaxSize()
+                .onGloballyPositioned { canvasAt = it.positionInRoot() }
                 .graphicsLayer {
                     val p = furniture.value
                     translationY = (1f - p) * 34.dp.toPx()
@@ -619,12 +676,17 @@ fun PetScreen(onBack: () -> Unit) {
             }
             val rig = bunny
             if (state.species == Species.BUNNY && rig != null) {
-                rig.draw(this, motion.pose, g, h)
+                // Drawn in 3D once that's up; in 2D until then (or on phones without it).
+                if (!pet3d.ready) rig.draw(this, motion.pose, g, h)
             } else {
                 val unit = h / 3.1f
                 petPose.follow(motion.pose, state.species)
                 drawPet(state.species, petPose, Offset(g.x, g.y - unit), unit)
             }
+            // Her toys in the air.
+            toys.frame
+            if (toys.ballOut) drawBall(toys.ball, BALL_RADIUS_DP.dp.toPx(), toys.ballTurn, ballClip, ballStripe)
+            if (toys.carrotFlying) drawCarrot(toys.carrot, 30.dp.toPx() * toys.carrotScale, toys.carrotTurn)
             // Floating hearts, Zzz and food, drawn here too so they cost no screen updates.
             for (i in floaters.indices) {
                 val f = floaters[i]
@@ -644,7 +706,7 @@ fun PetScreen(onBack: () -> Unit) {
                 modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 20.dp, top = 14.dp).rise(0),
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text(state.name, color = colors.title, fontSize = 34.sp, lineHeight = 38.sp, fontWeight = FontWeight.ExtraBold, fontFamily = Baloo)
+                    Text(state.name, color = colors.title, fontSize = 42.sp, lineHeight = 40.sp, fontFamily = Hand)
                     Text(aboutHer(state, zone), color = colors.subtitle, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 }
                 Box {
@@ -677,7 +739,7 @@ fun PetScreen(onBack: () -> Unit) {
             }
             // What she says; while something's hidden with her for you, and she has nothing else to say, she hints at it.
             val says = bubble ?: if (notes.forMe != null && !revealing) "Psst. I am holding something from $partner." else null
-            says?.let { text -> SpeechBubble(text, Modifier.padding(top = 18.dp).rise(1)) }
+            says?.let { text -> SpeechBubble(text, colors, Modifier.padding(top = 14.dp).rise(1)) }
             Spacer(Modifier.weight(1f))
 
             Column(
@@ -685,27 +747,37 @@ fun PetScreen(onBack: () -> Unit) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .onPlaced { panelTop = it.positionInParent().y }
-                    .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
-                    .background(colors.panel)
-                    .padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 16.dp),
+                    .inkSheet(colors.panel, colors.ink, seed = 7)
+                    .padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 12.dp),
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(15.dp), modifier = Modifier.rise(3)) {
-                    Meter("Full", 100 - state.hunger, colors.full, colors, Modifier.weight(1f))
-                    Meter("Happy", state.happiness, colors.meter, colors, Modifier.weight(1f))
-                    Meter("Energy", state.energy, colors.meter, colors, Modifier.weight(1f))
-                    Meter("Bond", state.bond, colors.meter, colors, Modifier.weight(1f))
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.rise(3)) {
+                    Meter("Full", 100 - state.hunger, colors, 1, Modifier.weight(1f))
+                    Meter("Happy", state.happiness, colors, 2, Modifier.weight(1f))
+                    Meter("Energy", state.energy, colors, 3, Modifier.weight(1f))
+                    Meter("Bond", state.bond, colors, 4, Modifier.weight(1f))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.rise(4)) {
                     CareButton("Feed her", Palette.Rose, Palette.Ink, colors.ink, canCare, seed = 21, Modifier.weight(1.5f)) {
-                        float("🍓", rise = 0.15f, life = 700)
                         val why = touchReason(Care.FEED)
-                        move(Anim.EAT)
+                        // A carrot from her bowl, thrown in an arc into her mouth; she chews as it lands.
+                        if (motion.still) move(Anim.EAT) else {
+                            val w = area.width.toFloat()
+                            val g = ground(w)
+                            toys.throwCarrot(bowlSpot(w, panelTop, density.density), Offset(g.x, g.y - petHeight() * 0.39f), 0.62f) { move(Anim.EAT) }
+                        }
                         care(Care.FEED)
                         say(PetCue.FED, By.YOU, why)
                     }
                     CareButton("Play", colors.button, colors.buttonText, colors.ink, canCare, seed = 22, Modifier.weight(1f)) {
-                        float("🎾", rise = 0.6f, life = 900)
                         val why = touchReason(Care.PLAY)
+                        // Her ball, thrown up past her: it bounces on the floor, rolls and comes home; she leaps for it.
+                        if (!motion.still) {
+                            val w = area.width.toFloat()
+                            toys.throwBall(
+                                ballSpot(w, panelTop, density.density), ground(w), BALL_RADIUS_DP * density.density, w,
+                                height = 150f * density.density,
+                            )
+                        }
                         move(Anim.JUMP)
                         care(Care.PLAY)
                         say(PetCue.PLAYED, By.YOU, why)
@@ -718,17 +790,22 @@ fun PetScreen(onBack: () -> Unit) {
                     }
                 }
                 val ink = rememberInk()
+                val flies = rememberMoves()
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier
                         .align(Alignment.CenterHorizontally)
                         .rise(5)
-                        .press(ink = ink) { showingHide = true }
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                        .press(ink = ink) {
+                            // The envelope flies up to her, then the dialog opens.
+                            flies.play(listOf(Key(), Key(x = 20f, y = -90f, turn = -25f, sx = 1.5f), Key(x = 86f, y = -290f, turn = 30f, sx = 0.7f)), 800, FastOutSlowInEasing)
+                            showingHide = true
+                        }
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
                 ) {
-                    InkIcon(InkIcons.Mail, colors.link, ink, size = 24.dp, first = 0)
-                    Text("Hide something for $partner", color = colors.link, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+                    InkIcon(InkIcons.Mail, colors.link, ink, Modifier.moved(flies), size = 28.dp, first = 0)
+                    Text("Hide something for $partner", color = colors.link, fontSize = 23.sp, lineHeight = 26.sp, fontFamily = Hand)
                 }
             }
         }
@@ -741,6 +818,7 @@ fun PetScreen(onBack: () -> Unit) {
         if (showingHide) HideSomething(state.name, notes, { kind, text -> hide(kind, text) }) { showingHide = false }
         if (showingKeepsakes) Keepsakes(notes.keepsakes) { showingKeepsakes = false }
         opened?.let { note -> Opened(note, state.name) { opened = null } }
+        HeartLayer(fountain, Modifier.fillMaxSize())
     }
 }
 
@@ -780,7 +858,7 @@ private fun feel(motion: BunnyMotion, mood: Mood) {
 }
 
 /** The other pets move with the same body as the bunny: this copies its pose into theirs, in place. */
-private fun Pose.follow(p: BunnyPose, species: Species) {
+internal fun Pose.follow(p: BunnyPose, species: Species) {
     squashX = p.squashX - p.inhale * 0.013f
     squashY = p.squashY + p.inhale * 0.022f
     tilt = p.tilt + p.flip
@@ -1075,42 +1153,94 @@ private fun Adopt(canAdopt: Boolean, bunny: Bunny?, onBack: () -> Unit, onAdopt:
     }
 }
 
-/** A speech bubble: cream, with its tail pointing down at her. */
+/**
+ * What she says, as in the design: a hand-drawn cream bubble outlined in the room's ink, its tail curling down at
+ * her, the words in brush lettering. A new line pops in from the tail, springing past its size.
+ */
 @Composable
-private fun SpeechBubble(text: String, modifier: Modifier) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = modifier.fillMaxWidth().padding(horizontal = 48.dp)) {
+private fun SpeechBubble(text: String, colors: RoomColors, modifier: Modifier) {
+    AnimatedContent(
+        text,
+        transitionSpec = {
+            (scaleIn(spring(dampingRatio = 0.45f, stiffness = 420f), initialScale = 0.6f, transformOrigin = TransformOrigin(0.47f, 1f)) + fadeIn(tween(120))) togetherWith
+                fadeOut(tween(120))
+        },
+        label = "says",
+        modifier = modifier.fillMaxWidth().padding(horizontal = 60.dp),
+    ) { line ->
         Text(
-            text,
+            line,
             color = BubbleText,
-            fontSize = 16.sp,
-            lineHeight = 22.sp,
-            fontWeight = FontWeight.SemiBold,
+            fontSize = 21.sp,
+            lineHeight = 23.sp,
+            fontFamily = Hand,
             textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Palette.Cream).padding(horizontal = 20.dp, vertical = 12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .drawWithCache {
+                    val tail = 20.dp.toPx()
+                    val body = wobblyPath(Wobble.closed(size.width, size.height - tail, 26.dp.toPx(), 14.dp.toPx(), 1.3.dp.toPx(), seed = 15))
+                    // The tail: a curl down and to the left, from just left of the middle.
+                    val x = size.width * 0.45f
+                    val y = size.height - tail - 1.dp.toPx()
+                    val curl = Path().apply {
+                        moveTo(x, y)
+                        cubicTo(x + 4.dp.toPx(), y + 9.dp.toPx(), x + 2.dp.toPx(), y + 15.dp.toPx(), x - 3.dp.toPx(), y + 21.dp.toPx())
+                        cubicTo(x + 8.dp.toPx(), y + 18.dp.toPx(), x + 14.dp.toPx(), y + 10.dp.toPx(), x + 17.dp.toPx(), y)
+                    }
+                    val edge = Stroke(width = 1.92.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    val seam = 5.dp.toPx()
+                    onDrawBehind {
+                        drawPath(body, Palette.Cream)
+                        drawPath(curl, Palette.Cream)
+                        drawPath(body, colors.ink, style = edge)
+                        // Hide the outline where the tail joins, then ink the tail.
+                        drawLine(Palette.Cream, Offset(x + 2.dp.toPx(), y), Offset(x + 15.dp.toPx(), y), seam)
+                        drawPath(curl, colors.ink, style = edge)
+                    }
+                }
+                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 32.dp),
         )
-        Canvas(Modifier.size(16.dp, 9.dp)) {
-            drawPath(
-                Path().apply {
-                    moveTo(0f, 0f)
-                    lineTo(size.width, 0f)
-                    lineTo(size.width * 0.45f, size.height)
-                    close()
-                },
-                Palette.Cream,
-            )
-        }
     }
 }
 
-/** A meter, as in the design: a label and a bar, no number. Bars glide to their new value instead of jumping. */
+/**
+ * A need, as in the design: its name in brush lettering over a hand-drawn bar filled with a zigzag scribble (mint
+ * while it's fine, pink when it's low). The scribble glides to a new value on a slow spring instead of jumping.
+ */
 @Composable
-private fun Meter(label: String, value: Int, color: Color, colors: RoomColors, modifier: Modifier) {
-    val shown by animateFloatAsState(value.coerceIn(0, 100) / 100f, tween(700), label = "meter")
+private fun Meter(label: String, value: Int, colors: RoomColors, seed: Int, modifier: Modifier) {
+    val shown by animateFloatAsState(value.coerceIn(0, 100) / 100f, spring(dampingRatio = 0.7f, stiffness = 60f), label = "meter")
+    val color = if (value < 45) colors.full else colors.meter
     Column(modifier) {
-        Text(label, color = colors.panelText, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
-        Box(Modifier.padding(top = 6.dp).fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp)).background(colors.track)) {
-            Box(Modifier.fillMaxHeight().fillMaxWidth(shown).clip(RoundedCornerShape(4.dp)).background(color))
-        }
+        Text(label, color = colors.panelText, fontSize = 19.sp, lineHeight = 22.sp, fontFamily = Hand, maxLines = 1)
+        Spacer(
+            Modifier
+                .padding(top = 2.dp)
+                .fillMaxWidth()
+                .height(15.dp)
+                .drawWithCache {
+                    val inset = 2.dp.toPx()
+                    val zig = Path().apply {
+                        val step = 5.5.dp.toPx()
+                        var x = inset
+                        var up = false
+                        moveTo(x, size.height - inset)
+                        while (x < size.width + step) {
+                            x += step
+                            lineTo(x, if (up) size.height - inset else inset)
+                            up = !up
+                        }
+                    }
+                    val outline = wobblyPath(Wobble.closed(size.width, size.height, size.height / 2f, 8.dp.toPx(), 0.7.dp.toPx(), seed))
+                    val scribble = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    val edge = Stroke(width = 2.2.dp.toPx())
+                    onDrawBehind {
+                        clipRect(right = size.width * shown) { clipPath(outline) { drawPath(zig, color, style = scribble) } }
+                        drawPath(outline, colors.ink, style = edge)
+                    }
+                },
+        )
     }
 }
 
@@ -1125,7 +1255,7 @@ private fun CareButton(text: String, fill: Color, textColor: Color, inkColor: Co
             .press(enabled = enabled, ink = ink, onClick = onClick)
             .alpha(if (enabled) 1f else 0.45f)
             .inkShape(fill, inkColor, ink, 27.dp, seed),
-    ) { Text(text, color = textColor, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, fontFamily = Baloo, maxLines = 1) }
+    ) { Text(text, color = textColor, fontSize = 29.sp, lineHeight = 33.sp, fontFamily = Hand, maxLines = 1) }
 }
 
 private val BubbleText = Color(0xFF3A1F38)

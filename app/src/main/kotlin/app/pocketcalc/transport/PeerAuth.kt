@@ -18,6 +18,11 @@ object PeerAuth {
     const val PING_PATH = "/p2p/v1/ping"
     /** Opens a live stream for an accepted call; the request carries the call's id. */
     const val CALL_PATH = "/p2p/v1/call"
+    /**
+     * Pairing with one scan ([app.pocketcalc.pairing.PairRequest]): a request to pair, and the answer to it. The one
+     * path a phone that isn't pinned may use, and only while the Pair screen is open on a phone with no partner.
+     */
+    const val PAIR_PATH = "/p2p/v1/pair"
     const val MAX_BODY = 768 * 1024
     /** Requests older or newer than this are refused, so a captured one can't be replayed later. */
     const val CLOCK_WINDOW_MS = 600_000L

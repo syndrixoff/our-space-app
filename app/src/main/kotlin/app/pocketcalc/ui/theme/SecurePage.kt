@@ -106,15 +106,13 @@ private fun Badge(icon: ImageVector) {
     }
 }
 
-/** A frosted box around a text field, so every input in the app looks the same. */
+/** A hand-drawn box around a text field, as in the design, so every input in the app looks the same. */
 @Composable
 fun Field(modifier: Modifier = Modifier, error: Boolean = false, content: @Composable () -> Unit) {
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(Palette.GlassHigh)
-            .border(1.dp, if (error) Palette.Danger.copy(alpha = 0.7f) else Palette.Stroke, RoundedCornerShape(18.dp))
+            .inkCard(Palette.GlassHigh, if (error) Palette.Danger else InkCream.copy(alpha = 0.85f), radius = 18f, seed = 77)
             .padding(horizontal = 18.dp, vertical = 8.dp),
     ) { content() }
 }

@@ -4,6 +4,13 @@ import android.os.Bundle
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
+import app.pocketcalc.ui.Pet3D
+import app.pocketcalc.ui.Pet3DState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -79,6 +86,11 @@ private fun BunnyLab() {
     val context = LocalContext.current
     val bunny = remember { Bunny.load(context) }
     val motion = remember { BunnyMotion() }
+    // The 3D bunny (the one Mochi's screen uses), with a switch back to 2D and a turn to look her over.
+    val pet3d = remember { Pet3DState() }
+    var in3d by remember { mutableStateOf(true) }
+    var turn by remember { mutableFloatStateOf(0f) }
+    var stage by remember { mutableStateOf(IntSize.Zero) }
     var clock by remember { mutableLongStateOf(0L) }
     var fps by remember { mutableIntStateOf(0) }
     var slowest by remember { mutableFloatStateOf(0f) }
@@ -101,6 +113,10 @@ private fun BunnyLab() {
                 }
                 last = nanos
                 clock = motion.pose.timeMs
+                if (in3d && stage.height > 0) {
+                    pet3d.turn = turn
+                    pet3d.submit(motion.pose, bunny, Offset(stage.width / 2f, stage.height * 0.95f), stage.height * 0.92f)
+                }
                 if (nanos - windowStart >= 1_000_000_000L) {
                     fps = frames
                     slowest = worst / 1_000_000f
@@ -113,11 +129,18 @@ private fun BunnyLab() {
     }
 
     Column(Modifier.fillMaxSize().background(Room).safeDrawingPadding()) {
-        Text("Bunny lab   $fps fps   slowest frame ${"%.1f".format(slowest)} ms", color = Ink, fontSize = 13.sp, modifier = Modifier.padding(8.dp))
+        val mode = when {
+            !in3d -> "2D"
+            pet3d.failed -> "3D unavailable, 2D"
+            pet3d.ready -> "3D"
+            else -> "3D starting"
+        }
+        Text("Bunny lab   $mode   $fps fps   slowest frame ${"%.1f".format(slowest)} ms", color = Ink, fontSize = 13.sp, modifier = Modifier.padding(8.dp))
+        Box(Modifier.fillMaxWidth().height(320.dp).onSizeChanged { stage = it }) {
+        if (in3d && !pet3d.failed) Pet3D(pet3d, Modifier.fillMaxSize())
         Canvas(
             Modifier
-                .fillMaxWidth()
-                .height(320.dp)
+                .fillMaxSize()
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         val down = awaitFirstDown()
@@ -182,12 +205,17 @@ private fun BunnyLab() {
                     }
                 },
         ) {
-            // Reading the clock redraws her every frame.
-            if (clock >= 0L) bunny.draw(this, motion.pose, Offset(size.width / 2f, size.height * 0.95f), size.height * 0.92f)
+            // Reading the clock redraws her every frame (in 2D, or until 3D is up).
+            if (clock >= 0L && !(in3d && pet3d.ready)) bunny.draw(this, motion.pose, Offset(size.width / 2f, size.height * 0.95f), size.height * 0.92f)
+        }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 8.dp)) {
+            Text("Turn her ${turn.toInt()}°", color = Ink, fontSize = 13.sp, modifier = Modifier.width(110.dp))
+            Slider(value = turn, onValueChange = { turn = it }, valueRange = -180f..180f, modifier = Modifier.weight(1f))
         }
 
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Buttons(listOf("Speed test" to { speedTest = true }))
+            Buttons(listOf("Speed test" to { speedTest = true }, (if (in3d) "show 2D" else "show 3D") to { in3d = !in3d }, "face us" to { turn = 0f }))
             Label("Moves")
             Buttons(Anim.entries.map { it.id to { motion.play(it) } })
             Label("Rare moments")

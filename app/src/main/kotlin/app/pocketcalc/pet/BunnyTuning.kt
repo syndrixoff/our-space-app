@@ -24,8 +24,23 @@ object BunnyTuning {
     val head = Spring("Head lean", stiffness = 120f, damping = 12f, min = -24f, max = 24f)
     /** Body sway: degrees the whole body leans over her feet, on top of what she's acting. */
     val sway = Spring("Body sway", stiffness = 90f, damping = 9f, min = -14f, max = 14f)
+    /** Neck: how far the head sinks onto the body (SVG units, + down) and bobs back, a beat after the body moves. */
+    val neck = Spring("Neck", stiffness = 300f, damping = 13f, min = -14f, max = 22f)
 
-    val all = listOf(ears, tail, scarf, squash, head, sway)
+    val all = listOf(ears, tail, scarf, squash, head, sway, neck)
+
+    /**
+     * Gravity, SVG units/s². Her planned hops never fall faster than this, so they play as planned; but a jump cut
+     * short in the air no longer snaps to the ground: she falls, and lands with a squash.
+     */
+    const val GRAVITY = 6_500f
+
+    /**
+     * Past this share of its range a part meets a cushion that stiffens toward the limit, so it slows into the stop
+     * instead of hitting a wall; the hard limit stays behind it.
+     */
+    const val CUSHION_FROM = 0.75f
+    const val CUSHION_STIFFNESS = 8f
 
     // How strongly her own movement drives each part, per unit of her acceleration (SVG units/s² up or sideways, or
     // degrees/s² of lean). This is what makes the ears lag on a jump, the body squash on landing and the scarf swing.
@@ -41,6 +56,18 @@ object BunnyTuning {
     const val HEAD_FROM_TURN = 1f
     const val HEAD_FROM_SHIFT = 0.5f
     const val SWAY_FROM_SHIFT = 0.4f
+    /** The head sinks as the body pushes up (take-off, landing) and floats as it falls. Units of drop per unit/s². */
+    const val NECK_FROM_LIFT = 0.15f
+    /** The ears ride on the head, so its nods and leans move them too. */
+    const val EARS_FROM_NECK = 1.2f
+    const val EARS_FROM_HEAD = 0.9f
+
+    // Air on the floppy parts, per unit of her speed (SVG units/s): rising, the ears trail down; falling, they stream
+    // up; moving sideways, ears, tail and scarf trail behind.
+    const val EARS_DRAG = 3f
+    const val EARS_DRAG_X = 1.6f
+    const val TAIL_DRAG = 1.2f
+    const val SCARF_DRAG_X = 0.9f
     /** Her speed may change by at most this much in one step (units/s, or degrees/s for lean): a jump's take-off
      *  gets through, a broken plan can't kick anything hard. */
     const val MAX_KICK = 1_500f

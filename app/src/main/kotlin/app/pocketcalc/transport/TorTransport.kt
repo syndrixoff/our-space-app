@@ -5,6 +5,7 @@ import android.os.Process
 import android.os.SystemClock
 import app.pocketcalc.BuildConfig
 import android.util.Log
+import app.pocketcalc.pairing.PairRequest
 import java.io.BufferedInputStream
 import java.io.BufferedReader
 import java.io.BufferedWriter
@@ -36,7 +37,8 @@ import java.util.concurrent.TimeUnit
  *
  * Incoming requests must be signed by the pinned partner's device key ([PeerAuth]), fall inside the
  * clock window, carry a nonce never seen before ([NonceJournal]) and stay under rate limits;
- * everything else is refused before the app looks at it.
+ * everything else is refused before the app looks at it. The one exception is a request to pair
+ * ([PeerAuth.PAIR_PATH]) while the Pair screen is open: signed by the key in the invite it carries.
  */
 class TorTransport(
     context: Context,
@@ -62,6 +64,15 @@ class TorTransport(
          * thread for as long as the stream is used; return false to refuse it.
          */
         fun onStream(sender: String, body: ByteArray, stream: Stream): Boolean = false
+
+        /** Whether a phone that isn't pinned may ask to pair right now (the Pair screen is open, nobody paired yet). */
+        fun openToPairing(): Boolean = false
+
+        /**
+         * The device key that must have signed [body], a pairing request from [sender], a phone that isn't pinned:
+         * the key inside the invite it carries, if it's a valid request to this phone. Null refuses it.
+         */
+        fun pairingKey(sender: String, body: ByteArray): ByteArray? = null
     }
 
     /** A raw two-way connection to or from the partner's onion service, for a call. */
@@ -75,6 +86,8 @@ class TorTransport(
     private val binary = File(context.applicationInfo.nativeLibraryDir, "libtor.so")
     private val pinned = ConcurrentHashMap<String, Pinned>()
     private val globalLimit = RateBucket(System::currentTimeMillis, burst = 192, perSecond = 128)
+    // Pairing requests from phones that aren't pinned: a handful, slowly.
+    private val strangerLimit = RateBucket(System::currentTimeMillis, burst = 4, perSecond = 1)
     // Kept-open connections each hold a thread, so a full pool refuses new ones instead of queueing them forever.
     private val inbound = ThreadPoolExecutor(1, MAX_INBOUND, 60, TimeUnit.SECONDS, SynchronousQueue())
     private val monitor = Executors.newSingleThreadScheduledExecutor()
@@ -95,6 +108,8 @@ class TorTransport(
     @Volatile private var circuit = false
     @Volatile private var published = false
     private var wasReady = false
+    private var loggedBootstrap = -1
+    private var loggedCircuit = false
 
     val ready: Boolean get() = !closed && bootstrap == 100 && circuit && published && onion.isNotEmpty()
 
@@ -114,6 +129,11 @@ class TorTransport(
     /** Accepts requests from this partner only, signed by [authKey] from their invite. */
     fun pin(partnerDeviceId: String, authKey: ByteArray) {
         pinned[partnerDeviceId] = Pinned(authKey.copyOf())
+    }
+
+    /** Stops accepting requests from a partner forgotten by unpairing. */
+    fun unpin(partnerDeviceId: String) {
+        pinned.remove(partnerDeviceId)
     }
 
     private fun launch() {
@@ -168,6 +188,28 @@ class TorTransport(
         onion = address
     }
 
+    /**
+     * The phone switched networks (Wi-Fi to mobile data, or back) or lost its connection. Tor's connections went with
+     * the old network, and it would only notice minutes later: drop them now, and have Tor start afresh on the new one.
+     */
+    fun networkChanged(connected: Boolean) {
+        if (closed) return
+        if (BuildConfig.DEBUG) Log.i(TAG, if (connected) "network changed: restarting Tor's connections" else "network lost: Tor paused")
+        synchronized(links) {
+            links.values.forEach { it.close() }
+            links.clear()
+        }
+        circuit = false
+        runCatching {
+            monitor.execute {
+                runCatching {
+                    command("SETCONF DisableNetwork=1")
+                    if (connected) command("SETCONF DisableNetwork=0")
+                }
+            }
+        }
+    }
+
     private fun check() {
         try {
             nonces.prune(System.currentTimeMillis())
@@ -175,6 +217,11 @@ class TorTransport(
             val state = command("GETINFO status/bootstrap-phase status/circuit-established").joinToString(" ")
             bootstrap = Regex("PROGRESS=(\\d+)").find(state)?.groupValues?.get(1)?.toInt()?.coerceAtMost(100) ?: bootstrap
             circuit = state.contains("status/circuit-established=1")
+            if (BuildConfig.DEBUG && (bootstrap != loggedBootstrap || circuit != loggedCircuit || ready != wasReady)) {
+                Log.i(TAG, "tor: bootstrap $bootstrap%, circuits ${if (circuit) "up" else "down"}, ${if (ready) "ready" else "not ready"}")
+                loggedBootstrap = bootstrap
+                loggedCircuit = circuit
+            }
             if (ready && !wasReady) host.onReady()
             wasReady = ready
         } catch (stopped: Exception) {
@@ -237,11 +284,16 @@ class TorTransport(
                 open.close()
             }
         }
-        val fresh = connect(onionHost, timeoutMs)
         try {
-            return exchange(fresh, path, body).also { keep(fresh); timing(path, started, warm = false) }
+            val fresh = connect(onionHost, timeoutMs)
+            try {
+                return exchange(fresh, path, body).also { keep(fresh); timing(path, started, warm = false) }
+            } catch (failed: IOException) {
+                fresh.close()
+                throw failed
+            }
         } catch (failed: IOException) {
-            fresh.close()
+            if (BuildConfig.DEBUG) Log.i(TAG, "${path.substringAfterLast('/')} failed after ${SystemClock.elapsedRealtime() - started} ms: ${failed.message?.take(40)}")
             throw failed
         }
     }
@@ -301,7 +353,7 @@ class TorTransport(
     private fun timing(path: String, started: Long, warm: Boolean) {
         if (BuildConfig.DEBUG) {
             val how = if (warm) "open connection" else "new connection"
-            Log.d(TAG, "${path.substringAfterLast('/')} answered in ${SystemClock.elapsedRealtime() - started} ms ($how)")
+            Log.i(TAG, "${path.substringAfterLast('/')} answered in ${SystemClock.elapsedRealtime() - started} ms ($how)")
         }
     }
 
@@ -398,14 +450,20 @@ class TorTransport(
                     val size = headers["content-length"]?.toIntOrNull() ?: return reply(output, "411 Length Required")
                     if (size !in 1..PeerAuth.MAX_BODY) return reply(output, "413 Content Too Large")
                     val sender = headers["x-pc-sender"].orEmpty()
-                    val peer = pinned[sender] ?: return reply(output, "403 Forbidden")
+                    val known = pinned[sender]
+                    // A phone that isn't pinned may only ask to pair, with a small body, while this phone is open to it.
+                    val stranger = known == null && path == PeerAuth.PAIR_PATH && size <= PairRequest.MAX_BODY && host.openToPairing()
+                    if (known == null && !stranger) return reply(output, "403 Forbidden")
+                    if (stranger && !strangerLimit.take()) return reply(output, "429 Too Many Requests")
                     val time = headers["x-pc-time"]?.toLongOrNull() ?: return reply(output, "403 Forbidden")
                     val nonce = headers["x-pc-nonce"]
                     val body = read(input, size)
-                    if (!PeerAuth.verify(peer.key, headers["x-pc-signature"], sender, time, nonce, "POST", path, body)) {
+                    // A stranger proves itself with the device key in the invite it carries.
+                    val key = known?.key ?: host.pairingKey(sender, body) ?: return reply(output, "403 Forbidden")
+                    if (!PeerAuth.verify(key, headers["x-pc-signature"], sender, time, nonce, "POST", path, body)) {
                         return reply(output, "403 Forbidden")
                     }
-                    if (!peer.limit.take()) return reply(output, "429 Too Many Requests")
+                    if (known != null && !known.limit.take()) return reply(output, "429 Too Many Requests")
                     val now = System.currentTimeMillis()
                     if (!PeerAuth.inWindow(now, time)) return reply(output, "422 Unprocessable Content")
                     if (!nonces.claim(sender, nonce!!, time, now)) return reply(output, "403 Forbidden")
@@ -416,6 +474,8 @@ class TorTransport(
                         return
                     }
                     val answer = host.onRequest(sender, path, body) ?: return reply(output, "403 Forbidden")
+                    // A stranger gets its answer and nothing more: the connection stays open for the partner only.
+                    if (stranger) return reply(output, "200 OK", answer)
                     reply(output, "200 OK", answer, keepOpen = true)
                     client.soTimeout = IDLE_TIMEOUT_MS
                 }
@@ -454,7 +514,7 @@ class TorTransport(
 
     private companion object {
         const val TAG = "PocketcalcTor"
-        val PATHS = setOf(PeerAuth.ENVELOPE_PATH, PeerAuth.PING_PATH, PeerAuth.CALL_PATH)
+        val PATHS = setOf(PeerAuth.ENVELOPE_PATH, PeerAuth.PING_PATH, PeerAuth.CALL_PATH, PeerAuth.PAIR_PATH)
         const val MAX_INBOUND = 8
         // A new connection gets 15 s to authenticate; an authenticated one stays open while the partner pings.
         const val FIRST_REQUEST_TIMEOUT_MS = 15_000

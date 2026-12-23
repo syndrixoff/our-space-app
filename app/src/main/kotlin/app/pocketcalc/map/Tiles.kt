@@ -1,5 +1,6 @@
 package app.pocketcalc.map
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
@@ -39,8 +40,22 @@ class Tiles(private val db: SQLiteDatabase, private val messenger: Messenger) {
     suspend fun load(key: TileKey): ImageBitmap? = withContext(Dispatchers.IO) {
         memory.get(key) ?: run {
             val png = fromDisk(key) ?: downloads.withPermit { download(key) }?.also { save(key, it) }
-            png?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }?.asImageBitmap()?.also { memory.put(key, it) }
+            png?.let(::decode)?.also { memory.put(key, it) }
         }
+    }
+
+    /** The tile's picture, repainted in the design's colours ([MapInk]); the disk keeps OSM's original. */
+    private fun decode(png: ByteArray): ImageBitmap? {
+        val options = BitmapFactory.Options().apply {
+            inMutable = true
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        val bitmap = BitmapFactory.decodeByteArray(png, 0, png.size, options) ?: return null
+        val pixels = IntArray(bitmap.width * bitmap.height)
+        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+        MapInk.recolor(pixels)
+        bitmap.setPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+        return bitmap.asImageBitmap()
     }
 
     private fun fromDisk(key: TileKey): ByteArray? =

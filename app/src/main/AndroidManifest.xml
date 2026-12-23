@@ -3,6 +3,8 @@
 
     <!-- Tor: the only network use. Everything sent is end-to-end encrypted to the partner's phone. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- To notice the phone switching networks (Wi-Fi, mobile data) and restart Tor's connections at once. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Scanning the partner's pairing QR code, only when the user taps Scan. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />

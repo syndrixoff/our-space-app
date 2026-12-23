@@ -1,86 +1,60 @@
 package app.pocketcalc.ui
 
 import android.os.SystemClock
-import androidx.compose.foundation.layout.height
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.foundation.gestures.detectTapGestures
-import app.pocketcalc.ui.theme.HeartBurst
-import app.pocketcalc.together.Kinds
-import app.pocketcalc.ui.theme.thump
-import app.pocketcalc.media.VoiceRecorder
-import app.pocketcalc.media.VoicePlayer
-import app.pocketcalc.media.Photos
-import app.pocketcalc.chat.Attachment
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.compose.rememberLauncherForActivityResult
-import app.pocketcalc.ui.theme.tick
-import app.pocketcalc.ui.theme.press
-import app.pocketcalc.ui.theme.RoundIcon
-import app.pocketcalc.ui.theme.PrimaryButton
-import app.pocketcalc.ui.theme.Palette
-import app.pocketcalc.ui.theme.LoveGradient
-import app.pocketcalc.ui.theme.GlowBackground
-import app.pocketcalc.ui.theme.AppIcons
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.draw.scale
-import androidx.compose.material3.Icon
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.border
-import androidx.compose.animation.togetherWith
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.Animatable
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.text.font.FontWeight
-import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.coroutines.flow.first
-import app.pocketcalc.background.DeliveryService
-import app.pocketcalc.background.Alerts
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -93,18 +67,82 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.pocketcalc.background.Alerts
+import app.pocketcalc.background.DeliveryService
+import app.pocketcalc.chat.Attachment
 import app.pocketcalc.chat.ChatStatus
 import app.pocketcalc.chat.Messenger
 import app.pocketcalc.data.Session
 import app.pocketcalc.data.StoredMessage
+import app.pocketcalc.media.Photos
+import app.pocketcalc.media.VoicePlayer
+import app.pocketcalc.media.VoiceRecorder
+import app.pocketcalc.pet.Care
+import app.pocketcalc.pet.PetEvent
+import app.pocketcalc.pet.PetLogic
+import app.pocketcalc.pet.Species
+import app.pocketcalc.together.Kinds
+import app.pocketcalc.ui.theme.AppIcons
+import app.pocketcalc.ui.theme.DoodleWallpaper
+import app.pocketcalc.ui.theme.Fountain
+import app.pocketcalc.ui.theme.GlassCard
+import app.pocketcalc.ui.theme.HEART
+import app.pocketcalc.ui.theme.Hand
+import app.pocketcalc.ui.theme.HeartLayer
+import app.pocketcalc.ui.theme.InkCream
+import app.pocketcalc.ui.theme.InkIcon
+import app.pocketcalc.ui.theme.InkIcons
+import app.pocketcalc.ui.theme.Key
+import app.pocketcalc.ui.theme.LocalCalm
+import app.pocketcalc.ui.theme.Palette
+import app.pocketcalc.ui.theme.PrimaryButton
+import app.pocketcalc.ui.theme.Spot
+import app.pocketcalc.ui.theme.inkCard
+import app.pocketcalc.ui.theme.inkHeader
+import app.pocketcalc.ui.theme.inkShape
+import app.pocketcalc.ui.theme.moved
+import app.pocketcalc.ui.theme.press
+import app.pocketcalc.ui.theme.rememberFountain
+import app.pocketcalc.ui.theme.rememberInk
+import app.pocketcalc.ui.theme.rememberJelly
+import app.pocketcalc.ui.theme.rememberMoves
+import app.pocketcalc.ui.theme.spot
+import app.pocketcalc.ui.theme.thump
+import app.pocketcalc.ui.theme.tick
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -112,16 +150,16 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
-private const val SETTINGS_TAPS = 5
-private const val TAP_WINDOW_MILLIS = 1_500L
 private const val PAGE = 300
 // Bubbles show at most this many lines; laying out huge imported messages froze the chat.
 private const val MAX_LINES = 30
 
-/** A row in the conversation: a message, or the date header above the first message of a day. */
+/** A row in the conversation: a message, the date above the first one of a day, or something done for the pet. */
 private sealed interface ChatRow {
     val key: String
     class Day(val date: LocalDate) : ChatRow { override val key = "day-$date" }
@@ -137,12 +175,24 @@ private sealed interface ChatRow {
     ) : ChatRow {
         override val key = "msg-${message.id}"
     }
+    /** Your partner cared for the pet: a sticker in the conversation, at the time they did it (the day's latest). */
+    class Pet(val event: PetEvent, val text: String) : ChatRow { override val key = "pet-${event.id}" }
 }
 
+/** How a bubble comes in: rising with the others as the chat opens, or popping out of its corner as it arrives. */
+private enum class Entrance { NONE, RISE, POP }
+
+/** What your partner did for the pet, as the stickers say it. */
+private val CARE_WORDS = mapOf(Care.FEED to "fed", Care.PLAY to "played with", Care.HUG to "hugged", Care.PET to "petted")
+
 /**
- * The main screen of the private space: the conversation with your partner, end-to-end encrypted
- * over Tor, including any history imported from WhatsApp or Instagram, each message at its
- * original time. Tapping the logo [SETTINGS_TAPS] times in quick succession opens the hidden settings.
+ * The main screen of the private space, as in the design: your partner's name on a hand-drawn header, the
+ * conversation over a doodled wallpaper, and the hand-drawn row to write in. End-to-end encrypted over Tor, including
+ * any history imported from WhatsApp or Instagram, each message at its original time.
+ *
+ * It moves as the design does, with physics where things are thrown or let go: bubbles rise in as it opens and pop out
+ * of their corner as they arrive, ride on springs as the list scrolls (the wallpaper drifting slower behind), wiggle
+ * and throw hearts when double-tapped; each button redraws its ink and does its own little move.
  */
 @Composable
 fun ChatScreen(
@@ -151,6 +201,7 @@ fun ChatScreen(
     onPair: (safetyNumberOnly: Boolean) -> Unit,
     onPartnerVerified: () -> Unit,
     onOpenMap: () -> Unit,
+    onOpenPet: () -> Unit,
     onCall: () -> Unit,
     withMicrophone: (() -> Unit) -> Unit,
     beforePicker: () -> Unit,
@@ -158,11 +209,10 @@ fun ChatScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var taps by remember { mutableIntStateOf(0) }
-    var lastTap by remember { mutableLongStateOf(0L) }
     var draft by remember { mutableStateOf("") }
     var messenger by remember { mutableStateOf<Messenger?>(null) }
     var status by remember { mutableStateOf<ChatStatus?>(null) }
+    var renaming by remember { mutableStateOf(false) }
     var partnerSosAt by remember { mutableStateOf<Long?>(null) }
     var recorder by remember { mutableStateOf<VoiceRecorder?>(null) }
     var viewing by remember { mutableStateOf<String?>(null) }
@@ -171,7 +221,8 @@ fun ChatScreen(
     var replyingTo by remember { mutableStateOf<StoredMessage?>(null) }
     // Hearts on messages: for each message, whether you and your partner have hearted it.
     var reactions by remember { mutableStateOf(emptyMap<String, Pair<Boolean, Boolean>>()) }
-    var touchSentAt by remember { mutableLongStateOf(0L) }
+    val zone = remember { ZoneId.systemDefault() }
+    val fountain = rememberFountain()
     // Leaving the chat (or the app locking) mid-recording throws the recording away.
     DisposableEffect(recorder) {
         val active = recorder
@@ -188,22 +239,33 @@ fun ChatScreen(
     var messages by remember { mutableStateOf<List<StoredMessage>>(emptyList()) }
     var importedName by remember { mutableStateOf<String?>(null) }
     var reachedStart by remember { mutableStateOf(false) }
+    // Which messages were here when the chat opened, and which came in since and haven't popped in yet.
+    val known = remember { HashSet<Long>() }
+    val arrived = remember { HashSet<Long>() }
     LaunchedEffect(Unit) {
         val chat = withContext(Dispatchers.IO) { Session.messenger(context) }
         messenger = chat
         DeliveryService.start(context)
         withContext(Dispatchers.IO) { chat.warmUp() }
+        var loadedOnce = false
         // Reload the newest page whenever a message arrives, is sent or changes status.
         chat.changes.collect {
-            withContext(Dispatchers.IO) {
+            val (all, newest) = withContext(Dispatchers.IO) {
                 val store = Session.store(context)
                 val newest = store.latest(PAGE)
-                importedName = store.partnerName()
+                importedName = chat.partnerName()
                 val first = newest.firstOrNull()
                 val older = if (first == null) emptyList() else messages.filter { it.sentAt < first.sentAt || (it.sentAt == first.sentAt && it.id < first.id) }
                 if (messages.isEmpty()) reachedStart = newest.size < PAGE
-                messages = older + newest
+                (older + newest) to newest
             }
+            if (!loadedOnce) {
+                loadedOnce = true
+                newest.forEach { known += it.id }
+            } else {
+                newest.forEach { if (known.add(it.id)) arrived += it.id }
+            }
+            messages = all
         }
     }
     LaunchedEffect(messenger) {
@@ -216,6 +278,25 @@ fun ChatScreen(
                     val theirs = items.lastOrNull { !it.byMe }?.data?.optString("emoji").orEmpty().isNotEmpty()
                     mine to theirs
                 }.filterValues { it.first || it.second }
+            }
+        }
+    }
+    // The pet: her name, and what your partner did for her, a sticker a day.
+    var petName by remember { mutableStateOf<String?>(null) }
+    var petSpecies by remember { mutableStateOf<Species?>(null) }
+    var petCards by remember { mutableStateOf(emptyList<PetEvent>()) }
+    LaunchedEffect(messenger) {
+        val chat = messenger ?: return@LaunchedEffect
+        chat.pet.collect {
+            withContext(Dispatchers.IO) {
+                val events = runCatching { chat.petEvents() }.getOrDefault(emptyList())
+                val state = runCatching { PetLogic.state(events, System.currentTimeMillis(), zone) }.getOrNull()
+                petName = state?.name
+                petSpecies = state?.species
+                petCards = if (state == null) emptyList() else events
+                    .filter { !it.byMe && it.care in CARE_WORDS }
+                    .groupBy { Instant.ofEpochMilli(it.at).atZone(zone).toLocalDate() }
+                    .map { (_, day) -> day.maxBy { it.at } }
             }
         }
     }
@@ -246,13 +327,30 @@ fun ChatScreen(
         onDispose { Alerts.chatOnScreen = false }
     }
 
-    val zone = remember { ZoneId.systemDefault() }
+    val partnerCalled = importedName?.takeIf { it.isNotBlank() } ?: "Your partner"
     // Newest first, because the list is laid out bottom-up like every chat app.
-    val rows = remember(messages) {
+    val rows = remember(messages, petCards, petName, partnerCalled) {
         buildList {
+            val today = LocalDate.now(zone)
+            fun dayOf(at: Long): LocalDate = Instant.ofEpochMilli(at).atZone(zone).toLocalDate()
+            // Stickers older than the loaded history wait until it's scrolled back that far.
+            val oldest = messages.firstOrNull()?.sentAt ?: Long.MAX_VALUE
+            val cards = petCards.filter { it.at >= oldest }.sortedBy { it.at }
+            var next = 0
             var day: LocalDate? = null
+            fun addCards(upTo: Long) {
+                while (next < cards.size && cards[next].at <= upTo) {
+                    val card = cards[next++]
+                    val date = dayOf(card.at)
+                    if (date != day) add(ChatRow.Day(date))
+                    day = date
+                    val pet = petName ?: "your pet"
+                    add(ChatRow.Pet(card, "$partnerCalled ${CARE_WORDS[card.care]} $pet${if (date == today) " today" else ""}"))
+                }
+            }
             for ((index, message) in messages.withIndex()) {
-                val date = Instant.ofEpochMilli(message.sentAt).atZone(zone).toLocalDate()
+                addCards(message.sentAt)
+                val date = dayOf(message.sentAt)
                 if (date != day) add(ChatRow.Day(date))
                 day = date
                 val first = messages.getOrNull(index - 1)?.let { together(it, message, zone) } != true
@@ -263,10 +361,12 @@ fun ChatScreen(
                 val time = Instant.ofEpochMilli(message.sentAt).atZone(zone).toLocalTime().format(timeFormat)
                 add(ChatRow.Message(message, text, message.shortened || tooManyLines, time, first, last))
             }
+            addCards(Long.MAX_VALUE)
         }.asReversed()
     }
 
     val listState = rememberLazyListState()
+    val jelly = rememberJelly(listState)
     val view = LocalView.current
     val byUid = remember(messages) { messages.filter { it.uid != null }.associateBy { it.uid!! } }
 
@@ -311,8 +411,19 @@ fun ChatScreen(
             }
         }
     }
-    // Only messages that arrive while the chat is open float in; history appears as it is.
-    val openedAt = remember { System.currentTimeMillis() }
+
+    // Thinking of you: a heartbeat on your partner's phone, hearts thrown up from the button on yours.
+    fun sendTouch(from: Offset) {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastTouch <= TOUCH_GAP_MS) return
+        lastTouch = now
+        view.thump()
+        fountain.burst(from, count = 6)
+        messenger?.let { chat -> scope.launch(Dispatchers.IO) { runCatching { chat.share(Kinds.TOUCH, org.json.JSONObject()) } } }
+    }
+
+    // As it opens, the bubbles in view rise into place together; later ones (scrolled to) are simply there.
+    val openedAt = remember { SystemClock.uptimeMillis() }
     var unseen by remember { mutableIntStateOf(0) }
     // Follow new messages while the newest ones are in view (index 0 is the bottom: the list is reversed).
     val newestId = messages.lastOrNull()?.id
@@ -340,62 +451,26 @@ fun ChatScreen(
     }
 
     val typing = status?.partnerTyping == true && status?.online == true
-    val online = status?.partnerOnline == true && status?.online == true
 
-    GlowBackground(calm = true) {
-        Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 6.dp),
-            ) {
-                // Five quick taps on the heart open the hidden settings.
-                Avatar(online = online, typing = typing) {
-                    val now = SystemClock.elapsedRealtime()
-                    taps = if (now - lastTap <= TAP_WINDOW_MILLIS) taps + 1 else 1
-                    lastTap = now
-                    if (taps >= SETTINGS_TAPS) {
-                        taps = 0
-                        onOpenSettings()
-                    }
-                }
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(importedName ?: name, color = Palette.Text, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
-                    AnimatedContent(subtitle(status), transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(150)) }, label = "status") { line ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (line == "online") {
-                                Box(Modifier.size(7.dp).clip(CircleShape).background(Palette.Mint))
-                                Spacer(Modifier.width(6.dp))
-                            }
-                            Text(
-                                line,
-                                color = when (line) {
-                                    "typing…" -> Palette.Rose
-                                    "online" -> Palette.Mint
-                                    else -> Palette.TextDim
-                                },
-                                fontSize = 13.sp,
-                                fontWeight = if (line == "typing…" || line == "online") FontWeight.Bold else FontWeight.Medium,
-                                maxLines = 1,
-                            )
-                        }
-                    }
-                }
-                if (canSend) {
-                    // Thinking of you: a heartbeat on your partner's phone, hearts on yours.
-                    RoundIcon(AppIcons.Heart, "Send a touch", size = 46.dp, tint = Palette.Rose) {
-                        val now = SystemClock.elapsedRealtime()
-                        if (now - lastTouch > TOUCH_GAP_MS) {
-                            lastTouch = now
-                            touchSentAt = System.currentTimeMillis()
-                            view.thump()
-                            messenger?.let { chat -> scope.launch(Dispatchers.IO) { runCatching { chat.share(Kinds.TOUCH, org.json.JSONObject()) } } }
-                        }
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    RoundIcon(AppIcons.Phone, "Call", size = 46.dp, background = LoveGradient, tint = Color.White, onClick = onCall)
-                }
-            }
+    if (renaming) {
+        RenameContact(importedName.orEmpty(), onDismiss = { renaming = false }) { newName ->
+            renaming = false
+            scope.launch { withContext(Dispatchers.IO) { messenger?.setContactName(newName) } }
+        }
+    }
+    Box(Modifier.fillMaxSize().background(Palette.Night)) {
+        // The wallpaper drifts at a third of the list's speed, so the bubbles seem to float above it.
+        DoodleWallpaper(Palette.Doodle, drift = { jelly.travel * 0.33f })
+        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))) {
+            Header(
+                title = importedName ?: name,
+                status = status,
+                canCall = canSend,
+                // Tap the name to change what you call your partner (once you're paired).
+                onRename = if (status?.partner != null) ({ renaming = true }) else null,
+                onCall = onCall,
+                onSettings = onOpenSettings,
+            )
             Banner(status, onPair)
             partnerSosAt?.let { SosBanner(onOpenMap) }
 
@@ -403,39 +478,63 @@ fun ChatScreen(
                 if (messages.isEmpty()) {
                     EmptyChat(Modifier.fillMaxSize(), paired = status?.partner != null, onPair = { onPair(false) })
                 } else {
-                    val maxBubble = LocalConfiguration.current.screenWidthDp.dp * 0.76f
+                    val maxBubble = LocalConfiguration.current.screenWidthDp.dp * 0.72f
                     LazyColumn(
                         state = listState,
                         reverseLayout = true,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 12.dp),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .nestedScroll(jelly)
+                            // Where the finger is, without taking the touch: the bubbles near it follow it closest.
+                            .pointerInput(jelly) {
+                                awaitPointerEventScope {
+                                    while (true) {
+                                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                                        event.changes.firstOrNull()?.let { jelly.finger = it.position.y }
+                                    }
+                                }
+                            },
                     ) {
                         if (typing) item(key = "typing") { TypingBubble(Modifier.animateItem()) }
-                        items(rows, key = { it.key }) { row ->
+                        itemsIndexed(rows, key = { _, row -> row.key }) { index, row ->
+                            val springy = Modifier.animateItem().graphicsLayer { translationY = jelly.offset(row.key) }
                             when (row) {
-                                is ChatRow.Day -> DayHeader(row.date, Modifier.animateItem())
-                                is ChatRow.Message -> Bubble(
-                                    row, maxBubble,
-                                    fresh = row.message.sentAt >= openedAt - 1_500,
-                                    onOpenPhoto = { viewing = it },
-                                    hearts = row.message.uid?.let { reactions[it] },
-                                    quoted = row.message.replyTo?.let { byUid[it] },
-                                    onReply = { replyingTo = it },
-                                    onCopy = { copySensitive(context, it) },
-                                    onQuote = { uid ->
-                                        val index = rows.indexOfFirst { r -> r is ChatRow.Message && r.message.uid == uid }
-                                        if (index >= 0) scope.launch { listState.animateScrollToItem(index) }
-                                    },
-                                    onHeart = { uid, on ->
-                                        view.tick()
-                                        messenger?.let { chat ->
-                                            scope.launch(Dispatchers.IO) {
-                                                runCatching { chat.share(Kinds.REACTION, org.json.JSONObject().put("of", uid).put("emoji", if (on) "\u2764\uFE0F" else "")) }
-                                            }
+                                is ChatRow.Day -> DayHeader(row.date, springy)
+                                is ChatRow.Pet -> PetSticker(row.text, petSpecies, springy, onOpenPet)
+                                is ChatRow.Message -> {
+                                    val entrance = remember {
+                                        when {
+                                            arrived.remove(row.message.id) -> Entrance.POP
+                                            SystemClock.uptimeMillis() - openedAt < 900 && index < 14 -> Entrance.RISE
+                                            else -> Entrance.NONE
                                         }
-                                    },
-                                    modifier = Modifier.animateItem(),
-                                )
+                                    }
+                                    Bubble(
+                                        row, maxBubble,
+                                        entrance = entrance,
+                                        order = index,
+                                        onOpenPhoto = { viewing = it },
+                                        hearts = row.message.uid?.let { reactions[it] },
+                                        quoted = row.message.replyTo?.let { byUid[it] },
+                                        fountain = fountain,
+                                        onReply = { replyingTo = it },
+                                        onCopy = { copySensitive(context, it) },
+                                        onQuote = { uid ->
+                                            val at = rows.indexOfFirst { r -> r is ChatRow.Message && r.message.uid == uid }
+                                            if (at >= 0) scope.launch { listState.animateScrollToItem(at) }
+                                        },
+                                        onHeart = { uid, on ->
+                                            view.tick()
+                                            messenger?.let { chat ->
+                                                scope.launch(Dispatchers.IO) {
+                                                    runCatching { chat.share(Kinds.REACTION, org.json.JSONObject().put("of", uid).put("emoji", if (on) "❤️" else "")) }
+                                                }
+                                            }
+                                        },
+                                        modifier = springy,
+                                    )
+                                }
                             }
                         }
                     }
@@ -443,21 +542,21 @@ fun ChatScreen(
                 // Scrolled up into history: a way back down, with how many new messages are waiting.
                 androidx.compose.animation.AnimatedVisibility(
                     visible = !atBottom && messages.isNotEmpty(),
-                    enter = scaleIn(spring(dampingRatio = 0.6f)) + fadeIn(),
+                    enter = scaleIn(spring(dampingRatio = 0.45f, stiffness = 420f)) + fadeIn(),
                     exit = scaleOut() + fadeOut(),
                     modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
                 ) {
                     Box {
-                        RoundIcon(AppIcons.Down, "Newest messages", size = 46.dp, background = SolidColor(Palette.GlassHigh)) {
+                        InkButton(InkIcons.Down, "Newest messages", flourish = listOf(Key(), Key(y = 6f), Key(y = -3f), Key()), ms = 520, seed = 61) {
                             scope.launch { listState.animateScrollToItem(0) }
                         }
                         if (unseen > 0) {
                             Text(
                                 "$unseen",
-                                color = Color.White,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.align(Alignment.TopEnd).clip(CircleShape).background(Palette.Rose).padding(horizontal = 6.dp, vertical = 1.dp),
+                                color = Palette.Ink,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-4).dp).clip(CircleShape).background(Palette.Rose).padding(horizontal = 6.dp, vertical = 1.dp),
                             )
                         }
                     }
@@ -473,12 +572,12 @@ fun ChatScreen(
                     notice.orEmpty(),
                     color = Palette.Text,
                     fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.Center,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 24.dp, vertical = 4.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Palette.GlassHigh)
+                        .inkCard(Palette.PlumHigh, InkCream, radius = 14f, seed = 71)
                         .padding(10.dp),
                 )
             }
@@ -487,7 +586,7 @@ fun ChatScreen(
                 enter = fadeIn() + androidx.compose.animation.expandVertically(),
                 exit = fadeOut() + androidx.compose.animation.shrinkVertically(),
             ) {
-                replyingTo?.let { quoted -> ReplyBar(quoted) { replyingTo = null } }
+                replyingTo?.let { quoted -> ReplyBar(quoted, partnerCalled) { replyingTo = null } }
             }
             val recording = recorder
             if (recording != null) {
@@ -498,6 +597,7 @@ fun ChatScreen(
             } else Composer(
                 draft = draft,
                 enabled = canSend,
+                partner = partnerCalled,
                 onPhoto = {
                     beforePicker()
                     runCatching { pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
@@ -508,6 +608,7 @@ fun ChatScreen(
                     draft = it
                     messenger?.let { chat -> if (it.isBlank()) chat.stoppedTyping() else chat.typing() }
                 },
+                onTouch = ::sendTouch,
                 onSend = {
                     val text = draft.trim()
                     draft = ""
@@ -524,8 +625,8 @@ fun ChatScreen(
                 },
             )
         }
+        HeartLayer(fountain, Modifier.fillMaxSize())
     }
-    HeartBurst(touchSentAt, Modifier.fillMaxSize(), origin = androidx.compose.ui.geometry.Offset(0.8f, 0.35f), count = 14)
     viewing?.let { uid -> PhotoViewer(uid, onClose = { viewing = null }) }
 }
 
@@ -541,52 +642,89 @@ private fun subtitle(status: ChatStatus?): String {
         partner == null -> "Not paired yet"
         partner.identityChanged -> "Their security key changed"
         !partner.verified -> "Confirm your safety number"
-        status.online && status.partnerTyping -> "typing…"
-        status.online && status.partnerOnline -> "online"
+        status.online && status.partnerTyping -> TYPING
+        status.online && status.partnerOnline -> ONLINE
         status.online -> if (status.pending > 0) "End-to-end encrypted · sending…" else "End-to-end encrypted"
         else -> "Connecting securely… ${status.torProgress}%"
     }
 }
 
-/** The partner's heart, with a ring of light that turns while they're online and quickens while they type. */
+private const val TYPING = "typing…"
+private const val ONLINE = "Online, just the two of you"
+
+/** The plum header with its hand-drawn edge: your partner's name in brush lettering, how they are, call and settings. */
 @Composable
-private fun Avatar(online: Boolean, typing: Boolean, onTap: () -> Unit) {
-    val glow by animateFloatAsState(if (online) 1f else 0f, tween(500), label = "glow")
-    Box(
-        contentAlignment = Alignment.Center,
+private fun Header(title: String, status: ChatStatus?, canCall: Boolean, onRename: (() -> Unit)?, onCall: () -> Unit, onSettings: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier
-            .size(52.dp)
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onTap),
+            .fillMaxWidth()
+            .inkHeader(Palette.Hero, seed = 13)
+            .statusBarsPadding()
+            .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 18.dp),
     ) {
-        androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
-            val stroke = 3.dp.toPx()
-            drawCircle(Palette.Stroke, radius = size.minDimension / 2 - stroke, style = Stroke(stroke))
+        Column(Modifier.weight(1f).then(if (onRename != null) Modifier.clickable(onClick = onRename) else Modifier)) {
+            Text(title, color = Palette.Text, fontSize = 42.sp, lineHeight = 40.sp, fontFamily = Hand, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            AnimatedContent(subtitle(status), transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(150)) }, label = "status") { line ->
+                Text(
+                    line,
+                    color = when (line) {
+                        TYPING -> Palette.Rose
+                        ONLINE -> Palette.MintText
+                        else -> Palette.TextDim
+                    },
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
-        // The turning ring exists only while it's visible, so an offline partner costs no frames at all.
-        if (online || glow > 0f) Ring(typing) { glow }
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier.size(40.dp).clip(CircleShape).background(Palette.PlumHigh),
-        ) { Logo(Modifier.size(24.dp)) }
+        if (canCall) {
+            // The phone rings: a quick shake either way.
+            InkButton(InkIcons.Phone, "Call", flourish = listOf(Key(), Key(turn = -22f), Key(turn = 22f), Key(turn = -18f), Key(turn = 18f), Key()), ms = 720, seed = 17, onClick = onCall)
+        }
+        // The sliders flip over.
+        InkButton(InkIcons.Sliders, "Settings", flourish = listOf(Key(), Key(sx = -1f, sy = 1f), Key()), ms = 620, seed = 19, onClick = onSettings)
     }
 }
 
+/**
+ * The design's round ink button: a wobbly [fill] a little out of register with its cream outline, an ink icon that
+ * redraws itself on a tap and does its own [flourish].
+ */
 @Composable
-private fun Ring(typing: Boolean, glow: () -> Float) {
-    val spin by rememberInfiniteTransition(label = "ring").animateFloat(
-        0f, 360f, infiniteRepeatable(tween(if (typing) 1_400 else 4_000, easing = LinearEasing)), label = "spin",
-    )
-    androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
-        val stroke = 3.dp.toPx()
-        rotate(spin) {
-            drawCircle(
-                Brush.sweepGradient(listOf(Palette.Rose, Palette.Violet, Palette.Peach, Palette.Rose)),
-                radius = size.minDimension / 2 - stroke,
-                style = Stroke(stroke),
-                alpha = glow(),
-            )
-        }
-    }
+private fun InkButton(
+    icon: Array<String>,
+    description: String,
+    flourish: List<Key>,
+    ms: Int,
+    seed: Int,
+    modifier: Modifier = Modifier,
+    size: Dp = 46.dp,
+    fill: Color = Palette.PlumHigh,
+    tint: Color = Palette.Text,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    val ink = rememberInk()
+    val moves = rememberMoves()
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .size(size)
+            .semantics {
+                contentDescription = description
+                role = Role.Button
+            }
+            .press(enabled = enabled, ink = ink) {
+                moves.play(flourish, ms)
+                onClick()
+            }
+            .inkShape(fill, InkCream, ink, size / 2, seed),
+    ) { InkIcon(icon, tint, ink, Modifier.moved(moves), size = size * 0.56f, width = 2.4f) }
 }
 
 /** What needs doing before messages can be sent: pair, or confirm (or re-confirm) the safety number. */
@@ -600,55 +738,51 @@ private fun Banner(status: ChatStatus?, onPair: (safetyNumberOnly: Boolean) -> U
         !partner.verified -> Triple("Compare your safety number with your partner, face to face, to start chatting.", "Compare", true)
         else -> return
     }
+    val ink = rememberInk()
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 4.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .background(Palette.Glass)
-            .border(1.dp, Palette.Rose.copy(alpha = 0.35f), RoundedCornerShape(20.dp))
-            .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+            .padding(start = 20.dp, end = 20.dp, top = 10.dp)
+            .inkCard(Palette.PlumHigh, Palette.Rose, radius = 18f, seed = 23)
+            .padding(start = 16.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
     ) {
         Icon(AppIcons.Lock, null, tint = Palette.Rose, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(10.dp))
-        Text(text, color = Palette.Text, fontSize = 13.sp, modifier = Modifier.weight(1f))
-        Text(
-            action,
-            color = Color.White,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Bold,
+        Text(text, color = Palette.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+        Box(
+            contentAlignment = Alignment.Center,
             modifier = Modifier
                 .padding(start = 10.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(LoveGradient)
-                .press { onPair(safetyOnly) }
-                .padding(horizontal = 14.dp, vertical = 8.dp),
-        )
+                .height(42.dp)
+                .press(ink = ink) { onPair(safetyOnly) }
+                .inkShape(Palette.Rose, InkCream, ink, 21.dp, seed = 29)
+                .padding(horizontal = 16.dp),
+        ) { Text(action, color = Palette.Ink, fontSize = 22.sp, fontFamily = Hand) }
     }
 }
 
 /** The partner asked for help: impossible to miss, one tap from the map. */
 @Composable
 private fun SosBanner(onOpenMap: () -> Unit) {
+    val calm = LocalCalm.current
     val pulse by rememberInfiniteTransition(label = "sos").animateFloat(
-        0.75f, 1f, infiniteRepeatable(tween(650), RepeatMode.Reverse), label = "pulse",
+        0.82f, 1f, infiniteRepeatable(tween(650), androidx.compose.animation.core.RepeatMode.Reverse), label = "pulse",
     )
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 4.dp)
-            .graphicsLayer { alpha = pulse }
+            .padding(start = 20.dp, end = 20.dp, top = 10.dp)
+            .graphicsLayer { alpha = if (calm) 1f else pulse }
             .press(onClick = onOpenMap)
-            .clip(RoundedCornerShape(20.dp))
-            .background(Brush.horizontalGradient(listOf(Color(0xFFE53935), Color(0xFFFF5C7A))))
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .inkCard(Palette.Sos, InkCream, radius = 24f, seed = 37, width = 2f)
+            .padding(horizontal = 18.dp, vertical = 12.dp),
     ) {
-        Icon(AppIcons.Pin, null, tint = Color.White, modifier = Modifier.size(20.dp))
+        InkIcon(InkIcons.Pin, Color.White, null, size = 24.dp, width = 2.2f)
         Spacer(Modifier.width(10.dp))
-        Text("Your partner sent an SOS", color = Color.White, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
-        Text("See where", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+        Text("Your partner sent an SOS", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
+        Text("See where", color = Color.White, fontSize = 22.sp, fontFamily = Hand)
     }
 }
 
@@ -656,23 +790,21 @@ private fun SosBanner(onOpenMap: () -> Unit) {
 private fun EmptyChat(modifier: Modifier, paired: Boolean, onPair: () -> Unit) {
     val beat by app.pocketcalc.ui.theme.rememberHeartbeat()
     Box(contentAlignment = Alignment.Center, modifier = modifier.padding(32.dp)) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(96.dp)
-                    .graphicsLayer {
-                        scaleX = beat
-                        scaleY = beat
-                    }
-                    .clip(CircleShape)
-                    .background(Palette.Glass),
-            ) { Logo(Modifier.size(52.dp)) }
-            Text(if (paired) "Say hi" else "Just the two of you", color = Palette.Text, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            InkIcon(
+                InkIcons.Heart, Palette.Rose, null,
+                Modifier.graphicsLayer {
+                    scaleX = beat
+                    scaleY = beat
+                },
+                size = 84.dp, width = 1.8f,
+            )
+            Text(if (paired) "Say hi" else "Just the two of you", color = Palette.Text, fontSize = 36.sp, fontFamily = Hand, textAlign = TextAlign.Center)
             Text(
                 if (paired) "Everything you send stays between your two phones." else
                     "Pair with your partner, in person, to start chatting. Everything you send stays between your two phones.",
                 color = Palette.TextDim,
+                fontWeight = FontWeight.SemiBold,
                 textAlign = TextAlign.Center,
             )
             if (!paired) PrimaryButton("Pair with your partner", onClick = onPair)
@@ -680,208 +812,289 @@ private fun EmptyChat(modifier: Modifier, paired: Boolean, onPair: () -> Unit) {
     }
 }
 
+/** "yesterday", "today", or the date, in the design's brush lettering. */
 @Composable
 private fun DayHeader(date: LocalDate, modifier: Modifier) {
     val today = LocalDate.now()
     val label = when {
-        date == today -> "Today"
-        date == today.minusDays(1) -> "Yesterday"
-        date.year == today.year -> date.format(DateTimeFormatter.ofPattern("EEE, d MMM"))
-        else -> date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
+        date == today -> "today"
+        date == today.minusDays(1) -> "yesterday"
+        date.year == today.year -> date.format(DateTimeFormatter.ofPattern("EEEE, d MMMM")).lowercase()
+        else -> date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)).lowercase()
     }
-    Box(contentAlignment = Alignment.Center, modifier = modifier.fillMaxWidth().padding(vertical = 10.dp)) {
-        Text(
-            label,
-            color = Palette.TextDim,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier
-                .clip(RoundedCornerShape(12.dp))
-                .background(Palette.Glass)
-                .border(1.dp, Palette.Stroke, RoundedCornerShape(12.dp))
-                .padding(horizontal = 12.dp, vertical = 5.dp),
-        )
+    Box(contentAlignment = Alignment.Center, modifier = modifier.fillMaxWidth().padding(top = 14.dp, bottom = 9.dp)) {
+        Text(label, color = Palette.TextDim, fontSize = 21.sp, lineHeight = 22.sp, fontFamily = Hand)
     }
 }
 
+/** Your partner did something for the pet: a butter-yellow sticker with her picture. Tap it to go and see her. */
+@Composable
+private fun PetSticker(text: String, species: Species?, modifier: Modifier, onOpen: () -> Unit) {
+    val moves = rememberMoves()
+    Box(modifier.fillMaxWidth().padding(top = 6.dp, bottom = 12.dp), contentAlignment = Alignment.Center) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier
+                .fillMaxWidth(0.88f)
+                .height(62.dp)
+                .moved(moves)
+                .press {
+                    moves.play(listOf(Key(), Key(turn = -2f, sx = 1.03f), Key(turn = 1.4f, sx = 1.02f), Key()), 520)
+                    onOpen()
+                }
+                .inkCard(Palette.Butter, InkCream, radius = 2f, seed = 43)
+                .padding(start = 12.dp, end = 14.dp),
+        ) {
+            PetFigure(species, Modifier.size(46.dp, 52.dp))
+            Text(text, color = StickerText, fontSize = 21.sp, lineHeight = 22.sp, fontFamily = Hand, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+private val StickerText = Color(0xFF3A1F38)
 private val timeFormat: DateTimeFormatter = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
 
 /**
- * One message. Yours glow rose to violet on the right; theirs are frosted glass on the left.
- * Messages in a run share a group: tight spacing, softened inner corners, a small tail on the last.
- * A message that arrives while you're looking floats up into place.
+ * A bubble with the design's lopsided corners: each corner its own ellipse, the one nearest the sender pinched in.
+ * Radii in dp, (across, down) per corner.
+ */
+private class BlobShape(private val radii: FloatArray) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val d = density.density
+        fun corner(i: Int) = CornerRadius(radii[i * 2] * d, radii[i * 2 + 1] * d)
+        return Outline.Rounded(RoundRect(0f, 0f, size.width, size.height, corner(0), corner(1), corner(2), corner(3)))
+    }
+}
+
+// Top left, top right, bottom right, bottom left: theirs pinched at the bottom left, yours at the bottom right.
+private val TheirShape = BlobShape(floatArrayOf(20f, 28f, 27f, 21f, 23f, 27f, 8f, 9f))
+private val MyShape = BlobShape(floatArrayOf(26f, 22f, 20f, 28f, 8f, 9f, 24f, 26f))
+
+/**
+ * One message: yours pink on the right, theirs plum on the left. Under the last of a run, when it was sent (and for
+ * yours, whether it's been seen). Double tap to heart it: it wiggles and throws hearts, and a filled heart pops onto
+ * its corner. Long press to reply, copy or heart.
  */
 @Composable
 private fun Bubble(
     row: ChatRow.Message,
     maxWidth: Dp,
-    fresh: Boolean,
+    entrance: Entrance,
+    order: Int,
     onOpenPhoto: (String) -> Unit,
     hearts: Pair<Boolean, Boolean>?,
     onHeart: (String, Boolean) -> Unit,
     quoted: StoredMessage?,
+    fountain: Fountain,
     onReply: (StoredMessage) -> Unit,
     onCopy: (String) -> Unit,
     onQuote: (String) -> Unit,
     modifier: Modifier,
 ) {
     var menu by remember { mutableStateOf(false) }
+    val calm = LocalCalm.current
     val mine = row.message.fromMe
     val kind = row.message.kind
     val uid = row.message.uid
     val iHearted = hearts?.first == true
-    // A double tap hearts it (or takes the heart back); the heart pops in with a spring.
-    val heartScale by animateFloatAsState(if (hearts != null) 1f else 0f, spring(dampingRatio = 0.45f, stiffness = 500f), label = "heart")
-    val appear = remember { Animatable(if (fresh) 0f else 1f) }
-    LaunchedEffect(Unit) { appear.animateTo(1f, spring(dampingRatio = 0.68f, stiffness = 380f)) }
-    val big = 20.dp
-    val small = 6.dp
-    val shape = if (mine) {
-        RoundedCornerShape(topStart = big, topEnd = if (row.first) big else small, bottomEnd = if (row.last) 4.dp else small, bottomStart = big)
-    } else {
-        RoundedCornerShape(topStart = if (row.first) big else small, topEnd = big, bottomEnd = big, bottomStart = if (row.last) 4.dp else small)
+    val heartIn by animateFloatAsState(if (hearts != null) 1f else 0f, spring(dampingRatio = 0.4f, stiffness = 520f), label = "heart")
+    val appear = remember { Animatable(if (entrance == Entrance.NONE || calm) 1f else 0f) }
+    LaunchedEffect(Unit) {
+        when (entrance) {
+            Entrance.RISE -> {
+                delay(order * 35L)
+                appear.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = 230f))
+            }
+            Entrance.POP -> appear.animateTo(1f, spring(dampingRatio = 0.42f, stiffness = 380f))
+            Entrance.NONE -> Unit
+        }
     }
-    Box(
-        contentAlignment = if (mine) Alignment.CenterEnd else Alignment.CenterStart,
+    val moves = rememberMoves()
+    val spot = remember { Spot() }
+    val shape = if (mine) MyShape else TheirShape
+    Column(
+        horizontalAlignment = if (mine) Alignment.End else Alignment.Start,
         modifier = modifier
             .fillMaxWidth()
-            .padding(top = if (row.first) 8.dp else 2.dp)
+            .padding(top = if (row.first) 8.dp else 4.dp)
             .graphicsLayer {
                 val t = appear.value
                 alpha = t.coerceIn(0f, 1f)
-                translationY = (1f - t) * 36.dp.toPx()
-                scaleX = 0.88f + 0.12f * t
-                scaleY = 0.88f + 0.12f * t
-                transformOrigin = TransformOrigin(if (mine) 1f else 0f, 1f)
+                if (entrance == Entrance.POP) {
+                    // Out of its corner: from 0.6 and a little turned, past full size, settling.
+                    scaleX = 0.6f + 0.4f * t
+                    scaleY = scaleX
+                    rotationZ = -4f * (1f - t)
+                    transformOrigin = TransformOrigin(if (mine) 1f else 0f, 1f)
+                } else {
+                    translationY = (1f - t) * 34.dp.toPx()
+                }
             },
     ) {
-        Column(
-            horizontalAlignment = Alignment.End,
-            modifier = Modifier
-                .widthIn(max = maxWidth)
-                .padding(bottom = if (hearts != null) 10.dp else 0.dp)
-                // Double tap: heart it. Long press: reply, copy, heart.
-                .pointerInput(uid, iHearted, kind) {
-                    val live = uid != null && row.message.status != null
-                    detectTapGestures(
-                        onDoubleTap = if (live && kind != "photo") ({ onHeart(uid!!, !iHearted) }) else null,
-                        onLongPress = { menu = true },
+        Box(Modifier.padding(bottom = if (hearts != null) 12.dp else 0.dp)) {
+            Column(
+                horizontalAlignment = Alignment.Start,
+                modifier = Modifier
+                    .widthIn(max = maxWidth)
+                    .spot(spot)
+                    .moved(moves)
+                    // Double tap: heart it. Long press: reply, copy, heart.
+                    .pointerInput(uid, iHearted, kind) {
+                        val live = uid != null && row.message.status != null
+                        detectTapGestures(
+                            onDoubleTap = if (live && kind != "photo") ({
+                                moves.play(listOf(Key(), Key(sx = 1.06f, turn = -1.5f), Key()), 420)
+                                if (!iHearted) fountain.burst(spot.at)
+                                onHeart(uid!!, !iHearted)
+                            }) else null,
+                            onLongPress = { menu = true },
+                        )
+                    }
+                    .clip(shape)
+                    .background(if (mine) Palette.Rose else Palette.PlumHigh)
+                    .padding(horizontal = if (kind == "photo") 4.dp else 16.dp, vertical = if (kind == "photo") 4.dp else 9.dp),
+            ) {
+                if (row.message.replyTo != null) Quote(quoted, mine) { row.message.replyTo?.let(onQuote) }
+                if (kind == "voice" && uid != null) {
+                    VoiceContent(uid, mine)
+                } else if (kind == "photo" && uid != null) {
+                    PhotoContent(uid, maxWidth) { onOpenPhoto(uid) }
+                } else if (row.message.media) {
+                    Text("📎 Media not imported", color = if (mine) Palette.Ink else Palette.TextDim, fontStyle = FontStyle.Italic, fontSize = 15.sp)
+                } else {
+                    Text(
+                        if (row.shortened) "${row.text}…" else row.text,
+                        color = if (mine) Palette.Ink else Palette.Text,
+                        fontSize = 17.sp,
+                        lineHeight = 23.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    if (row.shortened) Text("Long message, shortened here", color = (if (mine) Palette.Ink else Palette.Text).copy(alpha = 0.6f), fontStyle = FontStyle.Italic, fontSize = 12.sp)
+                }
+            }
+            if (hearts != null || heartIn > 0f) {
+                Hearts(
+                    both = hearts?.first == true && hearts.second,
+                    modifier = Modifier
+                        .align(if (mine) Alignment.BottomStart else Alignment.BottomEnd)
+                        .offset(x = if (mine) (-17).dp else 17.dp, y = 3.dp)
+                        .graphicsLayer {
+                            scaleX = heartIn
+                            scaleY = heartIn
+                            rotationZ = (1f - heartIn) * -30f
+                        },
+                )
+            }
+            DropdownMenu(
+                expanded = menu,
+                onDismissRequest = { menu = false },
+                containerColor = Palette.PlumHigh,
+                shape = RoundedCornerShape(18.dp),
+            ) {
+                val live = uid != null && row.message.status != null
+                if (live) {
+                    DropdownMenuItem(
+                        text = { Text("Reply", color = Palette.Text, fontWeight = FontWeight.Bold) },
+                        onClick = {
+                            menu = false
+                            onReply(row.message)
+                        },
                     )
                 }
-                .clip(shape)
-                .background(if (mine) LoveGradient else SolidColor(Palette.GlassHigh))
-                .then(if (mine) Modifier else Modifier.border(1.dp, Palette.Stroke, shape))
-                .padding(horizontal = if (kind == "photo") 4.dp else 14.dp, vertical = if (kind == "photo") 4.dp else 9.dp),
-        ) {
-            if (row.message.replyTo != null) Quote(quoted, mine) { row.message.replyTo?.let(onQuote) }
-            if (kind == "voice" && uid != null) {
-                VoiceContent(uid, mine)
-            } else if (kind == "photo" && uid != null) {
-                PhotoContent(uid, maxWidth) { onOpenPhoto(uid) }
-            } else if (row.message.media) {
-                Text("📎 Media not imported", color = Palette.TextDim, fontStyle = FontStyle.Italic, fontSize = 15.sp)
-            } else {
-                Text(if (row.shortened) "${row.text}…" else row.text, color = if (mine) Color.White else Palette.Text, fontSize = 16.sp)
-                if (row.shortened) Text("Long message, shortened here", color = Color.White.copy(alpha = 0.6f), fontStyle = FontStyle.Italic, fontSize = 12.sp)
-            }
-            if (row.last) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp, end = if (kind == "photo") 8.dp else 0.dp, bottom = if (kind == "photo") 2.dp else 0.dp)) {
-                    Text(row.time, color = (if (mine) Color.White else Palette.TextDim).copy(alpha = 0.7f), fontSize = 11.sp)
-                    if (mine) {
-                        val (tick, color) = when (row.message.status) {
-                            "queued" -> "  ◌" to Color.White.copy(alpha = 0.6f)
-                            "sent" -> "  ✓" to Color.White.copy(alpha = 0.7f)
-                            // Seen ticks light up mint.
-                            "seen" -> "  ✓✓" to Palette.Mint
-                            "delivered" -> "  ✓✓" to Color.White.copy(alpha = 0.75f)
-                            else -> "" to Color.Unspecified
-                        }
-                        Text(tick, color = color, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    }
+                if (kind == null && !row.message.media) {
+                    DropdownMenuItem(
+                        text = { Text("Copy", color = Palette.Text, fontWeight = FontWeight.Bold) },
+                        onClick = {
+                            menu = false
+                            onCopy(row.text)
+                        },
+                    )
+                }
+                if (live) {
+                    DropdownMenuItem(
+                        text = { Text(if (iHearted) "Remove heart" else "Heart ❤️", color = Palette.Text, fontWeight = FontWeight.Bold) },
+                        onClick = {
+                            menu = false
+                            if (!iHearted) fountain.burst(spot.at)
+                            onHeart(uid!!, !iHearted)
+                        },
+                    )
                 }
             }
         }
-        DropdownMenu(
-            expanded = menu,
-            onDismissRequest = { menu = false },
-            containerColor = Palette.PlumHigh,
-            shape = RoundedCornerShape(18.dp),
-        ) {
-            val live = uid != null && row.message.status != null
-            if (live) {
-                DropdownMenuItem(
-                    text = { Text("Reply", color = Palette.Text, fontWeight = FontWeight.Bold) },
-                    onClick = {
-                        menu = false
-                        onReply(row.message)
-                    },
-                )
-            }
-            if (kind == null && !row.message.media) {
-                DropdownMenuItem(
-                    text = { Text("Copy", color = Palette.Text, fontWeight = FontWeight.Bold) },
-                    onClick = {
-                        menu = false
-                        onCopy(row.text)
-                    },
-                )
-            }
-            if (live) {
-                DropdownMenuItem(
-                    text = { Text(if (iHearted) "Remove heart" else "Heart \u2764\uFE0F", color = Palette.Text, fontWeight = FontWeight.Bold) },
-                    onClick = {
-                        menu = false
-                        onHeart(uid!!, !iHearted)
-                    },
-                )
-            }
-        }
-        if (hearts != null || heartScale > 0f) {
+        if (row.last) {
             Text(
-                if (hearts?.first == true && hearts.second) "\u2764\uFE0F 2" else "\u2764\uFE0F",
-                fontSize = 12.sp,
-                color = Palette.Text,
-                modifier = Modifier
-                    .align(if (mine) Alignment.BottomEnd else Alignment.BottomStart)
-                    .padding(horizontal = 10.dp)
-                    .graphicsLayer {
-                        scaleX = heartScale
-                        scaleY = heartScale
-                    }
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Palette.PlumHigh)
-                    .border(1.dp, Palette.Stroke, RoundedCornerShape(12.dp))
-                    .padding(horizontal = 6.dp, vertical = 1.dp),
+                stamp(row),
+                color = Palette.TextDim,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(top = 3.dp, start = 4.dp, end = 4.dp),
             )
         }
     }
 }
 
-/** Three dots that bounce one after another while the partner types. */
+/** Under the last of a run: the time, and for yours how far it got ("Seen 21:04"). */
+private fun stamp(row: ChatRow.Message): String = if (!row.message.fromMe) row.time else when (row.message.status) {
+    "queued" -> "Waiting to send"
+    "sent" -> "Sent ${row.time}"
+    "delivered" -> "Delivered ${row.time}"
+    "seen" -> "Seen ${row.time}"
+    else -> row.time
+}
+
+/** A filled heart on a bubble's corner, as in the design; two, overlapping, when you've both hearted it. */
+@Composable
+private fun Hearts(both: Boolean, modifier: Modifier) {
+    val heart = remember { PathParser().parsePathString(HEART).toPath() }
+    Canvas(modifier.size(if (both) 46.dp else 34.dp, 34.dp)) {
+        val unit = 34.dp.toPx() / 24f
+        val edge = Stroke(width = 1.8f, join = StrokeJoin.Round)
+        fun one(dx: Float, turn: Float, color: Color) = translate(dx, 0f) {
+            rotate(turn, Offset(12f * unit, 12f * unit)) {
+                scale(unit, unit, Offset.Zero) {
+                    drawPath(heart, color)
+                    drawPath(heart, InkCream, style = edge)
+                }
+            }
+        }
+        if (both) one(12.dp.toPx(), 12f, Palette.Rose)
+        one(0f, if (both) -8f else 0f, Palette.HeartRed)
+    }
+}
+
+/** Three dots, mint, butter and pink, bobbing one after another while the partner types. */
 @Composable
 private fun TypingBubble(modifier: Modifier) {
+    val calm = LocalCalm.current
     val time by rememberInfiniteTransition(label = "typing").animateFloat(
-        0f, 1f, infiniteRepeatable(tween(1_100, easing = LinearEasing)), label = "t",
+        0f, 1f, infiniteRepeatable(tween(800, easing = LinearEasing)), label = "t",
     )
     Box(modifier.fillMaxWidth().padding(top = 8.dp)) {
         Row(
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
-                .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomEnd = 20.dp, bottomStart = 4.dp))
-                .background(Palette.GlassHigh)
-                .border(1.dp, Palette.Stroke, RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomEnd = 20.dp, bottomStart = 4.dp))
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .clip(TheirShape)
+                .background(Palette.PlumHigh)
+                .padding(horizontal = 18.dp, vertical = 15.dp),
         ) {
-            repeat(3) { i ->
-                val phase = ((time - i * 0.18f) % 1f + 1f) % 1f
-                val lift = if (phase < 0.4f) kotlin.math.sin(phase / 0.4f * Math.PI).toFloat() else 0f
+            listOf(Palette.Mint, Palette.Butter, Palette.Rose).forEachIndexed { i, color ->
                 Box(
                     Modifier
-                        .size(8.dp)
-                        .graphicsLayer { translationY = -lift * 6.dp.toPx() }
+                        .size(9.dp)
+                        .graphicsLayer {
+                            if (calm) return@graphicsLayer
+                            // The design's bob: up and turned one way, back down turned the other.
+                            val phase = ((time - i * 0.175f) % 1f + 1f) % 1f
+                            val wave = kotlin.math.sin(phase * 2 * Math.PI).toFloat()
+                            translationY = -(1f - kotlin.math.cos(phase * 2 * Math.PI).toFloat()) / 2f * 6.dp.toPx()
+                            rotationZ = 0.5f + wave * 2.5f
+                        }
                         .clip(CircleShape)
-                        .background(Palette.TextDim.copy(alpha = 0.5f + 0.5f * lift)),
+                        .background(color),
                 )
             }
         }
@@ -889,64 +1102,69 @@ private fun TypingBubble(modifier: Modifier) {
 }
 
 /**
- * Where you type. A photo button sits inside the field; on the right, the mic while the field is
- * empty and the send button (springing into colour) as soon as there's something to send.
+ * Where you write, as in the design: a round "+" for a photo (it spins), the hand-drawn field, the mic (it pulses),
+ * and the pink button that sends what you wrote (the plane flies off) or, with nothing written, a thinking-of-you
+ * touch (the heart beats and throws hearts).
  */
 @Composable
-private fun Composer(draft: String, enabled: Boolean, onPhoto: () -> Unit, onMic: () -> Unit, onDraft: (String) -> Unit, onSend: () -> Unit) {
+private fun Composer(
+    draft: String,
+    enabled: Boolean,
+    partner: String,
+    onPhoto: () -> Unit,
+    onMic: () -> Unit,
+    onDraft: (String) -> Unit,
+    onTouch: (Offset) -> Unit,
+    onSend: () -> Unit,
+) {
     val typed = draft.isNotBlank()
-    val pop by animateFloatAsState(
-        if (enabled) 1f else 0.86f,
-        spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
-        label = "send",
-    )
+    val spot = remember { Spot() }
     Row(
-        verticalAlignment = Alignment.Bottom,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(9.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 14.dp)
             .alpha(if (enabled) 1f else 0.5f),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .weight(1f)
-                .clip(RoundedCornerShape(26.dp))
-                .background(Palette.GlassHigh)
-                .border(1.dp, Palette.Stroke, RoundedCornerShape(26.dp))
-                .padding(start = 18.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+        InkButton(InkIcons.Plus, "Add a photo", listOf(Key(), Key(turn = 190f), Key(turn = 180f)), ms = 600, seed = 53, size = 48.dp, enabled = enabled, onClick = onPhoto)
+        Box(
+            contentAlignment = Alignment.CenterStart,
+            modifier = Modifier.weight(1f).height(48.dp).inkShape(Palette.PlumHigh, InkCream, null, 24.dp, seed = 55),
         ) {
             PrivateTextField(
                 value = draft,
                 onValueChange = onDraft,
-                hint = if (enabled) "Message" else "Pair first",
+                hint = if (enabled) "Say something" else "Pair first",
                 enabled = enabled,
-                modifier = Modifier.weight(1f).padding(vertical = 2.dp),
+                textSizeSp = 17f,
+                hintColor = 0xFFCDB4C8.toInt(),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
             )
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier.size(40.dp).press(enabled = enabled, onClick = onPhoto).clip(CircleShape),
-            ) { Icon(AppIcons.Photo, "Send a photo", tint = Palette.TextDim, modifier = Modifier.size(22.dp)) }
         }
-        Spacer(Modifier.width(8.dp))
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .size(52.dp)
-                .graphicsLayer {
-                    scaleX = pop
-                    scaleY = pop
-                }
-                .press(enabled = enabled, onClick = if (typed) onSend else onMic)
-                .clip(CircleShape)
-                .background(if (enabled) LoveGradient else SolidColor(Palette.GlassHigh)),
-        ) {
-            AnimatedContent(typed, transitionSpec = { (scaleIn(spring(dampingRatio = 0.5f)) + fadeIn()) togetherWith (scaleOut() + fadeOut()) }, label = "action") { send ->
-                if (send) {
-                    Icon(AppIcons.Send, "Send", tint = Color.White, modifier = Modifier.size(22.dp).offset(x = 2.dp))
-                } else {
-                    Icon(AppIcons.Mic, "Record a voice message", tint = if (enabled) Color.White else Palette.TextFaint, modifier = Modifier.size(24.dp))
-                }
+        InkButton(
+            InkIcons.Mic, "Record a voice note", listOf(Key(), Key(sx = 1.3f), Key(sx = 0.92f), Key(sx = 1.15f), Key()),
+            ms = 800, seed = 57, size = 48.dp, enabled = enabled, onClick = onMic,
+        )
+        // Same button, two jobs; the icon springs from one to the other.
+        AnimatedContent(
+            typed,
+            transitionSpec = { scaleIn(spring(dampingRatio = 0.45f, stiffness = 500f)) + fadeIn() togetherWith scaleOut(tween(120)) + fadeOut(tween(120)) },
+            label = "send",
+            modifier = Modifier.spot(spot),
+        ) { send ->
+            if (send) {
+                InkButton(
+                    InkIcons.Send, "Send message",
+                    listOf(Key(), Key(x = -4f, y = 4f), Key(x = 34f, y = -34f, sx = 0.6f), Key()),
+                    ms = 560, seed = 59, size = 48.dp, fill = Palette.Rose, tint = Palette.Ink, enabled = enabled, onClick = onSend,
+                )
+            } else {
+                InkButton(
+                    InkIcons.Heart, "Send $partner a thinking of you touch",
+                    listOf(Key(), Key(sx = 1.45f), Key(sx = 0.9f), Key()),
+                    ms = 520, seed = 59, size = 48.dp, fill = Palette.Rose, tint = Palette.Ink, enabled = enabled,
+                ) { onTouch(spot.at) }
             }
         }
     }
@@ -955,14 +1173,15 @@ private fun Composer(draft: String, enabled: Boolean, onPhoto: () -> Unit, onMic
 /** What a reply quotes: who said it and a line of it. Tap to jump to the original. */
 @Composable
 private fun Quote(quoted: StoredMessage?, mine: Boolean, onTap: () -> Unit) {
+    val ink = if (mine) Palette.Ink else Palette.Text
     Row(
         modifier = Modifier
             .padding(bottom = 6.dp)
             .clip(RoundedCornerShape(10.dp))
-            .background(if (mine) Color.White.copy(alpha = 0.16f) else Palette.Rose.copy(alpha = 0.12f))
+            .background(if (mine) Palette.Ink.copy(alpha = 0.1f) else Palette.Rose.copy(alpha = 0.12f))
             .clickable(onClick = onTap),
     ) {
-        Box(Modifier.width(3.dp).height(42.dp).background(if (mine) Color.White else Palette.Rose))
+        Box(Modifier.width(3.dp).height(42.dp).background(if (mine) Palette.Ink else Palette.Rose))
         Column(Modifier.padding(horizontal = 10.dp, vertical = 5.dp)) {
             Text(
                 when {
@@ -970,41 +1189,40 @@ private fun Quote(quoted: StoredMessage?, mine: Boolean, onTap: () -> Unit) {
                     quoted.fromMe -> "You"
                     else -> "Your partner"
                 },
-                color = if (mine) Color.White else Palette.Rose,
+                color = if (mine) Palette.Ink else Palette.Rose,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.ExtraBold,
             )
-            Text(quoted?.let(::preview).orEmpty(), color = (if (mine) Color.White else Palette.Text).copy(alpha = 0.85f), fontSize = 13.sp, maxLines = 1)
+            Text(quoted?.let(::preview).orEmpty(), color = ink.copy(alpha = 0.85f), fontSize = 13.sp, maxLines = 1)
         }
     }
 }
 
 /** Above the composer while replying: what you're answering, and an X to stop. */
 @Composable
-private fun ReplyBar(quoted: StoredMessage, onCancel: () -> Unit) {
+private fun ReplyBar(quoted: StoredMessage, partner: String, onCancel: () -> Unit) {
+    val ink = rememberInk()
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 12.dp, end = 12.dp, top = 6.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(Palette.GlassHigh)
-            .border(1.dp, Palette.Stroke, RoundedCornerShape(16.dp)),
+            .padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 4.dp)
+            .inkCard(Palette.PlumHigh, InkCream, radius = 16f, seed = 63)
+            .padding(start = 14.dp),
     ) {
-        Box(Modifier.width(4.dp).height(48.dp).background(LoveGradient))
-        Column(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 6.dp)) {
-            Text(if (quoted.fromMe) "Replying to yourself" else "Replying to your partner", color = Palette.Rose, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
-            Text(preview(quoted), color = Palette.TextDim, fontSize = 13.sp, maxLines = 1)
+        Column(Modifier.weight(1f).padding(vertical = 7.dp)) {
+            Text(if (quoted.fromMe) "Replying to yourself" else "Replying to $partner", color = Palette.Rose, fontSize = 20.sp, lineHeight = 22.sp, fontFamily = Hand)
+            Text(preview(quoted), color = Palette.TextDim, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
         }
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(40.dp).press(onClick = onCancel).clip(CircleShape)) {
-            Icon(AppIcons.Close, "Cancel reply", tint = Palette.TextDim, modifier = Modifier.size(18.dp))
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(44.dp).press(ink = ink, onClick = onCancel)) {
+            InkIcon(InkIcons.Close, Palette.TextDim, ink, size = 20.dp, width = 2.4f, first = 0)
         }
     }
 }
 
 private fun preview(message: StoredMessage): String = when (message.kind) {
-    "voice" -> "\uD83C\uDFA4 Voice message"
-    "photo" -> "\uD83D\uDCF7 Photo"
+    "voice" -> "🎤 Voice message"
+    "photo" -> "📷 Photo"
     else -> message.text.lineSequence().firstOrNull().orEmpty().take(80)
 }
 
@@ -1031,3 +1249,20 @@ private fun copySensitive(context: android.content.Context, text: String) {
 
 private const val GROUP_MS = 3 * 60_000L
 private const val TOUCH_GAP_MS = 2_500L
+
+/** What you call your partner on this phone. Kept in the vault; they never see it. */
+@Composable
+private fun RenameContact(current: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    var name by remember { mutableStateOf(current) }
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        GlassCard(Modifier.fillMaxWidth(), padding = 22.dp) {
+            Text("Contact name", color = Palette.Text, fontSize = 30.sp, fontFamily = Hand)
+            Text("What you call your partner on this phone. Only you see it.", color = Palette.TextDim, fontSize = 15.sp)
+            app.pocketcalc.ui.theme.Field {
+                PrivateTextField(value = name, onValueChange = { name = it.take(60) }, hint = "Their name", modifier = Modifier.fillMaxWidth())
+            }
+            PrimaryButton("Save", Modifier.fillMaxWidth(), enabled = name.isNotBlank()) { onSave(name) }
+            app.pocketcalc.ui.theme.SecondaryButton("Cancel", Modifier.fillMaxWidth(), onClick = onDismiss)
+        }
+    }
+}

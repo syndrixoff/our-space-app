@@ -23,8 +23,8 @@ import androidx.compose.ui.unit.sp
 import app.pocketcalc.R
 
 /**
- * The private space's look (the "Our Space" redesign): a warm plum evening, flat surfaces, soft pink and mint,
- * cream text; Baloo 2 for headings and Nunito for the rest.
+ * The private space's look (the "Our Space" redesign): a warm plum evening, hand-drawn ink outlines, soft pink, mint
+ * and butter yellow, cream text; Caveat Brush for headings and buttons, Nunito for the rest.
  */
 object Palette {
     /** The background. */
@@ -54,8 +54,16 @@ object Palette {
     val Danger = Color(0xFFFF8A96)
     /** The SOS button. */
     val Sos = Color(0xFFC42F3E)
+    /** Butter yellow: the moods' chosen face, notes and stickers. */
+    val Butter = Color(0xFFFFD27A)
+    /** A filled heart (reactions, the envelope's seal). */
+    val HeartRed = Color(0xFFF0607F)
+    /** Text and icons on mint. */
+    val TealInk = Color(0xFF12383B)
+    /** The faint doodles on the dark screens' wallpaper. */
+    val Doodle = Color(0xFF402C49)
     val Text = Color(0xFFFFF3EA)
-    val TextDim = Color(0xFFD7C1D1)
+    val TextDim = Color(0xFFDCC6D6)
     val TextFaint = Color(0xFFA692A3)
     /** Text and icons on pink, mint and cream. */
     val Ink = Color(0xFF3A1428)
@@ -71,22 +79,21 @@ private fun nunito(weight: Int) = Font(R.font.nunito, FontWeight(weight), variat
 @OptIn(ExperimentalTextApi::class)
 val Nunito = FontFamily(nunito(400), nunito(500), nunito(600), nunito(700), nunito(800))
 
-@OptIn(ExperimentalTextApi::class)
-private fun baloo(weight: Int) = Font(R.font.baloo2, FontWeight(weight), variationSettings = FontVariation.Settings(FontVariation.weight(weight)))
-
-/** Headings, big numbers and main buttons. */
-@OptIn(ExperimentalTextApi::class)
-val Baloo = FontFamily(baloo(500), baloo(600), baloo(700), baloo(800))
+/**
+ * The design's hand: Caveat Brush, for headings, big numbers, labels and buttons. It has one weight, so it is always
+ * set at [FontWeight.Normal]; asking for bold would only smear it.
+ */
+val Hand = FontFamily(Font(R.font.caveat_brush, FontWeight.Normal))
 
 private val Type = Typography().run {
     fun TextStyle.round() = copy(fontFamily = Nunito)
-    fun TextStyle.display() = copy(fontFamily = Baloo)
+    fun TextStyle.display() = copy(fontFamily = Hand, fontWeight = FontWeight.Normal)
     Typography(
         displayLarge = displayLarge.display(), displayMedium = displayMedium.display(), displaySmall = displaySmall.display(),
-        headlineLarge = headlineLarge.display().copy(fontWeight = FontWeight.ExtraBold),
-        headlineMedium = headlineMedium.display().copy(fontWeight = FontWeight.ExtraBold),
-        headlineSmall = headlineSmall.display().copy(fontWeight = FontWeight.Bold),
-        titleLarge = titleLarge.display().copy(fontWeight = FontWeight.Bold), titleMedium = titleMedium.round().copy(fontWeight = FontWeight.Bold),
+        headlineLarge = headlineLarge.display(),
+        headlineMedium = headlineMedium.display(),
+        headlineSmall = headlineSmall.display(),
+        titleLarge = titleLarge.display(), titleMedium = titleMedium.round().copy(fontWeight = FontWeight.Bold),
         titleSmall = titleSmall.round(), bodyLarge = bodyLarge.round().copy(fontSize = 16.sp), bodyMedium = bodyMedium.round(),
         bodySmall = bodySmall.round(), labelLarge = labelLarge.round().copy(fontWeight = FontWeight.Bold), labelMedium = labelMedium.round(),
         labelSmall = labelSmall.round(),
@@ -120,10 +127,13 @@ private fun Themed(content: @Composable () -> Unit) {
 }
 
 /**
- * The background behind the private screens. Flat plum since the redesign: no drifting glows, so nothing to
- * redraw. [calm] is kept for the screens that ask for it.
+ * The background behind the private screens: the design's plum with its faint doodles, drawn once into their own
+ * layer, so nothing redraws. [calm] is kept for the screens that ask for it.
  */
 @Composable
 fun GlowBackground(modifier: Modifier = Modifier, @Suppress("UNUSED_PARAMETER") calm: Boolean = false, content: @Composable BoxScope.() -> Unit) {
-    Box(modifier.fillMaxSize().background(Palette.Night)) { content() }
+    Box(modifier.fillMaxSize().background(Palette.Night)) {
+        DoodleWallpaper(Palette.Doodle, seed = 3)
+        content()
+    }
 }

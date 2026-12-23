@@ -31,7 +31,9 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -43,6 +45,7 @@ import app.pocketcalc.data.Session
 import app.pocketcalc.disguise.DeviceStores
 import app.pocketcalc.disguise.Disguise
 import app.pocketcalc.disguise.SecretCode
+import app.pocketcalc.data.WrongCodes
 import app.pocketcalc.disguise.calculator.CalculatorScreen
 import app.pocketcalc.disguise.notes.NotesScreen
 import app.pocketcalc.importing.ImportScreen
@@ -76,6 +79,7 @@ private enum class Screen { SETUP, COVER, UNLOCK, WELCOME, CALL, VIDEO, PAIRING,
 
 class MainActivity : ComponentActivity() {
     private lateinit var secretCode: SecretCode
+    private val wrongCodes get() = WrongCodesHolder.codes
     private var codeIsSet by mutableStateOf(false)
     private var unlocked by mutableStateOf(false)
     private var disguise by mutableStateOf(Disguise.CALCULATOR)
@@ -128,6 +132,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Draw behind the status and navigation bars on every Android version, as Android 15+ does anyway, so the
+        // screens can pad around them themselves. Otherwise some phones' three-button bar covers the bottom bar.
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+        )
         // No screenshots, no screen recording, and a blank thumbnail in Recents.
         if (!BuildConfig.ALLOW_SCREENSHOTS) {
             window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -181,8 +191,8 @@ class MainActivity : ComponentActivity() {
                             hasCustomVideo = WelcomeClip.hasCustom(this@MainActivity)
                         })
                         Screen.COVER -> when (disguise) {
-                            Disguise.CALCULATOR -> CalculatorScreen(isSecretCode = secretCode::matches, onSecretCode = { unlocked = true })
-                            Disguise.NOTES -> NotesScreen(isSecretCode = secretCode::matches, onSecretCode = { unlocked = true })
+                            Disguise.CALCULATOR -> CalculatorScreen(isSecretCode = ::isSecretCode, onSecretCode = { unlocked = true })
+                            Disguise.NOTES -> NotesScreen(isSecretCode = ::isSecretCode, onSecretCode = { unlocked = true })
                         }
                         Screen.UNLOCK -> if (remember { Session.vaultExists(this@MainActivity) }) {
                             UnlockScreen(onUnlocked = { vaultOpen = true })
@@ -270,6 +280,7 @@ class MainActivity : ComponentActivity() {
                                         onPair = { safetyNumberOnly -> pairing = safetyNumberOnly },
                                         onPartnerVerified = ::askForAlertsOnce,
                                         onOpenMap = { tab = Tab.MAP },
+                                        onOpenPet = { tab = Tab.PET },
                                         onCall = { withMicrophone { Calls.start(this@MainActivity) } },
                                         withMicrophone = ::withMicrophone,
                                         beforePicker = ::holdForPicker,
@@ -307,6 +318,16 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Also forgets the vault's key: the passphrase is needed next time. */
+    /**
+     * Checks a code typed at the cover. Too many wrong ones while the vault is open in memory lock it fully (see
+     * [WrongCodes]): the cover goes on working, and the passphrase is needed after the next right code.
+     */
+    private fun isSecretCode(code: String): Boolean {
+        val right = secretCode.matches(code)
+        if (wrongCodes.record(right) && Session.isUnlocked) lockFully()
+        return right
+    }
+
     private fun lockFully() {
         lock()
         Session.lockFully(this)
@@ -383,4 +404,9 @@ class MainActivity : ComponentActivity() {
         // Process-wide, so the welcome plays on the first unlock after the app starts and not on every unlock.
         private var welcomed by mutableStateOf(false)
     }
+}
+
+/** Wrong cover codes, counted for the whole process (the activity may be recreated in between). */
+private object WrongCodesHolder {
+    val codes = WrongCodes()
 }

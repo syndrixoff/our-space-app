@@ -29,6 +29,7 @@ fun PrivateTextField(
     singleLine: Boolean = true,
     textSizeSp: Float = 18f,
     enabled: Boolean = true,
+    hintColor: Int = 0xFF7D6F8E.toInt(),
 ) {
     val latestOnValueChange by rememberUpdatedState(onValueChange)
     AndroidView(
@@ -48,7 +49,7 @@ fun PrivateTextField(
                 setHint(hint)
                 textSize = textSizeSp
                 setTextColor(Color.WHITE)
-                setHintTextColor(0xFF7D6F8E.toInt())
+                setHintTextColor(hintColor)
                 runCatching { typeface = androidx.core.content.res.ResourcesCompat.getFont(context, app.pocketcalc.R.font.nunito) }
                 background = null
                 setText(value)

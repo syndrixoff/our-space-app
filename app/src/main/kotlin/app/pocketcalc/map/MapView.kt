@@ -85,24 +85,22 @@ class MapState(lat: Double, lon: Double, zoom: Float) {
     }
 }
 
-private val Background = Color(0xFF1B1D21)
+/** Where no tile has loaded yet: the land's own colour, so the map fills in without flashing. */
+private val Background = Color(MapInk.LAND)
 // OSM tiles are 256 px; drawn a little smaller than 256 dp they stay sharper on dense screens.
 private const val TILE_DP = 200
 
 /**
- * Night mode for the light OSM tiles: invert, turn the hues back (so water stays blue and parks
- * green), then dim to a soft charcoal. Out = 0.8 × (255 − H·in) + 16, where H is the standard 180° hue rotation.
+ * Shows both points, centred between them, as close as fits: they take up at most [across] of a [width] × [height]
+ * px view across and [down] of it down. [density] turns the tiles' size into px.
  */
-private val NightTiles = ColorFilter.colorMatrix(
-    ColorMatrix(
-        floatArrayOf(
-            0.459f, -1.144f, -0.115f, 0f, 220f,
-            -0.341f, -0.344f, -0.115f, 0f, 220f,
-            -0.341f, -1.144f, 0.685f, 0f, 220f,
-            0f, 0f, 0f, 1f, 0f,
-        ),
-    ),
-)
+fun MapState.fit(aLat: Double, aLon: Double, bLat: Double, bLon: Double, width: Float, height: Float, density: Float, across: Float = 0.6f, down: Float = 0.4f) {
+    val dx = kotlin.math.abs(Mercator.x(aLon) - Mercator.x(bLon)).coerceAtLeast(1e-9)
+    val dy = kotlin.math.abs(Mercator.y(aLat) - Mercator.y(bLat)).coerceAtLeast(1e-9)
+    val scale = minOf(width * across / dx, height * down / dy)
+    val zoom = log2(scale * 256.0 / (TILE_DP * density)).toFloat().coerceIn(MapState.MIN_ZOOM, 17f)
+    show((aLat + bLat) / 2, (aLon + bLon) / 2, zoom)
+}
 
 /**
  * A pannable, pinch-zoomable map. [overlay] places markers with `project(lat, lon)`, which gives the
@@ -219,7 +217,7 @@ private fun DrawScope.drawTiles(state: MapState, tiles: Tiles, tilePx: Float) {
         val dst = IntSize((left + tileWorld * scale).roundToInt() - l, (top + tileWorld * scale).roundToInt() - t)
         val image = tiles.cached(key)
         if (image != null) {
-            drawImage(image, IntOffset.Zero, IntSize(image.width, image.height), IntOffset(l, t), dst, colorFilter = NightTiles)
+            drawImage(image, IntOffset.Zero, IntSize(image.width, image.height), IntOffset(l, t), dst)
         } else {
             drawFromParent(tiles, key, IntOffset(l, t), dst)
         }
@@ -234,7 +232,7 @@ private fun DrawScope.drawFromParent(tiles: Tiles, key: TileKey, at: IntOffset, 
         val piece = parent.width shr up
         if (piece == 0) return
         val mask = (1 shl up) - 1
-        drawImage(parent, IntOffset((key.x and mask) * piece, (key.y and mask) * piece), IntSize(piece, piece), at, dst, colorFilter = NightTiles)
+        drawImage(parent, IntOffset((key.x and mask) * piece, (key.y and mask) * piece), IntSize(piece, piece), at, dst)
         return
     }
 }

@@ -132,8 +132,22 @@ object ThisOrThat {
     )
 }
 
-/** Moods you can check in with: shown on both phones, a week at a time. Never analysed, never scored. */
-val MOODS = listOf("😊", "😍", "😌", "🥱", "😔", "😤", "😰", "🤒")
+/**
+ * How you are today, the design's five faces: shown on both phones, never analysed, never scored. Shared as an emoji
+ * (the [emoji]), as before, so a phone with an older version still shows it; the old eight check-ins ([also]) read
+ * as the nearest of the five.
+ */
+enum class DayMood(val label: String, val emoji: String, val also: Set<String>) {
+    GREAT("Great", "😄", setOf("😍", "🥰", "😁")),
+    GOOD("Good", "😊", setOf("😌")),
+    OKAY("Okay", "😐", setOf("🥱")),
+    LOW("Low", "😔", setOf("😰", "🤒", "😢")),
+    UPSET("Upset", "😤", setOf("😠"));
+
+    companion object {
+        fun of(emoji: String?): DayMood? = entries.firstOrNull { it.emoji == emoji || emoji in it.also }
+    }
+}
 
 /** "12 days to go", "Today!", or "2 years 3 months ago" for a date that passed (yearly dates roll to the next one). */
 fun countdown(date: LocalDate, yearly: Boolean, today: LocalDate): String {

@@ -63,11 +63,20 @@ import app.pocketcalc.media.Photos
 import app.pocketcalc.media.VoicePlayer
 import app.pocketcalc.media.VoiceRecorder
 import app.pocketcalc.media.Waveform
+import androidx.compose.ui.graphics.StrokeCap
 import app.pocketcalc.ui.theme.AppIcons
-import app.pocketcalc.ui.theme.LoveGradient
+import app.pocketcalc.ui.theme.Hand
+import app.pocketcalc.ui.theme.InkCream
+import app.pocketcalc.ui.theme.InkIcon
+import app.pocketcalc.ui.theme.InkIcons
+import app.pocketcalc.ui.theme.Key
 import app.pocketcalc.ui.theme.Palette
 import app.pocketcalc.ui.theme.RoundIcon
+import app.pocketcalc.ui.theme.inkShape
+import app.pocketcalc.ui.theme.moved
 import app.pocketcalc.ui.theme.press
+import app.pocketcalc.ui.theme.rememberInk
+import app.pocketcalc.ui.theme.rememberMoves
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -99,49 +108,65 @@ internal fun rememberPhoto(uid: String, edge: Int): ImageBitmap? {
     return image
 }
 
-/** Play button, waveform that fills as it plays, and the length. */
+/**
+ * As in the design: a hand-drawn round play button (mint on their bubbles, plum-dark on yours), a waveform of round
+ * strokes that fills with pink as it plays, and the length in brush lettering. The button's ink redraws on a tap and
+ * the icon pops between play and pause.
+ */
 @Composable
 internal fun VoiceContent(uid: String, mine: Boolean) {
     val attachment = rememberAttachment(uid)
     val playing by VoicePlayer.playing.collectAsState()
     val progress = playing?.takeIf { it.uid == uid }?.progress
     val shown by animateFloatAsState(progress ?: 0f, tween(120), label = "progress")
-    val ink = if (mine) Color.White else Palette.Text
+    val line = if (mine) Palette.Ink else Palette.Text
+    val filled = if (mine) Palette.Ink else Palette.Rose
     val bars = remember(attachment?.wave) { Waveform.decode(attachment?.wave.orEmpty()) }
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.width(230.dp).padding(vertical = 2.dp)) {
+    val ink = rememberInk()
+    val moves = rememberMoves()
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.width(220.dp).padding(vertical = 1.dp)) {
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
-                .size(40.dp)
-                .press(enabled = attachment != null) { attachment?.let { VoicePlayer.toggle(uid, it.data, it.durationMs) } }
-                .clip(CircleShape)
-                .background(if (mine) Color.White.copy(alpha = 0.22f) else Palette.Rose),
+                .size(44.dp)
+                .press(enabled = attachment != null, ink = ink) {
+                    attachment?.let { VoicePlayer.toggle(uid, it.data, it.durationMs) }
+                    moves.play(listOf(Key(), Key(sx = 1.25f), Key(sx = 0.9f), Key()), 480)
+                }
+                .inkShape(if (mine) Palette.Ink else Palette.Mint, if (mine) Palette.Ink else InkCream, ink, 22.dp, seed = 31),
         ) {
             if (attachment == null) {
-                CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                CircularProgressIndicator(color = if (mine) Palette.Rose else Palette.TealInk, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
             } else {
-                Icon(if (progress != null) AppIcons.Pause else AppIcons.Play, if (progress != null) "Pause" else "Play", tint = Color.White, modifier = Modifier.size(22.dp))
+                InkIcon(
+                    if (progress != null) InkIcons.Pause else InkIcons.Play,
+                    if (mine) Palette.Rose else Palette.TealInk,
+                    ink,
+                    Modifier.moved(moves),
+                    size = 25.dp,
+                    width = 2.4f,
+                )
             }
         }
-        Spacer(Modifier.width(10.dp))
-        Canvas(Modifier.weight(1f).height(30.dp)) {
-            val gap = 2.dp.toPx()
-            val w = (size.width - gap * (bars.size - 1)) / bars.size
+        Spacer(Modifier.width(11.dp))
+        Canvas(Modifier.weight(1f).height(28.dp)) {
+            val stroke = 3.dp.toPx()
+            val step = size.width / bars.size
             bars.forEachIndexed { i, level ->
-                val h = (0.15f + 0.85f * level) * size.height
+                val h = (0.12f + 0.88f * level) * (size.height - stroke)
+                val x = i * step + step / 2
                 val played = (i + 0.5f) / bars.size <= shown
-                drawRoundRect(
-                    color = if (played) ink else ink.copy(alpha = 0.38f),
-                    topLeft = Offset(i * (w + gap), (size.height - h) / 2),
-                    size = Size(w, h),
-                    cornerRadius = CornerRadius(w / 2),
+                drawLine(
+                    if (played) filled else line.copy(alpha = if (mine) 0.45f else 1f),
+                    Offset(x, (size.height - h) / 2), Offset(x, (size.height + h) / 2),
+                    strokeWidth = stroke, cap = StrokeCap.Round,
                 )
             }
         }
         Spacer(Modifier.width(10.dp))
         val ms = attachment?.durationMs ?: 0L
         val left = if (progress != null) (ms * (1 - progress)).toLong() else ms
-        Text(clock(left), color = ink.copy(alpha = 0.85f), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        Text(clock(left), color = line, fontSize = 19.sp, fontFamily = Hand)
     }
 }
 
@@ -238,41 +263,41 @@ internal fun RecordingBar(recorder: VoiceRecorder, onCancel: () -> Unit, onSend:
         history.addLast(level)
         while (history.size > 28) history.removeFirst()
     }
+    val sendInk = rememberInk()
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+        modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 14.dp),
     ) {
-        RoundIcon(AppIcons.Trash, "Discard", size = 52.dp, tint = Palette.Danger, onClick = onCancel)
-        Spacer(Modifier.width(8.dp))
+        RoundIcon(AppIcons.Trash, "Discard", size = 48.dp, tint = Palette.Danger, onClick = onCancel)
+        Spacer(Modifier.width(9.dp))
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier
                 .weight(1f)
-                .height(52.dp)
-                .clip(RoundedCornerShape(26.dp))
-                .background(Palette.GlassHigh)
+                .height(48.dp)
+                .inkShape(Palette.PlumHigh, InkCream, null, 24.dp, seed = 41)
                 .padding(horizontal = 16.dp),
         ) {
             Box(Modifier.size(10.dp).graphicsLayer { alpha = pulse }.clip(CircleShape).background(Palette.Danger))
-            Text(clock(elapsed), color = Palette.Text, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+            Text(clock(elapsed), color = Palette.Text, fontSize = 20.sp, fontFamily = Hand)
             Canvas(Modifier.weight(1f).height(26.dp)) {
                 val values = history.toList()
                 val gap = 3.dp.toPx()
                 val w = 3.dp.toPx()
                 values.asReversed().forEachIndexed { i, v ->
-                    val x = size.width - (i + 1) * (w + gap)
+                    val x = size.width - (i + 1) * (w + gap) + w / 2
                     if (x < 0) return@forEachIndexed
-                    val h = (0.12f + 0.88f * v) * size.height
-                    drawRoundRect(Palette.Rose, Offset(x, (size.height - h) / 2), Size(w, h), CornerRadius(w / 2))
+                    val h = (0.12f + 0.88f * v) * (size.height - w)
+                    drawLine(Palette.Rose, Offset(x, (size.height - h) / 2), Offset(x, (size.height + h) / 2), strokeWidth = w, cap = StrokeCap.Round)
                 }
             }
         }
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(9.dp))
         Box(
             contentAlignment = Alignment.Center,
-            modifier = Modifier.size(52.dp).press(onClick = onSend).clip(CircleShape).background(LoveGradient),
-        ) { Icon(AppIcons.Send, "Send voice message", tint = Color.White, modifier = Modifier.size(22.dp)) }
+            modifier = Modifier.size(48.dp).press(ink = sendInk, onClick = onSend).inkShape(Palette.Rose, InkCream, sendInk, 24.dp, seed = 42),
+        ) { InkIcon(InkIcons.Send, Palette.Ink, sendInk, size = 27.dp, width = 2.4f) }
     }
 }
 

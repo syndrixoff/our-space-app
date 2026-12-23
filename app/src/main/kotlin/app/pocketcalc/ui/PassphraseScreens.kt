@@ -16,7 +16,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.os.SystemClock
+import android.provider.Settings
 import app.pocketcalc.data.Session
+import app.pocketcalc.data.ThrottleStore
+import app.pocketcalc.data.UnlockThrottle
 import app.pocketcalc.data.Vault
 import app.pocketcalc.ui.theme.Field
 import app.pocketcalc.ui.theme.FormMessage
@@ -24,7 +28,6 @@ import app.pocketcalc.ui.theme.Palette
 import app.pocketcalc.ui.theme.PrimaryButton
 import app.pocketcalc.ui.theme.SecurePage
 import app.pocketcalc.ui.theme.shake
-import kotlin.math.min
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -191,31 +194,33 @@ fun ChangePassphraseScreen(onChanged: () -> Unit, onBack: () -> Unit) {
 
 private fun seconds(count: Long) = if (count == 1L) "1 second" else "$count seconds"
 
-/**
- * Slows guessing on the phone itself: after 3 wrong passphrases each try waits twice as long as the
- * last, up to 5 minutes. Persisted, so restarting the app doesn't reset it.
- */
+/** The passphrase throttle ([UnlockThrottle]), kept in the app's settings under neutral names. */
 private object Throttle {
     private const val PREFS = "settings"
-    private const val FAILURES = "pf"
-    private const val UNTIL = "pu"
 
-    fun secondsLeft(context: Context): Long {
-        val until = prefs(context).getLong(UNTIL, 0)
-        return ((until - System.currentTimeMillis()) / 1000).coerceAtLeast(0)
+    fun secondsLeft(context: Context): Long = of(context).secondsLeft()
+
+    fun recordFailure(context: Context): Long = of(context).recordFailure()
+
+    fun reset(context: Context) = of(context).reset()
+
+    private fun of(context: Context): UnlockThrottle {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        // Wrong tries from before the throttle moved off the wall clock carry over; their old deadline doesn't.
+        if (prefs.contains("pu")) prefs.edit().remove("pu").commit()
+        val store = object : ThrottleStore {
+            override var failures: Int
+                get() = prefs.getInt("pf", 0)
+                set(value) { prefs.edit().putInt("pf", value).commit() }
+            override var failedAt: Long
+                get() = prefs.getLong("pe", 0L)
+                set(value) { prefs.edit().putLong("pe", value).commit() }
+            override var failedInBoot: Int
+                get() = prefs.getInt("pb", 0)
+                set(value) { prefs.edit().putInt("pb", value).commit() }
+        }
+        return UnlockThrottle(store, SystemClock::elapsedRealtime) {
+            Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, 0)
+        }
     }
-
-    /** Records a wrong try; returns how many seconds to wait now. */
-    fun recordFailure(context: Context): Long {
-        val failures = prefs(context).getInt(FAILURES, 0) + 1
-        val delay = if (failures < 3) 0L else min(300L, 1L shl min(failures - 3, 9))
-        prefs(context).edit().putInt(FAILURES, failures).putLong(UNTIL, System.currentTimeMillis() + delay * 1000).apply()
-        return delay
-    }
-
-    fun reset(context: Context) {
-        prefs(context).edit().remove(FAILURES).remove(UNTIL).apply()
-    }
-
-    private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 }
