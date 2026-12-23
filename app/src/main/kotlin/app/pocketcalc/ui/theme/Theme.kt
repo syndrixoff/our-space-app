@@ -1,6 +1,5 @@
 package app.pocketcalc.ui.theme
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -8,17 +7,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
-import android.os.SystemClock
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import kotlinx.coroutines.delay
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.foundation.background
 import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -27,31 +20,49 @@ import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import app.pocketcalc.R
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.sin
 
-/** The private space's look: a warm night, rose and violet light, and one friendly rounded typeface. */
+/**
+ * The private space's look (the "Our Space" redesign): a warm plum evening, flat surfaces, soft pink and mint,
+ * cream text; Baloo 2 for headings and Nunito for the rest.
+ */
 object Palette {
-    val Night = Color(0xFF0D0912)
-    val Plum = Color(0xFF181121)
-    val PlumHigh = Color(0xFF241A31)
-    val Glass = Color(0x991E1629)
-    val GlassHigh = Color(0xCC2A2038)
-    val Stroke = Color(0x1FFFFFFF)
-    val Rose = Color(0xFFFF6B9A)
-    val Violet = Color(0xFFA35BFF)
-    val Peach = Color(0xFFFFB38A)
-    val Mint = Color(0xFF6EE7B7)
+    /** The background. */
+    val Night = Color(0xFF2A1B30)
+    /** Sheets and panels. */
+    val Plum = Color(0xFF2A1B30)
+    /** Raised things: buttons, bubbles, tiles, round icons. */
+    val PlumHigh = Color(0xFF46314D)
+    /** Cards and quiet pills. */
+    val Glass = Color(0xFF3A2942)
+    /** Text fields. */
+    val GlassHigh = Color(0xFF46314D)
+    /** A screen's top panel (Us). */
+    val Hero = Color(0xFF4A3450)
+    /** Dividers. */
+    val Line = Color(0xFF4C3754)
+    /** Outlines: barely there, the redesign is flat. */
+    val Stroke = Color(0x14FFF3EA)
+    val Rose = Color(0xFFFF9DB0)
+    val Violet = Color(0xFFC6A2E8)
+    val Peach = Color(0xFFF29457)
+    val Mint = Color(0xFF7FD6CE)
+    /** Mint for text on the dark background. */
+    val MintText = Color(0xFF8FE0D8)
     val Sky = Color(0xFF7CC8FF)
-    val Danger = Color(0xFFFF5C7A)
-    val Text = Color(0xFFF7F0FB)
-    val TextDim = Color(0xFFBBADCC)
-    val TextFaint = Color(0xFF7D6F8E)
+    /** Errors, as text. */
+    val Danger = Color(0xFFFF8A96)
+    /** The SOS button. */
+    val Sos = Color(0xFFC42F3E)
+    val Text = Color(0xFFFFF3EA)
+    val TextDim = Color(0xFFD7C1D1)
+    val TextFaint = Color(0xFFA692A3)
+    /** Text and icons on pink, mint and cream. */
+    val Ink = Color(0xFF3A1428)
+    val Cream = Color(0xFFFFF8F1)
 }
 
-/** Rose to violet: buttons, your own messages, the online ring. */
-val LoveGradient = Brush.linearGradient(listOf(Palette.Rose, Palette.Violet))
+/** The pink of main buttons and your own messages. (A rose-to-violet gradient before the redesign; flat now.) */
+val LoveGradient: Brush = SolidColor(Palette.Rose)
 
 @OptIn(ExperimentalTextApi::class)
 private fun nunito(weight: Int) = Font(R.font.nunito, FontWeight(weight), variationSettings = FontVariation.Settings(FontVariation.weight(weight)))
@@ -59,14 +70,22 @@ private fun nunito(weight: Int) = Font(R.font.nunito, FontWeight(weight), variat
 @OptIn(ExperimentalTextApi::class)
 val Nunito = FontFamily(nunito(400), nunito(500), nunito(600), nunito(700), nunito(800))
 
+@OptIn(ExperimentalTextApi::class)
+private fun baloo(weight: Int) = Font(R.font.baloo2, FontWeight(weight), variationSettings = FontVariation.Settings(FontVariation.weight(weight)))
+
+/** Headings, big numbers and main buttons. */
+@OptIn(ExperimentalTextApi::class)
+val Baloo = FontFamily(baloo(500), baloo(600), baloo(700), baloo(800))
+
 private val Type = Typography().run {
     fun TextStyle.round() = copy(fontFamily = Nunito)
+    fun TextStyle.display() = copy(fontFamily = Baloo)
     Typography(
-        displayLarge = displayLarge.round(), displayMedium = displayMedium.round(), displaySmall = displaySmall.round(),
-        headlineLarge = headlineLarge.round().copy(fontWeight = FontWeight.ExtraBold),
-        headlineMedium = headlineMedium.round().copy(fontWeight = FontWeight.ExtraBold),
-        headlineSmall = headlineSmall.round().copy(fontWeight = FontWeight.Bold),
-        titleLarge = titleLarge.round().copy(fontWeight = FontWeight.Bold), titleMedium = titleMedium.round().copy(fontWeight = FontWeight.Bold),
+        displayLarge = displayLarge.display(), displayMedium = displayMedium.display(), displaySmall = displaySmall.display(),
+        headlineLarge = headlineLarge.display().copy(fontWeight = FontWeight.ExtraBold),
+        headlineMedium = headlineMedium.display().copy(fontWeight = FontWeight.ExtraBold),
+        headlineSmall = headlineSmall.display().copy(fontWeight = FontWeight.Bold),
+        titleLarge = titleLarge.display().copy(fontWeight = FontWeight.Bold), titleMedium = titleMedium.round().copy(fontWeight = FontWeight.Bold),
         titleSmall = titleSmall.round(), bodyLarge = bodyLarge.round().copy(fontSize = 16.sp), bodyMedium = bodyMedium.round(),
         bodySmall = bodySmall.round(), labelLarge = labelLarge.round().copy(fontWeight = FontWeight.Bold), labelMedium = labelMedium.round(),
         labelSmall = labelSmall.round(),
@@ -78,8 +97,8 @@ fun AppTheme(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = darkColorScheme(
             primary = Palette.Rose,
-            onPrimary = Color.White,
-            secondary = Palette.Violet,
+            onPrimary = Palette.Ink,
+            secondary = Palette.Mint,
             background = Palette.Night,
             surface = Palette.Plum,
             surfaceVariant = Palette.PlumHigh,
@@ -94,34 +113,10 @@ fun AppTheme(content: @Composable () -> Unit) {
 }
 
 /**
- * The night sky behind the private screens: three soft glows (rose, violet, peach) drifting very
- * slowly. Drawn on the canvas alone, so it costs a redraw, never a re-layout.
+ * The background behind the private screens. Flat plum since the redesign: no drifting glows, so nothing to
+ * redraw. [calm] is kept for the screens that ask for it.
  */
 @Composable
-fun GlowBackground(modifier: Modifier = Modifier, calm: Boolean = false, content: @Composable BoxScope.() -> Unit) {
-    // The glows drift so slowly that a few updates a second look the same as 60, for a fraction of the battery:
-    // at most about a pixel per step (10 a second when calm, 20 otherwise).
-    val period = if (calm) 60_000L else 26_000L
-    val step = if (calm) 100L else 50L
-    var time by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(period) {
-        while (true) {
-            time = (SystemClock.uptimeMillis() % period) / period.toFloat()
-            delay(step)
-        }
-    }
-    Box(modifier.fillMaxSize()) {
-        Canvas(Modifier.fillMaxSize()) {
-            drawRect(Palette.Night)
-            val a = time * 2 * PI
-            val r = maxOf(size.width, size.height)
-            fun glow(color: Color, x: Float, y: Float, radius: Float, alpha: Float) {
-                drawCircle(Brush.radialGradient(listOf(color.copy(alpha = alpha), Color.Transparent), Offset(x, y), radius), radius, Offset(x, y))
-            }
-            glow(Palette.Rose, size.width * (0.15f + 0.1f * sin(a).toFloat()), size.height * (0.12f + 0.05f * cos(a * 2).toFloat()), r * 0.55f, 0.20f)
-            glow(Palette.Violet, size.width * (0.9f + 0.08f * cos(a).toFloat()), size.height * (0.45f + 0.08f * sin(a).toFloat()), r * 0.6f, 0.18f)
-            glow(Palette.Peach, size.width * (0.3f + 0.12f * cos(a + 1).toFloat()), size.height * (0.95f + 0.04f * sin(a * 2 + 1).toFloat()), r * 0.5f, 0.10f)
-        }
-        content()
-    }
+fun GlowBackground(modifier: Modifier = Modifier, @Suppress("UNUSED_PARAMETER") calm: Boolean = false, content: @Composable BoxScope.() -> Unit) {
+    Box(modifier.fillMaxSize().background(Palette.Night)) { content() }
 }

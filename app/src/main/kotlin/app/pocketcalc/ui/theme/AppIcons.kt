@@ -2,6 +2,8 @@ package app.pocketcalc.ui.theme
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.dp
@@ -11,6 +13,61 @@ object AppIcons {
     private fun icon(name: String, vararg paths: String): ImageVector = ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).apply {
         for (d in paths) addPath(PathParser().parsePathString(d).toNodes(), fill = SolidColor(Color.Black))
     }.build()
+
+    /** Line icons, drawn with a round 1.8 stroke: the redesign's tabs (when not selected), the Us hub and moods. */
+    private fun line(name: String, vararg paths: String): ImageVector = ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).apply {
+        for (d in paths) {
+            addPath(
+                PathParser().parsePathString(d).toNodes(),
+                stroke = SolidColor(Color.Black), strokeLineWidth = 1.8f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round,
+            )
+        }
+    }.build()
+
+    private const val BUBBLE = "M6,4h12a3,3 0,0 1,3 3v7a3,3 0,0 1,-3 3H10l-4,3.5V17a3,3 0,0 1,-3 -3V7a3,3 0,0 1,3 -3z"
+    private const val HEART = "M12,20.5C6.5,16 3,12.9 3,9a4.4,4.4 0,0 1,9 -1.4A4.4,4.4 0,0 1,21 9c0,3.9 -3.5,7 -9,11.5z"
+    private const val PIN = "M12,21s-7,-6.3 -7,-11.5a7,7 0,0 1,14 0C19,14.7 12,21 12,21z M12,9.5m-2.4,0a2.4,2.4 0,1 1,4.8 0a2.4,2.4 0,1 1,-4.8 0"
+
+    // Tabs: filled when selected, lines when not.
+    val ChatFilled = icon("chat-filled", BUBBLE)
+    val ChatLine = line("chat-line", BUBBLE)
+    val HeartLine = line("heart-line", HEART)
+    val PawLine = line(
+        "paw-line",
+        "M5,9.8m-1.9,0a1.9,1.9 0,1 1,3.8 0a1.9,1.9 0,1 1,-3.8 0", "M9.3,5.8m-1.9,0a1.9,1.9 0,1 1,3.8 0a1.9,1.9 0,1 1,-3.8 0",
+        "M14.7,5.8m-1.9,0a1.9,1.9 0,1 1,3.8 0a1.9,1.9 0,1 1,-3.8 0", "M19,9.8m-1.9,0a1.9,1.9 0,1 1,3.8 0a1.9,1.9 0,1 1,-3.8 0",
+        "M12,11.5c2.2,0 5.8,4.2 5.8,6.6 0,1.6 -1.3,2.4 -2.8,2.1 -1,-0.2 -1.9,-0.5 -3,-0.5s-2,0.3 -3,0.5c-1.5,0.3 -2.8,-0.5 -2.8,-2.1 0,-2.4 3.6,-6.6 5.8,-6.6z",
+    )
+    val PinLine = line("pin-line", PIN)
+    val PinFilled = icon("pin-filled", "M12,21s-7,-6.3 -7,-11.5a7,7 0,0 1,14 0C19,14.7 12,21 12,21zM12,12a2.5,2.5 0,1 0,0 -5 2.5,2.5 0,0 0,0 5z")
+
+    // Headers and actions.
+    val PhoneLine = line("phone-line", "M6.6,3.5h2.6l1.6,4 -2,1.4a11,11 0,0 0,6.3 6.3l1.4,-2 4,1.6v2.6a2,2 0,0 1,-2.2 2A16.5,16.5 0,0 1,4.6 5.7a2,2 0,0 1,2 -2.2z")
+    val Sliders = line(
+        "sliders", "M4,8h8.5", "M17.5,8H20", "M15,8m-2.5,0a2.5,2.5 0,1 1,5 0a2.5,2.5 0,1 1,-5 0",
+        "M4,16h2.5", "M11.5,16H20", "M9,16m-2.5,0a2.5,2.5 0,1 1,5 0a2.5,2.5 0,1 1,-5 0",
+    )
+    val MicLine = line("mic-line", "M12,3.5a3,3 0,0 1,3 3v5a3,3 0,0 1,-6 0v-5a3,3 0,0 1,3 -3z", "M6,11.5a6,6 0,0 0,12 0", "M12,17.5V20.5")
+    val PlusLine = line("plus-line", "M12,5v14", "M5,12h14")
+    val More = icon(
+        "more", "M6,12m-1.7,0a1.7,1.7 0,1 1,3.4 0a1.7,1.7 0,1 1,-3.4 0", "M12,12m-1.7,0a1.7,1.7 0,1 1,3.4 0a1.7,1.7 0,1 1,-3.4 0",
+        "M18,12m-1.7,0a1.7,1.7 0,1 1,3.4 0a1.7,1.7 0,1 1,-3.4 0",
+    )
+    val Mail = line("mail", "M3.5,6h17v12h-17z", "M3.5,7l8.5,6 8.5,-6")
+
+    // The Us hub.
+    val Calendar = line("calendar", "M4,6h16v14H4z", "M4,10.5h16", "M8,3.5v4", "M16,3.5v4")
+    val Picture = line("picture", "M4,5h16v14H4z", "M4,16l5,-5 4,4 3,-3 4,4", "M15.5,9m-1.5,0a1.5,1.5 0,1 1,3 0a1.5,1.5 0,1 1,-3 0")
+    val Checklist = line("checklist", "M4,6.5l1.6,1.6 2.6,-3", "M4,12.5l1.6,1.6 2.6,-3", "M4,18.5l1.6,1.6 2.6,-3", "M11,7h9", "M11,13h9", "M11,19h9")
+    val Swap = line("swap", "M4,8.5h15", "M16,5.5l3,3 -3,3", "M20,15.5H5", "M8,12.5l-3,3 3,3")
+    val Wave = line("wave", "M3,13c2,-6 4,-6 6,0s4,6 6,0 4,-6 6,0")
+
+    // Moods: Great, Good, Okay, Low, Upset (just eyes and a mouth, as in the design).
+    val MoodGreat = line("mood-great", "M6.5,9.5q2,-2.4 4,0", "M13.5,9.5q2,-2.4 4,0", "M7,13.5h10q0,5 -5,5t-5,-5z")
+    val MoodGood = line("mood-good", "M8.5,9v1", "M15.5,9v1", "M7.5,14.5q4.5,4.5 9,0")
+    val MoodOkay = line("mood-okay", "M8.5,9v1", "M15.5,9v1", "M8,15.5h8")
+    val MoodLow = line("mood-low", "M8.5,9v1", "M15.5,9v1", "M7.5,17q4.5,-4.5 9,0")
+    val MoodUpset = line("mood-upset", "M6,6.5l4,2", "M18,6.5l-4,2", "M8.5,11.5v0.6", "M15.5,11.5v0.6", "M6.5,17.5q1.4,-2 2.8,0t2.8,0 2.8,0 2.8,0")
 
     val Chat = icon("chat", "M20,2H4c-1.1,0 -2,0.9 -2,2v18l4,-4h14c1.1,0 2,-0.9 2,-2V4c0,-1.1 -0.9,-2 -2,-2zM6,9h12v2H6V9zM14,14H6v-2h8v2zM18,8H6V6h12v2z")
     val Heart = icon("heart", "M12,21.35l-1.45,-1.32C5.4,15.36 2,12.28 2,8.5 2,5.42 4.42,3 7.5,3c1.74,0 3.41,0.81 4.5,2.09C13.09,3.81 14.76,3 16.5,3 19.58,3 22,5.42 22,8.5c0,3.78 -3.4,6.86 -8.55,11.54L12,21.35z")

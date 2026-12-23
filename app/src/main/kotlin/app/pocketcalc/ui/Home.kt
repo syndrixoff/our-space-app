@@ -9,7 +9,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -21,11 +21,9 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
@@ -39,19 +37,26 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
+import app.pocketcalc.data.Session
+import app.pocketcalc.pet.Daylight
+import app.pocketcalc.pet.PetLogic
+import java.time.LocalTime
+import java.time.ZoneId
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalView
@@ -59,31 +64,38 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pocketcalc.ui.theme.AppIcons
-import app.pocketcalc.ui.theme.LoveGradient
 import app.pocketcalc.ui.theme.Palette
 import app.pocketcalc.ui.theme.tick
 
-/** The four places of the private space, always one tap away in the dock. */
-enum class Tab(val label: String, val icon: ImageVector) {
-    CHAT("Chat", AppIcons.Chat),
-    US("Us", AppIcons.Heart),
-    PET("Pet", AppIcons.Paw),
-    MAP("Map", AppIcons.Pin),
+/** The four places of the private space, always one tap away in the bar at the bottom. */
+enum class Tab(val label: String, val icon: ImageVector, val selectedIcon: ImageVector) {
+    CHAT("Chat", AppIcons.ChatLine, AppIcons.ChatFilled),
+    US("Us", AppIcons.HeartLine, AppIcons.Heart),
+    PET("Pet", AppIcons.PawLine, AppIcons.Paw),
+    MAP("Map", AppIcons.PinLine, AppIcons.PinFilled),
 }
 
-private val DockHeight = 64.dp
-private val DockGap = 14.dp
+private val BarHeight = 72.dp
 
 /**
- * Home: the chat, "Us", the pet and the map, with a floating dock to move between them. Tabs slide in
- * the direction you move; the dock steps aside while the keyboard is up, leaving room to type.
+ * Home: the chat, "Us", the pet and the map, with a bar at the bottom to move between them. Tabs slide in the
+ * direction you move; the bar steps aside while the keyboard is up, leaving room to type. The pet's tab carries
+ * the pet's name, and by day, while her sunny room shows, the bar turns cream to match it.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun Home(tab: Tab, onTab: (Tab) -> Unit, page: @Composable (Tab) -> Unit) {
     BackHandler(enabled = tab != Tab.CHAT) { onTab(Tab.CHAT) }
-    val dock = !WindowInsets.isImeVisible
-    val bottom = DockHeight + DockGap * 2 + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val bar = !WindowInsets.isImeVisible
+    val bottom = BarHeight + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    // The pet's name for her tab, read again whenever the tab changes (she may have been named or renamed).
+    var petName by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(tab) {
+        petName = withContext(Dispatchers.IO) {
+            runCatching { Session.running()?.let { PetLogic.state(it.petEvents(), System.currentTimeMillis(), ZoneId.systemDefault())?.name } }.getOrNull()
+        }
+    }
+    val sunny = tab == Tab.PET && Daylight.isDay(LocalTime.now().hour)
     Box(Modifier.fillMaxSize().background(Palette.Night)) {
         AnimatedContent(
             targetState = tab,
@@ -95,14 +107,14 @@ fun Home(tab: Tab, onTab: (Tab) -> Unit, page: @Composable (Tab) -> Unit) {
             label = "tabs",
             modifier = Modifier
                 .fillMaxSize()
-                .then(if (dock) Modifier.padding(bottom = bottom).consumeWindowInsets(WindowInsets.navigationBars) else Modifier),
+                .then(if (bar) Modifier.padding(bottom = bottom).consumeWindowInsets(WindowInsets.navigationBars) else Modifier),
         ) { shown -> page(shown) }
         AnimatedVisibility(
-            visible = dock,
+            visible = bar,
             enter = slideInVertically { it } + fadeIn(),
             exit = slideOutVertically { it } + fadeOut(),
             modifier = Modifier.align(Alignment.BottomCenter),
-        ) { Dock(tab, onTab) }
+        ) { BottomBar(tab, petName, sunny, onTab) }
         // Your partner thought of you: hearts float up over whatever you're looking at.
         var touchedAt by remember { mutableLongStateOf(0L) }
         LaunchedEffect(Unit) { Touches.received.collect { touchedAt = it } }
@@ -111,43 +123,26 @@ fun Home(tab: Tab, onTab: (Tab) -> Unit, page: @Composable (Tab) -> Unit) {
 }
 
 @Composable
-private fun Dock(tab: Tab, onTab: (Tab) -> Unit) {
+private fun BottomBar(tab: Tab, petName: String?, sunny: Boolean, onTab: (Tab) -> Unit) {
     val view = LocalView.current
-    BoxWithConstraints(
-        Modifier
-            .navigationBarsPadding()
-            .padding(horizontal = 20.dp, vertical = DockGap)
-            .fillMaxWidth()
-            .height(DockHeight)
-            .clip(RoundedCornerShape(32.dp))
-            .background(Palette.GlassHigh)
-            .border(1.dp, Palette.Stroke, RoundedCornerShape(32.dp)),
-    ) {
-        val slot = maxWidth / Tab.entries.size
-        // The lit pill glides to the chosen tab.
-        val x by animateDpAsState(slot * tab.ordinal, spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow), label = "dock")
-        Box(
-            Modifier
-                .offset(x = x)
-                .width(slot)
-                .fillMaxHeight()
-                .padding(6.dp)
-                .clip(RoundedCornerShape(26.dp))
-                .background(LoveGradient),
-        )
-        Row(Modifier.fillMaxSize()) {
+    val background by animateColorAsState(if (sunny) Palette.Cream else Palette.Night, tween(400), label = "bar")
+    val active = if (sunny) DayActive else Palette.Rose
+    val idle = if (sunny) DayIdle else Palette.TextFaint
+    Column(Modifier.fillMaxWidth().background(background).navigationBarsPadding()) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(if (sunny) DayLine else Palette.Line))
+        Row(Modifier.fillMaxWidth().height(BarHeight)) {
             for (item in Tab.entries) {
                 val selected = item == tab
                 val pop by animateFloatAsState(
-                    if (selected) 1.12f else 1f,
+                    if (selected) 1.1f else 1f,
                     spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
                     label = "pop",
                 )
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+                    verticalArrangement = Arrangement.Center,
                     modifier = Modifier
-                        .width(slot)
+                        .weight(1f)
                         .fillMaxHeight()
                         .clickable(remember { MutableInteractionSource() }, indication = null) {
                             if (!selected) {
@@ -157,21 +152,30 @@ private fun Dock(tab: Tab, onTab: (Tab) -> Unit) {
                         },
                 ) {
                     Icon(
-                        item.icon, item.label,
-                        tint = if (selected) Palette.Text else Palette.TextDim,
-                        modifier = Modifier.size(22.dp).graphicsLayer {
+                        if (selected) item.selectedIcon else item.icon,
+                        item.label,
+                        tint = if (selected) active else idle,
+                        modifier = Modifier.size(26.dp).graphicsLayer {
                             scaleX = pop
                             scaleY = pop
                         },
                     )
                     Text(
-                        item.label,
-                        color = if (selected) Palette.Text else Palette.TextDim,
-                        fontSize = 11.sp,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        if (item == Tab.PET) petName ?: item.label else item.label,
+                        color = if (selected) active else idle,
+                        fontSize = 14.sp,
+                        fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 3.dp, start = 4.dp, end = 4.dp),
                     )
                 }
             }
         }
     }
 }
+
+// The bar over Mochi's sunny room.
+private val DayActive = Color(0xFFA62F55)
+private val DayIdle = Color(0xFF6B4660)
+private val DayLine = Color(0xFFEFD5CA)

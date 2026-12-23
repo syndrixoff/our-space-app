@@ -6,7 +6,6 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -71,7 +70,7 @@ fun Modifier.press(enabled: Boolean = true, scale: Float = 0.94f, onClick: () ->
         }
 }
 
-/** A frosted card: translucent plum with a hairline of light around it. */
+/** A card: a flat, rounded plum surface. */
 @Composable
 fun GlassCard(modifier: Modifier = Modifier, padding: Dp = 18.dp, content: @Composable ColumnScope.() -> Unit) {
     Column(
@@ -79,13 +78,12 @@ fun GlassCard(modifier: Modifier = Modifier, padding: Dp = 18.dp, content: @Comp
         modifier = modifier
             .clip(RoundedCornerShape(26.dp))
             .background(Palette.Glass)
-            .border(1.dp, Palette.Stroke, RoundedCornerShape(26.dp))
             .padding(padding),
         content = content,
     )
 }
 
-/** The main action on a screen: a rose-to-violet pill. */
+/** The main action on a screen: a pink pill with dark text. */
 @Composable
 fun PrimaryButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
     Box(
@@ -97,10 +95,10 @@ fun PrimaryButton(text: String, modifier: Modifier = Modifier, enabled: Boolean 
             .background(if (enabled) LoveGradient else SolidColor(Palette.PlumHigh))
             .press(enabled, onClick = onClick)
             .padding(horizontal = 24.dp),
-    ) { Text(text, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold) }
+    ) { Text(text, color = if (enabled) Palette.Ink else Palette.Text, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, fontFamily = Baloo) }
 }
 
-/** A quieter action: glass pill with an outline. */
+/** A quieter action: a raised plum pill. */
 @Composable
 fun SecondaryButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, color: Color = Palette.Text, onClick: () -> Unit) {
     Box(
@@ -109,11 +107,10 @@ fun SecondaryButton(text: String, modifier: Modifier = Modifier, enabled: Boolea
             .height(50.dp)
             .alpha(if (enabled) 1f else 0.45f)
             .clip(RoundedCornerShape(25.dp))
-            .background(Palette.Glass)
-            .border(1.dp, Palette.Stroke, RoundedCornerShape(25.dp))
+            .background(Palette.PlumHigh)
             .press(enabled, onClick = onClick)
             .padding(horizontal = 20.dp),
-    ) { Text(text, color = color, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
+    ) { Text(text, color = color, fontSize = 17.sp, fontWeight = FontWeight.Bold, fontFamily = Baloo) }
 }
 
 /** A round icon button. */
@@ -123,7 +120,7 @@ fun RoundIcon(
     description: String,
     modifier: Modifier = Modifier,
     size: Dp = 44.dp,
-    background: Brush = SolidColor(Palette.Glass),
+    background: Brush = SolidColor(Palette.PlumHigh),
     tint: Color = Palette.Text,
     onClick: () -> Unit,
 ) {
@@ -133,7 +130,6 @@ fun RoundIcon(
             .size(size)
             .clip(CircleShape)
             .background(background)
-            .border(1.dp, Palette.Stroke, CircleShape)
             .press(scale = 0.88f, onClick = onClick),
     ) { Icon(icon, description, tint = tint, modifier = Modifier.size(size * 0.48f)) }
 }
@@ -146,7 +142,7 @@ fun ScreenTitle(title: String, onBack: (() -> Unit)?, modifier: Modifier = Modif
             RoundIcon(AppIcons.Back, "Back", size = 42.dp, onClick = onBack)
             Box(Modifier.size(12.dp))
         }
-        Text(title, color = Palette.Text, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
+        Text(title, color = Palette.Text, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, fontFamily = Baloo, modifier = Modifier.weight(1f))
         trailing()
     }
 }
