@@ -1,0 +1,282 @@
+package app.pocketcalc.ui
+
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import app.pocketcalc.chat.Attachment
+import app.pocketcalc.data.Session
+import app.pocketcalc.media.MediaCache
+import app.pocketcalc.media.Photos
+import app.pocketcalc.media.VoicePlayer
+import app.pocketcalc.media.VoiceRecorder
+import app.pocketcalc.media.Waveform
+import app.pocketcalc.ui.theme.AppIcons
+import app.pocketcalc.ui.theme.LoveGradient
+import app.pocketcalc.ui.theme.Palette
+import app.pocketcalc.ui.theme.RoundIcon
+import app.pocketcalc.ui.theme.press
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+
+/** A media message's bytes, from memory if seen recently, otherwise from the encrypted database. */
+@Composable
+internal fun rememberAttachment(uid: String?): Attachment? {
+    val context = LocalContext.current
+    val cached = uid?.let { MediaCache.attachment(it) }
+    val loaded by produceState(cached, uid) {
+        if (uid == null || value != null) return@produceState
+        value = withContext(Dispatchers.IO) {
+            runCatching { Session.messenger(context).attachment(uid) }.getOrNull()?.also { MediaCache.put(uid, it) }
+        }
+    }
+    return loaded
+}
+
+/** A photo decoded for showing at about [edge] px, kept in memory while the app is open. */
+@Composable
+internal fun rememberPhoto(uid: String, edge: Int): ImageBitmap? {
+    val attachment = rememberAttachment(uid)
+    val key = "$uid@$edge"
+    val image by produceState(MediaCache.image(key), attachment) {
+        val data = attachment?.data ?: return@produceState
+        if (value != null) return@produceState
+        value = withContext(Dispatchers.Default) { Photos.decode(data, edge) }?.also { MediaCache.put(key, it) }
+    }
+    return image
+}
+
+/** Play button, waveform that fills as it plays, and the length. */
+@Composable
+internal fun VoiceContent(uid: String, mine: Boolean) {
+    val attachment = rememberAttachment(uid)
+    val playing by VoicePlayer.playing.collectAsState()
+    val progress = playing?.takeIf { it.uid == uid }?.progress
+    val shown by animateFloatAsState(progress ?: 0f, tween(120), label = "progress")
+    val ink = if (mine) Color.White else Palette.Text
+    val bars = remember(attachment?.wave) { Waveform.decode(attachment?.wave.orEmpty()) }
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.width(230.dp).padding(vertical = 2.dp)) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(if (mine) Color.White.copy(alpha = 0.22f) else Palette.Rose)
+                .press(enabled = attachment != null) { attachment?.let { VoicePlayer.toggle(uid, it.data, it.durationMs) } },
+        ) {
+            if (attachment == null) {
+                CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+            } else {
+                Icon(if (progress != null) AppIcons.Pause else AppIcons.Play, if (progress != null) "Pause" else "Play", tint = Color.White, modifier = Modifier.size(22.dp))
+            }
+        }
+        Spacer(Modifier.width(10.dp))
+        Canvas(Modifier.weight(1f).height(30.dp)) {
+            val gap = 2.dp.toPx()
+            val w = (size.width - gap * (bars.size - 1)) / bars.size
+            bars.forEachIndexed { i, level ->
+                val h = (0.15f + 0.85f * level) * size.height
+                val played = (i + 0.5f) / bars.size <= shown
+                drawRoundRect(
+                    color = if (played) ink else ink.copy(alpha = 0.38f),
+                    topLeft = Offset(i * (w + gap), (size.height - h) / 2),
+                    size = Size(w, h),
+                    cornerRadius = CornerRadius(w / 2),
+                )
+            }
+        }
+        Spacer(Modifier.width(10.dp))
+        val ms = attachment?.durationMs ?: 0L
+        val left = if (progress != null) (ms * (1 - progress)).toLong() else ms
+        Text(clock(left), color = ink.copy(alpha = 0.85f), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+/** The photo, filling its bubble at its own shape. */
+@Composable
+internal fun PhotoContent(uid: String, maxWidth: androidx.compose.ui.unit.Dp, onOpen: () -> Unit) {
+    val attachment = rememberAttachment(uid)
+    val image = rememberPhoto(uid, 720)
+    val ratio = attachment?.let { Photos.aspect(it.width, it.height) } ?: 1f
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .width(minOf(maxWidth, 260.dp))
+            .aspectRatio(ratio)
+            .clip(RoundedCornerShape(16.dp))
+            .background(Palette.PlumHigh)
+            .press(enabled = image != null, scale = 0.97f, onClick = onOpen),
+    ) {
+        if (image == null) {
+            CircularProgressIndicator(color = Palette.Rose, strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
+        } else {
+            Image(image, "Photo", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        }
+    }
+}
+
+/** A photo on its own, black around it: pinch to zoom, double tap to zoom in or out, tap X to close. */
+@Composable
+internal fun PhotoViewer(uid: String, onClose: () -> Unit) {
+    val image = rememberPhoto(uid, 2_048)
+    var scale by remember { mutableFloatStateOf(1f) }
+    var offset by remember { mutableStateOf(Offset.Zero) }
+    val transform = rememberTransformableState { zoom, pan, _ ->
+        scale = (scale * zoom).coerceIn(1f, 5f)
+        offset = if (scale == 1f) Offset.Zero else offset + pan
+    }
+    // A dialog window inherits the app's no-screenshot flag.
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            if (image == null) {
+                CircularProgressIndicator(color = Palette.Rose, modifier = Modifier.align(Alignment.Center))
+            } else {
+                Image(
+                    image, "Photo",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(Unit) {
+                            detectTapGestures(onDoubleTap = {
+                                if (scale > 1f) {
+                                    scale = 1f
+                                    offset = Offset.Zero
+                                } else {
+                                    scale = 2.5f
+                                }
+                            })
+                        }
+                        .transformable(transform)
+                        .graphicsLayer {
+                            scaleX = scale
+                            scaleY = scale
+                            translationX = offset.x
+                            translationY = offset.y
+                        },
+                )
+            }
+            RoundIcon(AppIcons.Close, "Close", size = 46.dp, modifier = Modifier.safeDrawingPadding().padding(12.dp).align(Alignment.TopStart), onClick = onClose)
+        }
+    }
+}
+
+/**
+ * Shown in place of the message field while recording: a pulsing dot, the time, a live level meter,
+ * a bin to throw it away and a button to send it. Sends itself at the two-minute limit.
+ */
+@Composable
+internal fun RecordingBar(recorder: VoiceRecorder, onCancel: () -> Unit, onSend: () -> Unit) {
+    val level by recorder.level.collectAsState()
+    var elapsed by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(recorder) {
+        while (true) {
+            elapsed = recorder.elapsedMs
+            if (elapsed >= VoiceRecorder.MAX_MS || recorder.limitReached) {
+                onSend()
+                break
+            }
+            delay(100)
+        }
+    }
+    val pulse by rememberInfiniteTransition(label = "rec").animateFloat(0.35f, 1f, infiniteRepeatable(tween(600), RepeatMode.Reverse), label = "dot")
+    // The meter remembers the last few levels and scrolls, like a live waveform.
+    val history = remember { ArrayDeque<Float>() }
+    LaunchedEffect(level) {
+        history.addLast(level)
+        while (history.size > 28) history.removeFirst()
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+    ) {
+        RoundIcon(AppIcons.Trash, "Discard", size = 52.dp, tint = Palette.Danger, onClick = onCancel)
+        Spacer(Modifier.width(8.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier
+                .weight(1f)
+                .height(52.dp)
+                .clip(RoundedCornerShape(26.dp))
+                .background(Palette.GlassHigh)
+                .padding(horizontal = 16.dp),
+        ) {
+            Box(Modifier.size(10.dp).graphicsLayer { alpha = pulse }.clip(CircleShape).background(Palette.Danger))
+            Text(clock(elapsed), color = Palette.Text, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+            Canvas(Modifier.weight(1f).height(26.dp)) {
+                val values = history.toList()
+                val gap = 3.dp.toPx()
+                val w = 3.dp.toPx()
+                values.asReversed().forEachIndexed { i, v ->
+                    val x = size.width - (i + 1) * (w + gap)
+                    if (x < 0) return@forEachIndexed
+                    val h = (0.12f + 0.88f * v) * size.height
+                    drawRoundRect(Palette.Rose, Offset(x, (size.height - h) / 2), Size(w, h), CornerRadius(w / 2))
+                }
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.size(52.dp).clip(CircleShape).background(LoveGradient).press(onClick = onSend),
+        ) { Icon(AppIcons.Send, "Send voice message", tint = Color.White, modifier = Modifier.size(22.dp)) }
+    }
+}
+
+internal fun clock(ms: Long): String {
+    val seconds = (ms / 1000).coerceAtLeast(0)
+    return "%d:%02d".format(seconds / 60, seconds % 60)
+}

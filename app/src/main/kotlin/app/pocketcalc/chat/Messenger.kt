@@ -1,0 +1,905 @@
+package app.pocketcalc.chat
+
+import android.content.ContentValues
+import android.content.Context
+import android.os.PowerManager
+import android.os.SystemClock
+import android.util.Base64
+import android.util.Log
+import app.pocketcalc.BuildConfig
+import app.pocketcalc.background.Wake
+import app.pocketcalc.call.CallSignal
+import kotlin.math.abs
+import app.pocketcalc.data.MessageStore
+import app.pocketcalc.pairing.Invite
+import app.pocketcalc.transport.NonceJournal
+import app.pocketcalc.transport.PeerAuth
+import app.pocketcalc.transport.TorTransport
+import java.io.File
+import java.util.UUID
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import app.pocketcalc.pet.Care
+import app.pocketcalc.together.SharedItem
+import app.pocketcalc.pet.PetEvent
+import app.pocketcalc.pet.Species
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import org.json.JSONObject
+import org.signal.libsignal.protocol.IdentityKey
+import org.signal.libsignal.protocol.IdentityKeyPair
+
+/** The partner, exactly as pinned from their signed invite. */
+data class Partner(
+    val deviceId: UUID,
+    val onion: String,
+    val authKey: ByteArray,
+    val identityKey: ByteArray,
+    val verified: Boolean,
+    val identityChanged: Boolean,
+)
+
+/** Where the partner is, while they share their location. Times are the partner's clock, in ms. */
+data class Place(val lat: Double, val lon: Double, val accuracy: Float, val battery: Int, val at: Long, val until: Long)
+
+/** A voice message or photo: what kind, its bytes, and what the bubble needs to draw it. */
+class Attachment(val kind: String, val data: ByteArray, val durationMs: Long = 0, val width: Int = 0, val height: Int = 0, val wave: String = "")
+
+/** A photo in your shared album: which message it came with, when, and who sent it. */
+data class PhotoRef(val uid: String, val at: Long, val fromMe: Boolean)
+
+/** What the chat screen shows about the connection. */
+data class ChatStatus(
+    val partner: Partner?,
+    val torProgress: Int,
+    val online: Boolean,
+    val pending: Int,
+    val partnerOnline: Boolean = false,
+    val partnerTyping: Boolean = false,
+) {
+    val canSend: Boolean get() = partner != null && partner.verified && !partner.identityChanged
+}
+
+/**
+ * The secure chat with the one partner, as Crypto Pigeon does it:
+ *
+ *  - Sending: the Signal ratchet step and the outgoing ciphertext commit in one database transaction,
+ *    and the ciphertext waits in the outbox, retried byte-for-byte until the partner acknowledges it.
+ *  - Receiving: only requests signed by the pinned partner reach here (see [TorTransport]); each
+ *    envelope is decrypted, stored and marked seen in one transaction before it is acknowledged, so a
+ *    resent envelope is acknowledged again but never shown twice.
+ *  - Sending is refused until the safety number has been confirmed, and blocked again if the
+ *    partner's identity key ever changes.
+ */
+private data class Outgoing(val envelopeId: String, val messageId: String?, val ciphertext: ByteArray, val createdAt: Long)
+
+class Messenger(private val context: Context, store: MessageStore) : TorTransport.Host {
+    private val db = store.db
+    private val signal = SignalStore(db)
+    private val identity: Identity = loadOrCreateIdentity()
+    private val worker = Executors.newSingleThreadScheduledExecutor()
+    // Pings run apart from sending, so a ping to a phone that's offline never holds up a message.
+    private val pinger = Executors.newSingleThreadScheduledExecutor()
+    private var failures = 0
+    @Volatile private var pinging = false
+    private val answering = AtomicBoolean(false)
+
+    // Live signals: online, typing, seen. Never stored, and shared only while both partners allow it.
+    @Volatile private var active = false
+    @Volatile private var typingSentAt = 0L
+    @Volatile private var seenUid: String? = null
+    @Volatile private var partnerActive = false
+    @Volatile private var partnerHeardAt = 0L
+    @Volatile private var partnerTypingUntil = 0L
+    private val signals = Executors.newSingleThreadExecutor()
+    private val signalPending = AtomicBoolean(false)
+    private val _live = MutableStateFlow(0L)
+    /** Bumps when the partner's online or typing state changes, so the chat header updates at once. */
+    val live: StateFlow<Long> = _live
+    private var retry: ScheduledFuture<*>? = null
+    @Volatile private var tor: TorTransport? = null
+    @Volatile private var closed = false
+
+    private val _changes = MutableStateFlow(0L)
+    /** Bumps whenever messages or pairing change, so screens reload. */
+    val changes: StateFlow<Long> = _changes
+
+    /** Called after a message from the partner is stored, for the disguised alert. */
+    @Volatile var onReceived: (() -> Unit)? = null
+
+    /** Called when the partner sends a "thinking of you" touch. */
+    @Volatile var onTouch: (() -> Unit)? = null
+
+    /** Called when the partner sends an SOS. */
+    @Volatile var onSos: (() -> Unit)? = null
+
+    /** Called with the partner's call offers and hang-ups. */
+    @Volatile var onCall: ((CallSignal) -> Unit)? = null
+
+    /** Called when the partner, having accepted our call, opens its stream; runs the call. */
+    @Volatile var onCallStream: ((String, TorTransport.Stream) -> Boolean)? = null
+
+    private val _pet = MutableStateFlow(0L)
+    /** Bumps whenever the shared pet changes, whoever did it. */
+    val pet: StateFlow<Long> = _pet
+    private val _partnerPet = MutableSharedFlow<PetEvent>(extraBufferCapacity = 16)
+    /** The partner's care for the pet as it arrives, so the pet can react live while you're both looking. */
+    val partnerPet: SharedFlow<PetEvent> = _partnerPet
+
+    private val _places = MutableStateFlow(0L)
+    /** Bumps when the partner's shared location changes or stops. */
+    val places: StateFlow<Long> = _places
+
+    private fun changed() {
+        _changes.value = _changes.value + 1
+    }
+
+    /** Starts Tor and this phone's onion service. Call off the main thread. */
+    fun start() {
+        val dir = context.noBackupFilesDir
+        val savedKey = db.rawQuery("SELECT onion_key FROM account WHERE singleton = 1", arrayOf<String>()).use { if (it.moveToFirst()) it.getString(0) else null }
+        val transport = TorTransport(
+            context, File(dir, "tor"), identity.deviceId.toString(), identity.authSeed, savedKey,
+            NonceJournal(File(dir, "n.bin"), System.currentTimeMillis()), this,
+        )
+        partner()?.let { transport.pin(it.deviceId.toString(), it.authKey) }
+        tor = transport
+        transport.start()
+    }
+
+    /** Retries the outbox now, e.g. when the phone wakes from deep sleep. */
+    fun nudge() = flushSoon(0)
+
+    /** Opens the connection to the partner now (the chat just came on screen), so the first message is quick. */
+    fun warmUp() {
+        val partner = partner() ?: return
+        if (tor?.hasLink(partner.onion) != true) runCatching { pinger.execute(::ping) }
+    }
+
+    // Location and SOS
+
+    // "Us": daily answers, moods and dates
+
+    private val _shared = MutableStateFlow(0L)
+    /** Bumps whenever something in "Us" changes, on either phone. */
+    val shared: StateFlow<Long> = _shared
+
+    fun sharedItems(kind: String): List<SharedItem> =
+        db.rawQuery("SELECT id, at, by_me, data FROM shared WHERE kind = ? ORDER BY at", arrayOf(kind)).use { c ->
+            buildList {
+                while (c.moveToNext()) {
+                    val data = runCatching { JSONObject(c.getString(3)) }.getOrNull() ?: continue
+                    add(SharedItem(c.getString(0), c.getLong(1), c.getInt(2) == 1, kind, data))
+                }
+            }
+        }
+
+    /** Shares something in "Us" with the partner, end-to-end encrypted like a message. */
+    fun share(kind: String, data: JSONObject): SharedItem {
+        val partner = partner()
+        require(partner != null && partner.verified && !partner.identityChanged) { "Confirm the safety number first." }
+        val item = SharedItem(UUID.randomUUID().toString(), System.currentTimeMillis(), true, kind, data)
+        db.beginTransaction()
+        try {
+            storeShared(item)
+            enqueue(partner, WirePayload.Shared(item.id, item.at, kind, data.toString()), null)
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        _shared.value = _shared.value + 1
+        flushSoon(0)
+        return item
+    }
+
+    private fun storeShared(item: SharedItem) {
+        db.insertWithOnConflict("shared", null, ContentValues().apply {
+            put("id", item.id)
+            put("at", item.at)
+            put("by_me", if (item.byMe) 1 else 0)
+            put("kind", item.kind)
+            put("data", item.data.toString())
+        }, net.zetetic.database.sqlcipher.SQLiteDatabase.CONFLICT_IGNORE)
+    }
+
+    // The shared pet
+
+    fun petEvents(): List<PetEvent> = db.rawQuery("SELECT id, at, by_me, care, species, name FROM pet_events", arrayOf<String>()).use { c ->
+        buildList {
+            while (c.moveToNext()) {
+                val care = Care.of(c.getString(3)) ?: continue
+                add(PetEvent(c.getString(0), c.getLong(1), c.getInt(2) == 1, care, Species.of(c.getString(4)), c.getString(5)))
+            }
+        }
+    }
+
+    /** Does something for the pet; your partner's phone gets the same event, end-to-end encrypted. */
+    fun sendPet(care: Care, species: Species? = null, name: String? = null): PetEvent {
+        val partner = partner()
+        require(partner != null && partner.verified && !partner.identityChanged) { "Confirm the safety number first." }
+        val event = PetEvent(UUID.randomUUID().toString(), System.currentTimeMillis(), true, care, species, name)
+        db.beginTransaction()
+        try {
+            storePet(event)
+            enqueue(partner, WirePayload.Pet(event.id, event.at, care.id, species?.id, name), null)
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        _pet.value = _pet.value + 1
+        flushSoon(0)
+        return event
+    }
+
+    private fun storePet(event: PetEvent) {
+        db.insertWithOnConflict("pet_events", null, ContentValues().apply {
+            put("id", event.id)
+            put("at", event.at)
+            put("by_me", if (event.byMe) 1 else 0)
+            put("care", event.care.id)
+            put("species", event.species?.id)
+            put("name", event.name)
+        }, net.zetetic.database.sqlcipher.SQLiteDatabase.CONFLICT_IGNORE)
+    }
+
+    /** The partner's live location, if they are sharing it right now. */
+    fun partnerPlace(): Place? {
+        db.execSQL("DELETE FROM places WHERE until < ?", arrayOf<Any>(System.currentTimeMillis()))
+        return db.rawQuery("SELECT lat, lon, accuracy, battery, at, until FROM places WHERE who = 'partner'", arrayOf<String>()).use { c ->
+            if (c.moveToFirst()) Place(c.getDouble(0), c.getDouble(1), c.getFloat(2), c.getInt(3), c.getLong(4), c.getLong(5)) else null
+        }
+    }
+
+    /** When the partner last sent an SOS, or null. */
+    fun partnerSosAt(): Long? = db.rawQuery(
+        "SELECT MAX(sent_at) FROM messages WHERE from_me = 0 AND body = ?", arrayOf(SOS_TEXT),
+    ).use { if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else null }
+
+    /** Sends this phone's position while sharing. */
+    fun sendLocation(lat: Double, lon: Double, accuracy: Float, battery: Int, until: Long) {
+        replaceLocation(WirePayload.Location(UUID.randomUUID().toString(), System.currentTimeMillis(), lat, lon, accuracy, battery, until))
+    }
+
+    /** Tells the partner this phone stopped sharing, so their phone forgets the location. */
+    fun stopLocation() {
+        replaceLocation(WirePayload.LocationStop(UUID.randomUUID().toString(), System.currentTimeMillis()))
+    }
+
+    /** Only the newest location update waits in the outbox: an older position is never worth delivering late. */
+    private fun replaceLocation(payload: WirePayload) = replaceSlot(LOCATION_SLOT, payload)
+
+    // Calls
+
+    /** Rings the partner. Only the newest call signal waits in the outbox: an old one is never worth delivering. */
+    fun sendCallOffer(id: String, key: ByteArray) =
+        replaceSlot(CALL_SLOT, WirePayload.CallOffer(id, System.currentTimeMillis(), java.util.Base64.getEncoder().encodeToString(key)))
+
+    fun sendCallEnd(id: String, reason: String) = replaceSlot(CALL_SLOT, WirePayload.CallEnd(id, System.currentTimeMillis(), reason))
+
+    /** After accepting a call: opens the call's stream to the caller's phone. */
+    fun openCallStream(id: String): TorTransport.Stream {
+        val transport = tor ?: throw java.io.IOException("tor not running")
+        val partner = partner() ?: throw java.io.IOException("not paired")
+        return transport.openStream(partner.onion, PeerAuth.CALL_PATH, JSONObject().put("call", id).toString().encodeToByteArray(), CALL_CONNECT_TIMEOUT_MS)
+    }
+
+    override fun onStream(sender: String, body: ByteArray, stream: TorTransport.Stream): Boolean {
+        val partner = partner() ?: return false
+        if (sender != partner.deviceId.toString()) return false
+        val id = runCatching { JSONObject(body.decodeToString()).getString("call") }.getOrNull() ?: return false
+        if (!ENVELOPE_ID.matches(id)) return false
+        return onCallStream?.invoke(id, stream) ?: false
+    }
+
+    private fun replaceSlot(slot: String, payload: WirePayload) {
+        val partner = partner() ?: return
+        if (!partner.verified || partner.identityChanged) return
+        db.beginTransaction()
+        try {
+            db.execSQL("DELETE FROM outbox WHERE message_uid = ?", arrayOf<Any>(slot))
+            enqueue(partner, payload, slot)
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        flushSoon(0)
+    }
+
+    /** An emergency alert, shown in the chat on both phones. [lat]/[lon] are null without a location fix. */
+    fun sendSos(lat: Double?, lon: Double?, accuracy: Float?) {
+        val partner = partner()
+        require(partner != null && partner.verified && !partner.identityChanged) { "Confirm the safety number first." }
+        val id = UUID.randomUUID().toString()
+        val now = System.currentTimeMillis()
+        db.beginTransaction()
+        try {
+            db.insertOrThrow("messages", null, ContentValues().apply {
+                put("sent_at", now)
+                put("from_me", 1)
+                put("body", SOS_TEXT)
+                put("media", 0)
+                put("fingerprint", id)
+                put("uid", id)
+                put("status", "queued")
+            })
+            enqueue(partner, WirePayload.Sos(id, now, lat, lon, accuracy), id)
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        changed()
+        flushSoon(0)
+    }
+
+    /** Stores a position from the partner unless a newer one is already there (envelopes can arrive out of order). */
+    private fun storePlace(lat: Double, lon: Double, accuracy: Float, battery: Int, at: Long, until: Long) {
+        db.execSQL(
+            "INSERT INTO places(who, lat, lon, accuracy, battery, at, until) VALUES('partner', ?, ?, ?, ?, ?, ?) " +
+                "ON CONFLICT(who) DO UPDATE SET lat = excluded.lat, lon = excluded.lon, accuracy = excluded.accuracy, " +
+                "battery = excluded.battery, at = excluded.at, until = excluded.until WHERE excluded.at > places.at",
+            arrayOf<Any>(lat, lon, accuracy.toDouble(), battery, at, until),
+        )
+    }
+
+    /** The chat came on screen (true) or left it (false). */
+    fun setActive(on: Boolean) {
+        active = on
+        if (!on) typingSentAt = 0L
+        sendLive()
+    }
+
+    /** Called as the user types; tells the partner at most every few seconds. */
+    fun typing() {
+        val now = SystemClock.elapsedRealtime()
+        if (now - typingSentAt < TYPING_REFRESH_MS) return
+        typingSentAt = now
+        sendLive()
+    }
+
+    fun stoppedTyping() {
+        if (typingSentAt == 0L) return
+        typingSentAt = 0L
+        sendLive()
+    }
+
+    /** [uid] is the newest message from the partner that is on screen. */
+    fun seen(uid: String) {
+        if (uid == seenUid) return
+        seenUid = uid
+        sendLive()
+    }
+
+    private fun liveBody(): ByteArray {
+        if (!LiveSignals.enabled(context)) return PING_BODY
+        val typing = typingSentAt != 0L && SystemClock.elapsedRealtime() - typingSentAt < TYPING_SHOW_MS
+        return JSONObject().put("active", active).put("typing", typing).apply { seenUid?.let { put("seen", it) } }
+            .toString().encodeToByteArray()
+    }
+
+    /** Only the newest state matters: at most one send waits, and it carries the latest values when it goes. */
+    private fun sendLive() {
+        if (closed || !LiveSignals.enabled(context) || !signalPending.compareAndSet(false, true)) return
+        runCatching {
+            signals.execute {
+                signalPending.set(false)
+                val transport = tor
+                val partner = partner()
+                if (transport != null && partner != null && transport.ready) {
+                    runCatching { transport.post(partner.onion, PeerAuth.PING_PATH, liveBody(), PING_TIMEOUT_MS) }
+                }
+            }
+        }.onFailure { signalPending.set(false) }
+    }
+
+    private fun hearLive(body: ByteArray) {
+        val json = runCatching { JSONObject(body.decodeToString()) }.getOrNull() ?: return
+        if (!LiveSignals.enabled(context)) return
+        val now = SystemClock.elapsedRealtime()
+        partnerHeardAt = now
+        partnerActive = json.optBoolean("active")
+        partnerTypingUntil = if (json.optBoolean("typing")) now + TYPING_SHOW_MS else 0L
+        json.optString("seen").takeIf { ENVELOPE_ID.matches(it) }?.let(::markSeen)
+        _live.value = _live.value + 1
+    }
+
+    /** The partner has seen everything we sent up to and including message [uid]. */
+    private fun markSeen(uid: String) {
+        val updated = db.compileStatement(
+            "UPDATE messages SET status = 'seen' WHERE from_me = 1 AND status = 'delivered' " +
+                "AND sent_at <= (SELECT sent_at FROM messages WHERE uid = ? AND from_me = 1)",
+        ).use { statement ->
+            statement.bindString(1, uid)
+            statement.executeUpdateDelete()
+        }
+        if (updated > 0) changed()
+    }
+
+    /** HTTPS GET of a public file through Tor (map tiles). */
+    fun fetch(host: String, path: String, maxBytes: Int, userAgent: String): ByteArray =
+        (tor ?: throw java.io.IOException("tor not running")).fetch(host, path, maxBytes, userAgent)
+
+    fun close() {
+        closed = true
+        worker.shutdownNow()
+        pinger.shutdownNow()
+        signals.shutdownNow()
+        tor?.close()
+        tor = null
+    }
+
+    fun status(): ChatStatus {
+        val transport = tor
+        val pending = db.rawQuery("SELECT COUNT(*) FROM outbox", arrayOf<String>()).use { if (it.moveToFirst()) it.getInt(0) else 0 }
+        val now = SystemClock.elapsedRealtime()
+        val sharing = LiveSignals.enabled(context)
+        return ChatStatus(
+            partner(), transport?.bootstrap ?: 0, transport?.ready == true, pending,
+            partnerOnline = sharing && partnerActive && now - partnerHeardAt < ONLINE_FOR_MS,
+            partnerTyping = sharing && now < partnerTypingUntil,
+        )
+    }
+
+    // Pairing
+
+    /** This phone's invite as text (also shown as a QR code), or null until Tor has an onion address. */
+    fun myInvite(): String? {
+        val onion = tor?.onion?.takeIf { it.isNotEmpty() } ?: return null
+        val signed = Protocol.invite(signal, identity, onion).sign(identity.authSeed)
+        return Base64.encodeToString(signed, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
+    }
+
+    /** Checks the partner's invite and starts the session. Throws [IllegalArgumentException] with a user-facing reason. */
+    @Synchronized
+    fun pair(text: String) {
+        val bytes = try {
+            Base64.decode(text.filterNot(Char::isWhitespace), Base64.URL_SAFE)
+        } catch (malformed: IllegalArgumentException) {
+            throw IllegalArgumentException("That isn't a pairing code.")
+        }
+        val invite = try {
+            Invite.parse(bytes)
+        } catch (invalid: Exception) {
+            throw IllegalArgumentException("That code is damaged or was tampered with.")
+        }
+        require(invite.deviceId != identity.deviceId) { "That's your own code. Scan your partner's." }
+        val existing = partner()
+        require(existing == null || existing.deviceId == invite.deviceId) { "This app is already paired with someone." }
+        if (existing != null && existing.identityKey.contentEquals(invite.identityKey)) return // already paired with them
+
+        db.beginTransaction()
+        try {
+            db.insertWithOnConflict("partner", null, ContentValues().apply {
+                put("singleton", 1)
+                put("device_id", invite.deviceId.toString())
+                put("registration_id", invite.registrationId)
+                put("onion", invite.onionHost)
+                put("auth_key", invite.deviceAuthKey)
+                put("identity_key", invite.identityKey)
+                put("verified", 0)
+                put("identity_changed", 0)
+                put("paired_at", System.currentTimeMillis())
+            }, net.zetetic.database.sqlcipher.SQLiteDatabase.CONFLICT_REPLACE)
+            Protocol.establish(signal, identity.deviceId, invite)
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        tor?.pin(invite.deviceId.toString(), invite.deviceAuthKey)
+        changed()
+    }
+
+    fun safetyNumber(): String? {
+        val partner = partner() ?: return null
+        return Protocol.safetyNumber(identity.deviceId, identity.keyPair.publicKey, partner.deviceId, IdentityKey(partner.identityKey, 0))
+    }
+
+    /** The user compared the safety number with their partner in person and it matched. */
+    fun confirmVerified() {
+        db.execSQL("UPDATE partner SET verified = 1, identity_changed = 0")
+        changed()
+        flushSoon(0)
+    }
+
+    /** Forgets the partner, their session and anything still waiting to be sent. Messages stay. */
+    @Synchronized
+    fun unpair() {
+        db.beginTransaction()
+        try {
+            db.execSQL("DELETE FROM partner")
+            db.execSQL("DELETE FROM signal_sessions")
+            db.execSQL("DELETE FROM signal_identities")
+            db.execSQL("DELETE FROM outbox")
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        changed()
+    }
+
+    fun partner(): Partner? = db.rawQuery(
+        "SELECT device_id, onion, auth_key, identity_key, verified, identity_changed FROM partner WHERE singleton = 1", arrayOf<String>(),
+    ).use { c ->
+        if (!c.moveToFirst()) null else Partner(UUID.fromString(c.getString(0)), c.getString(1), c.getBlob(2), c.getBlob(3), c.getInt(4) == 1, c.getInt(5) == 1)
+    }
+
+    // Sending
+
+    @Synchronized
+    fun send(text: String, replyTo: String? = null) {
+        val partner = partner()
+        require(partner != null && partner.verified && !partner.identityChanged) { "Confirm the safety number first." }
+        require(text.isNotBlank()) { "empty message" }
+        val id = UUID.randomUUID().toString()
+        val now = System.currentTimeMillis()
+        db.beginTransaction()
+        try {
+            db.insertOrThrow("messages", null, ContentValues().apply {
+                put("sent_at", now)
+                put("from_me", 1)
+                put("body", text)
+                put("media", 0)
+                put("fingerprint", id)
+                put("uid", id)
+                put("status", "queued")
+                put("reply_to", replyTo)
+            })
+            enqueue(partner, WirePayload.Text(id, now, text, replyTo), id)
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        changed()
+        flushSoon(0)
+    }
+
+    /**
+     * Sends a voice message or a photo. Its bytes go only into the encrypted database and, inside
+     * Signal encryption, to the partner. Returns the message's id.
+     */
+    @Synchronized
+    fun sendMedia(attachment: Attachment): String {
+        val partner = partner()
+        require(partner != null && partner.verified && !partner.identityChanged) { "Confirm the safety number first." }
+        require(attachment.kind in WirePayload.MEDIA_KINDS && attachment.data.isNotEmpty()) { "nothing to send" }
+        val encoded = java.util.Base64.getEncoder().encodeToString(attachment.data)
+        require(encoded.length <= WirePayload.MAX_MEDIA_CHARS) { "too large" }
+        val id = UUID.randomUUID().toString()
+        val now = System.currentTimeMillis()
+        db.beginTransaction()
+        try {
+            storeMedia(id, now, fromMe = true, attachment, status = "queued")
+            enqueue(
+                partner,
+                WirePayload.Media(id, now, attachment.kind, attachment.durationMs, attachment.width, attachment.height, attachment.wave, encoded),
+                id,
+            )
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        changed()
+        flushSoon(0)
+        return id
+    }
+
+    /** A media message's bytes, or null if it has none (or they're gone). */
+    fun attachment(uid: String): Attachment? = db.rawQuery(
+        "SELECT kind, data, duration_ms, width, height, wave FROM attachments WHERE uid = ?", arrayOf(uid),
+    ).use { c -> if (c.moveToFirst()) Attachment(c.getString(0), c.getBlob(1), c.getLong(2), c.getInt(3), c.getInt(4), c.getString(5)) else null }
+
+    /** The text of the messages you sent between [from] and [to], for your own mood insights. Never leaves the phone. */
+    fun myTexts(from: Long, to: Long): List<String> = db.rawQuery(
+        "SELECT substr(body, 1, 2000) FROM messages WHERE from_me = 1 AND kind IS NULL AND sent_at >= ? AND sent_at < ?",
+        arrayOf(from.toString(), to.toString()),
+    ).use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) } }
+
+    /** Every photo either of you sent, newest first: the shared album. */
+    fun photos(): List<PhotoRef> = db.rawQuery(
+        "SELECT uid, sent_at, from_me FROM messages WHERE kind = 'photo' ORDER BY sent_at DESC", arrayOf<String>(),
+    ).use { c -> buildList { while (c.moveToNext()) add(PhotoRef(c.getString(0), c.getLong(1), c.getInt(2) == 1)) } }
+
+    /** Must run inside the caller's transaction. */
+    private fun storeMedia(id: String, at: Long, fromMe: Boolean, attachment: Attachment, status: String) {
+        db.insertWithOnConflict("messages", null, ContentValues().apply {
+            put("sent_at", at)
+            put("from_me", if (fromMe) 1 else 0)
+            put("body", if (attachment.kind == "voice") VOICE_TEXT else PHOTO_TEXT)
+            put("media", 0)
+            put("kind", attachment.kind)
+            put("fingerprint", id)
+            put("uid", id)
+            put("status", status)
+        }, net.zetetic.database.sqlcipher.SQLiteDatabase.CONFLICT_IGNORE)
+        db.insertWithOnConflict("attachments", null, ContentValues().apply {
+            put("uid", id)
+            put("kind", attachment.kind)
+            put("duration_ms", attachment.durationMs)
+            put("width", attachment.width)
+            put("height", attachment.height)
+            put("wave", attachment.wave)
+            put("data", attachment.data)
+        }, net.zetetic.database.sqlcipher.SQLiteDatabase.CONFLICT_IGNORE)
+    }
+
+    /** Encrypts into the outbox. Must run inside the caller's transaction, with the ratchet step. */
+    private fun enqueue(partner: Partner, payload: WirePayload, messageId: String?) {
+        val ciphertext = Protocol.encrypt(signal, identity.deviceId, partner.deviceId, payload.encode())
+        db.insertOrThrow("outbox", null, ContentValues().apply {
+            put("envelope_id", UUID.randomUUID().toString())
+            put("message_uid", messageId)
+            put("ciphertext", ciphertext)
+            put("created_at", System.currentTimeMillis())
+        })
+    }
+
+    /** Schedules a delivery attempt, unless one is already due at least as soon. */
+    private fun flushSoon(delaySeconds: Long) {
+        if (closed) return
+        synchronized(worker) {
+            val pending = retry
+            if (pending != null && !pending.isDone && pending.getDelay(TimeUnit.SECONDS) <= delaySeconds) return
+            pending?.cancel(false)
+            retry = runCatching { worker.schedule(::flush, delaySeconds, TimeUnit.SECONDS) }.getOrNull()
+        }
+    }
+
+    /** Delivers everything waiting, oldest first; stops at the first failure and tries again later. */
+    private fun flush() {
+        // This run is no longer "pending", so a retry it asks for gets scheduled.
+        synchronized(worker) { retry = null }
+        val transport = tor ?: return
+        val partner = partner() ?: return
+        if (!transport.ready) return flushSoon(NOT_READY_RETRY_SECONDS)
+        val waiting = db.rawQuery("SELECT envelope_id, message_uid, ciphertext, created_at FROM outbox ORDER BY created_at", arrayOf<String>()).use { c ->
+            buildList { while (c.moveToNext()) add(Outgoing(c.getString(0), c.getString(1), c.getBlob(2), c.getLong(3))) }
+        }
+        for ((envelopeId, messageId, ciphertext, createdAt) in waiting) {
+            val body = JSONObject().put("envelopeId", envelopeId).put("ciphertext", Base64.encodeToString(ciphertext, Base64.NO_WRAP))
+                .toString().encodeToByteArray()
+            val accepted = try {
+                JSONObject(transport.post(partner.onion, PeerAuth.ENVELOPE_PATH, body, SEND_TIMEOUT_MS).decodeToString()).optBoolean("accepted")
+            } catch (unreachable: Exception) {
+                false
+            }
+            if (!accepted) {
+                failures++
+                return flushSoon(RETRY_STEPS[minOf(failures, RETRY_STEPS.size) - 1])
+            }
+            failures = 0
+            if (BuildConfig.DEBUG) Log.d(TAG, "delivered ${System.currentTimeMillis() - createdAt} ms after send")
+            db.beginTransaction()
+            try {
+                db.execSQL("DELETE FROM outbox WHERE envelope_id = ?", arrayOf<Any>(envelopeId))
+                // The partner's phone answers only after storing the message, so this answer is the delivery receipt.
+                if (messageId != null) db.execSQL("UPDATE messages SET status = 'delivered' WHERE uid = ? AND status IN ('queued', 'sent')", arrayOf<Any>(messageId))
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
+            }
+            changed()
+        }
+    }
+
+    // Receiving
+
+    override fun onRequest(sender: String, path: String, body: ByteArray): ByteArray? = synchronized(this) {
+        // Long enough to store the message and send the delivery receipt, even in deep sleep.
+        Wake.lease(context, 20_000L)
+        val partner = partner() ?: return null
+        if (sender != partner.deviceId.toString()) return null
+        if (path == PeerAuth.PING_PATH) {
+            hearLive(body)
+            partnerOnline(partner)
+            return PONG
+        }
+        val json = runCatching { JSONObject(body.decodeToString()) }.getOrNull() ?: return null
+        val envelopeId = json.optString("envelopeId")
+        if (!ENVELOPE_ID.matches(envelopeId)) return null
+        val ciphertext = runCatching { Base64.decode(json.getString("ciphertext"), Base64.NO_WRAP) }.getOrNull() ?: return null
+
+        var receivedText = false
+        var sentAt = 0L
+        var placeChanged = false
+        var sos = false
+        var petEvent: PetEvent? = null
+        var call: CallSignal? = null
+        var sharedChanged = false
+        var touched = false
+        db.beginTransaction()
+        try {
+            val seen = db.rawQuery("SELECT 1 FROM seen_envelopes WHERE envelope_id = ?", arrayOf(envelopeId)).use { it.moveToFirst() }
+            if (!seen) {
+                val payload = WirePayload.decode(Protocol.decrypt(signal, identity.deviceId, partner.deviceId, ciphertext))
+                when (payload) {
+                    is WirePayload.Text -> {
+                        db.insertWithOnConflict("messages", null, ContentValues().apply {
+                            put("sent_at", payload.sentAt) // the partner's original send time
+                            put("from_me", 0)
+                            put("body", payload.body)
+                            put("media", 0)
+                            put("fingerprint", payload.id)
+                            put("uid", payload.id)
+                            put("status", "received")
+                            put("reply_to", payload.replyTo)
+                        }, net.zetetic.database.sqlcipher.SQLiteDatabase.CONFLICT_IGNORE)
+                        receivedText = true
+                        sentAt = payload.sentAt
+                    }
+                    is WirePayload.Media -> {
+                        val bytes = java.util.Base64.getDecoder().decode(payload.data)
+                        storeMedia(
+                            payload.id, payload.at, fromMe = false,
+                            Attachment(payload.kind, bytes, payload.durationMs, payload.width, payload.height, payload.wave),
+                            status = "received",
+                        )
+                        receivedText = true
+                        sentAt = payload.at
+                    }
+                    is WirePayload.Location -> {
+                        storePlace(payload.lat, payload.lon, payload.accuracy, payload.battery, payload.at, payload.until)
+                        placeChanged = true
+                    }
+                    is WirePayload.LocationStop -> {
+                        db.execSQL("DELETE FROM places WHERE who = 'partner' AND at < ?", arrayOf<Any>(payload.at))
+                        placeChanged = true
+                    }
+                    is WirePayload.Sos -> {
+                        db.insertWithOnConflict("messages", null, ContentValues().apply {
+                            put("sent_at", payload.at)
+                            put("from_me", 0)
+                            put("body", SOS_TEXT)
+                            put("media", 0)
+                            put("fingerprint", payload.id)
+                            put("uid", payload.id)
+                            put("status", "received")
+                        }, net.zetetic.database.sqlcipher.SQLiteDatabase.CONFLICT_IGNORE)
+                        if (payload.lat != null && payload.lon != null) {
+                            storePlace(payload.lat, payload.lon, payload.accuracy ?: 0f, -1, payload.at, payload.at + SOS_SHARE_MS)
+                            placeChanged = true
+                        }
+                        sos = true
+                    }
+                    is WirePayload.Pet -> {
+                        // Care this version doesn't know is skipped, but still acknowledged.
+                        val care = Care.of(payload.care)
+                        if (care != null) {
+                            val event = PetEvent(payload.id, payload.at, false, care, Species.of(payload.species), payload.name)
+                            storePet(event)
+                            petEvent = event
+                        }
+                    }
+                    is WirePayload.Shared -> {
+                        storeShared(SharedItem(payload.id, payload.at, false, payload.kind, JSONObject(payload.data)))
+                        sharedChanged = true
+                        // A touch that waited hours in the outbox is no longer a heartbeat: store it, but don't buzz.
+                        if (payload.kind == app.pocketcalc.together.Kinds.TOUCH && abs(System.currentTimeMillis() - payload.at) < TOUCH_FRESH_MS) touched = true
+                    }
+                    is WirePayload.CallOffer -> {
+                        // A ring that arrives late (the partner's phone was offline) is stale: ignore it.
+                        if (abs(System.currentTimeMillis() - payload.at) < CALL_OFFER_TTL_MS) {
+                            val key = runCatching { java.util.Base64.getDecoder().decode(payload.key) }.getOrNull()
+                            if (key != null && key.size == 32) call = CallSignal.Offer(payload.id, key, payload.at)
+                        }
+                    }
+                    is WirePayload.CallEnd -> call = CallSignal.End(payload.id, payload.reason)
+                    is WirePayload.Unknown -> Unit
+                    is WirePayload.Delivered ->
+                        db.execSQL("UPDATE messages SET status = 'delivered' WHERE uid = ? AND from_me = 1", arrayOf<Any>(payload.id))
+                }
+                db.execSQL("INSERT INTO seen_envelopes(envelope_id, seen_at) VALUES(?, ?)", arrayOf<Any>(envelopeId, System.currentTimeMillis()))
+            }
+            db.setTransactionSuccessful()
+        } catch (undecryptable: Exception) {
+            // Not acknowledged: nothing was stored, and a changed identity stays blocked.
+            return null
+        } finally {
+            db.endTransaction()
+        }
+        changed()
+        if (receivedText) onReceived?.invoke()
+        if (placeChanged) _places.value = _places.value + 1
+        petEvent?.let {
+            _pet.value = _pet.value + 1
+            _partnerPet.tryEmit(it)
+        }
+        if (sos) onSos?.invoke()
+        call?.let { onCall?.invoke(it) }
+        if (sharedChanged) _shared.value = _shared.value + 1
+        if (touched) onTouch?.invoke()
+        if (BuildConfig.DEBUG && receivedText) Log.d(TAG, "message stored, ${System.currentTimeMillis() - sentAt} ms after the partner sent it")
+        return JSONObject().put("accepted", true).toString().encodeToByteArray()
+    }
+
+    override fun onNewIdentity(key: String, onion: String) {
+        db.execSQL("UPDATE account SET onion_key = ?, onion = ? WHERE singleton = 1", arrayOf<Any>(key, onion))
+    }
+
+    /** The partner just reached us: send anything waiting, and open our own connection back if there isn't one. */
+    private fun partnerOnline(partner: Partner) {
+        flushSoon(0)
+        if (tor?.hasLink(partner.onion) == true || closed || !answering.compareAndSet(false, true)) return
+        // Its own thread: the pinger may still be stuck trying to reach the partner from before they came online.
+        Thread({ try { ping() } finally { answering.set(false) } }, "answer-online").apply { isDaemon = true }.start()
+    }
+
+    private fun ping() {
+        val transport = tor ?: return
+        val partner = partner() ?: return
+        if (!transport.ready) return
+        runCatching { transport.post(partner.onion, PeerAuth.PING_PATH, liveBody(), PING_TIMEOUT_MS) }
+    }
+
+    /** Keeps the connection warm only while the screen is on: no pings while the phone sleeps or saves battery. */
+    private fun pingWhileAwake() {
+        val power = context.getSystemService(PowerManager::class.java)
+        if (power.isInteractive && !power.isPowerSaveMode) ping()
+    }
+
+    override fun onReady() {
+        changed()
+        flushSoon(0)
+        // Tell the partner we're online (they send anything waiting), then keep the connection warm.
+        runCatching { pinger.execute(::ping) }
+        if (!pinging) {
+            pinging = true
+            runCatching { pinger.scheduleWithFixedDelay(::pingWhileAwake, PING_MINUTES, PING_MINUTES, TimeUnit.MINUTES) }
+        }
+    }
+
+    private fun loadOrCreateIdentity(): Identity {
+        db.rawQuery("SELECT identity_key_pair, registration_id, device_id, auth_seed FROM account WHERE singleton = 1", arrayOf<String>()).use { c ->
+            if (c.moveToFirst()) return Identity(IdentityKeyPair(c.getBlob(0)), c.getInt(1), UUID.fromString(c.getString(2)), c.getBlob(3))
+        }
+        val created = Protocol.newIdentity()
+        db.beginTransaction()
+        try {
+            db.insertOrThrow("account", null, ContentValues().apply {
+                put("singleton", 1)
+                put("identity_key_pair", created.keyPair.serialize())
+                put("registration_id", created.registrationId)
+                put("device_id", created.deviceId.toString())
+                put("auth_seed", created.authSeed)
+            })
+            Protocol.installPrekeys(signal)
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        return created
+    }
+
+    companion object {
+        private const val TAG = "PocketcalcChat"
+        /** Outbox slot for location updates: a newer position replaces one not yet delivered. */
+        private const val LOCATION_SLOT = "location"
+        private const val CALL_SLOT = "call"
+        private const val CALL_OFFER_TTL_MS = 60_000L
+        // Opening the call's stream may need a new Tor circuit.
+        private const val CALL_CONNECT_TIMEOUT_MS = 30_000
+        private const val SOS_TEXT = "\uD83C\uDD98 SOS: I need you now."
+        private const val VOICE_TEXT = "Voice message"
+        private const val TOUCH_FRESH_MS = 2 * 60_000L
+        private const val PHOTO_TEXT = "Photo"
+        /** After an SOS, the location stays shared for an hour. */
+        const val SOS_SHARE_MS = 60 * 60_000L
+        // Retries start fast and back off; the partner's "I'm online" ping also triggers an immediate retry.
+        private val RETRY_STEPS = longArrayOf(1, 2, 4, 8, 15, 30)
+        private const val NOT_READY_RETRY_SECONDS = 2L
+        private const val PING_MINUTES = 2L
+        // An unreachable partner shouldn't tie up the pinger for long; they ping us when they're back.
+        private const val PING_TIMEOUT_MS = 30_000
+        // "typing…" is refreshed every 3 s while typing and fades 6 s after the last refresh.
+        private const val TYPING_REFRESH_MS = 3_000L
+        private const val TYPING_SHOW_MS = 6_000L
+        // "online" lasts a little longer than the 2-minute ping that refreshes it.
+        private const val ONLINE_FOR_MS = 150_000L
+        private val PING_BODY = "{}".encodeToByteArray()
+        private val PONG = """{"online":true}""".encodeToByteArray()
+        private const val SEND_TIMEOUT_MS = 90_000
+        private val ENVELOPE_ID = Regex("[0-9a-f-]{36}")
+    }
+}

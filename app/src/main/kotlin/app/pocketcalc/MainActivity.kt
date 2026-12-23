@@ -1,0 +1,384 @@
+package app.pocketcalc
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.ActivityManager
+import app.pocketcalc.ui.theme.AppTheme
+import app.pocketcalc.media.MediaCache
+import app.pocketcalc.ui.Tab
+import app.pocketcalc.ui.Home
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.AnimatedContent
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.PowerManager
+import android.provider.Settings
+import androidx.activity.result.contract.ActivityResultContracts
+import app.pocketcalc.background.Alerts
+import app.pocketcalc.call.CallState
+import app.pocketcalc.call.Calls
+import app.pocketcalc.chat.LiveSignals
+import android.os.Build
+import android.os.Bundle
+import android.os.SystemClock
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import app.pocketcalc.data.Session
+import app.pocketcalc.disguise.DeviceStores
+import app.pocketcalc.disguise.Disguise
+import app.pocketcalc.disguise.SecretCode
+import app.pocketcalc.disguise.calculator.CalculatorScreen
+import app.pocketcalc.disguise.notes.NotesScreen
+import app.pocketcalc.importing.ImportScreen
+import app.pocketcalc.intro.AsciiClip
+import app.pocketcalc.intro.IntroScreen
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import app.pocketcalc.intro.WelcomeClip
+import app.pocketcalc.intro.WelcomeVideoScreen
+import app.pocketcalc.ui.ChangeCodeScreen
+import app.pocketcalc.ui.ChangePassphraseScreen
+import app.pocketcalc.ui.CallScreen
+import app.pocketcalc.ui.ChatScreen
+import app.pocketcalc.ui.MapScreen
+import app.pocketcalc.ui.PetScreen
+import app.pocketcalc.ui.UsScreen
+import app.pocketcalc.ui.CreatePassphraseScreen
+import app.pocketcalc.ui.SettingsScreen
+import app.pocketcalc.ui.SetupScreen
+import app.pocketcalc.ui.UnlockScreen
+import app.pocketcalc.ui.pairing.PairingScreen
+
+/** Every full screen the app can show; changes between them are animated. */
+private enum class Screen { SETUP, COVER, UNLOCK, WELCOME, CALL, VIDEO, PAIRING, PASSPHRASE, CODE, IMPORT, SETTINGS, HOME }
+
+class MainActivity : ComponentActivity() {
+    private lateinit var secretCode: SecretCode
+    private var codeIsSet by mutableStateOf(false)
+    private var unlocked by mutableStateOf(false)
+    private var disguise by mutableStateOf(Disguise.CALCULATOR)
+    private var pendingDisguise: Disguise? = null
+    private var showingSettings by mutableStateOf(false)
+    // Which of the home tabs (chat, us, pet, map) is showing.
+    private var tab by mutableStateOf(Tab.CHAT)
+    private var editingVideo by mutableStateOf(false)
+    private var importingChats by mutableStateOf(false)
+    private var changingCode by mutableStateOf(false)
+    private var changingPassphrase by mutableStateOf(false)
+    // null = not pairing; false = full pairing; true = only the safety-number check.
+    private var pairing by mutableStateOf<Boolean?>(null)
+    // Mirrors Session for Compose: whether the vault's key is in memory (Quick Lock) or not (Full Lock).
+    private var vaultOpen by mutableStateOf(false)
+    // Bumped after an import so the chat reloads its messages.
+    private var chatVersion by mutableIntStateOf(0)
+    private var hasCustomVideo by mutableStateOf(false)
+    // When the system video picker was opened, or 0. While it's showing, our activity is stopped.
+    private var pickerOpenedAt = 0L
+    private var alertsOn by mutableStateOf(false)
+    private var runsInBackground by mutableStateOf(false)
+    private var liveShared by mutableStateOf(true)
+
+    // System dialogs don't always stop this activity, so clear the picker grace when they return.
+    private val alertsPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        pickerOpenedAt = 0L
+        refreshBackgroundState()
+        askToRunInBackground()
+    }
+    private val backgroundExemption = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        pickerOpenedAt = 0L
+        refreshBackgroundState()
+    }
+    private var afterMicrophone: (() -> Unit)? = null
+    private val microphone = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        pickerOpenedAt = 0L
+        val next = afterMicrophone
+        afterMicrophone = null
+        if (granted) next?.invoke()
+    }
+
+    /** Calls need the microphone: asked the first time you call or answer. */
+    private fun withMicrophone(action: () -> Unit) {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) return action()
+        afterMicrophone = action
+        holdForPicker()
+        microphone.launch(Manifest.permission.RECORD_AUDIO)
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // No screenshots, no screen recording, and a blank thumbnail in Recents.
+        if (!BuildConfig.ALLOW_SCREENSHOTS) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
+        }
+
+        secretCode = DeviceStores.secretCode(this)
+        codeIsSet = secretCode.isSet
+        disguise = Disguise.current(this)
+        hasCustomVideo = WelcomeClip.hasCustom(this)
+        vaultOpen = Session.isUnlocked
+        updateRecentsTitle()
+
+        setContent {
+            AppTheme {
+                val call by Calls.state.collectAsState()
+                val screen = when {
+                    !codeIsSet -> Screen.SETUP
+                    !unlocked -> Screen.COVER
+                    // After a restart or Full Lock: the passphrase (or, on phones from before it existed, a new one).
+                    !vaultOpen -> Screen.UNLOCK
+                    !welcomed -> Screen.WELCOME
+                    // A call shows only once the app is unlocked; until then the disguised ring is all there is.
+                    call != CallState.Idle -> Screen.CALL
+                    editingVideo -> Screen.VIDEO
+                    pairing != null -> Screen.PAIRING
+                    changingPassphrase -> Screen.PASSPHRASE
+                    changingCode -> Screen.CODE
+                    importingChats -> Screen.IMPORT
+                    showingSettings -> Screen.SETTINGS
+                    else -> Screen.HOME
+                }
+                // Screens fade through with a slight zoom. The disguise appears instantly, as any app's first screen does.
+                AnimatedContent(
+                    targetState = screen,
+                    transitionSpec = {
+                        if (targetState == Screen.COVER || initialState == Screen.COVER && targetState == Screen.SETUP) {
+                            EnterTransition.None togetherWith ExitTransition.None
+                        } else {
+                            (fadeIn(tween(260, delayMillis = 60)) + scaleIn(tween(320), initialScale = 0.96f)) togetherWith
+                                (fadeOut(tween(160)) + scaleOut(tween(220), targetScale = 1.02f))
+                        }
+                    },
+                    label = "screens",
+                ) { shown ->
+                    when (shown) {
+                        Screen.SETUP -> SetupScreen(beforePicker = ::holdForPicker, onFinished = { code ->
+                            secretCode.set(code)
+                            codeIsSet = true
+                            vaultOpen = Session.isUnlocked
+                            hasCustomVideo = WelcomeClip.hasCustom(this@MainActivity)
+                        })
+                        Screen.COVER -> when (disguise) {
+                            Disguise.CALCULATOR -> CalculatorScreen(isSecretCode = secretCode::matches, onSecretCode = { unlocked = true })
+                            Disguise.NOTES -> NotesScreen(isSecretCode = secretCode::matches, onSecretCode = { unlocked = true })
+                        }
+                        Screen.UNLOCK -> if (remember { Session.vaultExists(this@MainActivity) }) {
+                            UnlockScreen(onUnlocked = { vaultOpen = true })
+                        } else {
+                            CreatePassphraseScreen(migrating = true, onCreated = { vaultOpen = true })
+                        }
+                        Screen.WELCOME -> {
+                            // Generating or decrypting the clip takes a moment: never on the main thread.
+                            val clip by produceState<AsciiClip?>(null) { value = withContext(Dispatchers.Default) { WelcomeClip.load(this@MainActivity) } }
+                            val ready = clip
+                            if (ready == null) {
+                                Box(Modifier.fillMaxSize().background(Color(0xFF050505)))
+                            } else {
+                                IntroScreen(clip = ready, name = getString(R.string.space_name), onFinished = { welcomed = true })
+                            }
+                        }
+                        Screen.CALL -> CallScreen(call, onAccept = { withMicrophone { Calls.accept() } })
+                        Screen.VIDEO -> WelcomeVideoScreen(
+                            skipLabel = "Cancel",
+                            onSkip = { editingVideo = false },
+                            onSaved = {
+                                hasCustomVideo = true
+                                editingVideo = false
+                            },
+                            beforePicker = ::holdForPicker,
+                        )
+                        Screen.PAIRING -> PairingScreen(startAtSafetyNumber = pairing == true, onDone = {
+                            pairing = null
+                            chatVersion++
+                        })
+                        Screen.PASSPHRASE -> ChangePassphraseScreen(
+                            onChanged = { changingPassphrase = false },
+                            onBack = { changingPassphrase = false },
+                        )
+                        Screen.CODE -> ChangeCodeScreen(
+                            secretCode = secretCode,
+                            onChanged = { changingCode = false },
+                            onTooManyTries = ::lock,
+                            onBack = { changingCode = false },
+                        )
+                        Screen.IMPORT -> ImportScreen(
+                            beforePicker = ::holdForPicker,
+                            onDone = {
+                                importingChats = false
+                                showingSettings = false
+                                chatVersion++
+                            },
+                        )
+                        Screen.SETTINGS -> SettingsScreen(
+                            disguise = disguise,
+                            onDisguiseChange = { choice ->
+                                // Applied in onStop: Android closes the app the moment the icon it was opened from is switched off.
+                                pendingDisguise = choice
+                                disguise = choice
+                                updateRecentsTitle()
+                            },
+                            hasCustomVideo = hasCustomVideo,
+                            onChooseVideo = { editingVideo = true },
+                            onDefaultVideo = {
+                                WelcomeClip.reset(this@MainActivity)
+                                hasCustomVideo = false
+                            },
+                            onImportChats = { importingChats = true },
+                            onChangeCode = { changingCode = true },
+                            onChangePassphrase = { changingPassphrase = true },
+                            onLock = ::lock,
+                            onLockFully = ::lockFully,
+                            alertsOn = alertsOn,
+                            onAlerts = ::openAlertSettings,
+                            runsInBackground = runsInBackground,
+                            onAllowBackground = ::askToRunInBackground,
+                            liveShared = liveShared,
+                            onLiveShared = { on ->
+                                LiveSignals.set(this@MainActivity, on)
+                                liveShared = on
+                            },
+                            onBack = { showingSettings = false },
+                        )
+                        Screen.HOME -> Home(tab, onTab = { tab = it }) { page ->
+                            when (page) {
+                                Tab.CHAT -> key(chatVersion) {
+                                    ChatScreen(
+                                        name = getString(R.string.space_name),
+                                        onOpenSettings = { showingSettings = true },
+                                        onPair = { safetyNumberOnly -> pairing = safetyNumberOnly },
+                                        onPartnerVerified = ::askForAlertsOnce,
+                                        onOpenMap = { tab = Tab.MAP },
+                                        onCall = { withMicrophone { Calls.start(this@MainActivity) } },
+                                        withMicrophone = ::withMicrophone,
+                                        beforePicker = ::holdForPicker,
+                                        afterPicker = { pickerOpenedAt = 0L },
+                                    )
+                                }
+                                Tab.US -> UsScreen(onBack = { tab = Tab.CHAT })
+                                Tab.PET -> PetScreen(onBack = { tab = Tab.CHAT })
+                                Tab.MAP -> MapScreen(
+                                    onBack = { tab = Tab.CHAT },
+                                    beforeDialog = ::holdForPicker,
+                                    afterDialog = { pickerOpenedAt = 0L },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun lock() {
+        // Decrypted photos and voice messages leave memory with the screen that showed them.
+        MediaCache.clear()
+        unlocked = false
+        showingSettings = false
+        tab = Tab.CHAT
+        editingVideo = false
+        importingChats = false
+        changingCode = false
+        changingPassphrase = false
+        pairing = null
+    }
+
+    /** Also forgets the vault's key: the passphrase is needed next time. */
+    private fun lockFully() {
+        lock()
+        Session.lockFully(this)
+        vaultOpen = false
+        welcomed = false
+    }
+
+    private fun holdForPicker() {
+        pickerOpenedAt = SystemClock.elapsedRealtime()
+    }
+
+    /** Once, after pairing: the disguised alerts, then permission to keep receiving in deep sleep. */
+    private fun askForAlertsOnce() {
+        val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+        if (prefs.getBoolean(ASKED_BACKGROUND, false)) return
+        prefs.edit().putBoolean(ASKED_BACKGROUND, true).apply()
+        if (Build.VERSION.SDK_INT >= 33 && !Alerts.allowed(this)) {
+            holdForPicker()
+            alertsPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            askToRunInBackground()
+        }
+    }
+
+    // Asking for this is exactly what a messenger without push servers needs: Tor must stay reachable in deep sleep.
+    @SuppressLint("BatteryLife")
+    private fun askToRunInBackground() {
+        if (runsInBackground) return
+        holdForPicker()
+        runCatching { backgroundExemption.launch(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))) }
+            .onFailure { pickerOpenedAt = 0L }
+    }
+
+    private fun openAlertSettings() {
+        holdForPicker()
+        runCatching { startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)) }
+            .onFailure { pickerOpenedAt = 0L }
+    }
+
+    private fun refreshBackgroundState() {
+        liveShared = LiveSignals.enabled(this)
+        alertsOn = Alerts.allowed(this)
+        runsInBackground = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        refreshBackgroundState()
+        // Back from the picker: stay open only after a reasonably quick round trip.
+        if (pickerOpenedAt != 0L && SystemClock.elapsedRealtime() - pickerOpenedAt > PICKER_GRACE_MILLIS) lock()
+        pickerOpenedAt = 0L
+    }
+
+    /** Leaving the app for any reason drops back to the cover, except into the video picker we opened. */
+    override fun onStop() {
+        super.onStop()
+        if (pickerOpenedAt == 0L) {
+            lock()
+            pendingDisguise?.let { Disguise.switchTo(this, it) }
+            pendingDisguise = null
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun updateRecentsTitle() {
+        setTaskDescription(ActivityManager.TaskDescription(getString(disguise.label)))
+    }
+
+    companion object {
+        private const val PICKER_GRACE_MILLIS = 120_000L
+        private const val PREFS = "settings"
+        private const val ASKED_BACKGROUND = "ab"
+
+        // Process-wide, so the welcome plays on the first unlock after the app starts and not on every unlock.
+        private var welcomed by mutableStateOf(false)
+    }
+}

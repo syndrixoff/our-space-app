@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 900">
+<!-- Faces for the bunny in bunny.svg: same canvas, gradients and strokes. Eyes sit at (296,430) and (504,430). -->
+<defs>
+<linearGradient id="tear" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#E3F6FF"/><stop offset="1" stop-color="#8FCDEB"/></linearGradient>
+</defs>
+
+<!-- loving: from bunny_loving.svg -->
+<g id="eyes_loving"><path d="M296 492 C218 446 236 374 274 382 C288 385 296 400 296 406 C296 400 304 385 318 382 C356 374 374 446 296 492Z" fill="url(#heart)"/><ellipse cx="272" cy="410" rx="13" ry="9" fill="#fff" opacity=".85" transform="rotate(-35 272 410)"/><path d="M504 492 C426 446 444 374 482 382 C496 385 504 400 504 406 C504 400 512 385 526 382 C564 374 582 446 504 492Z" fill="url(#heart)"/><ellipse cx="480" cy="410" rx="13" ry="9" fill="#fff" opacity=".85" transform="rotate(-35 480 410)"/></g>
+
+<!-- sleepy: from bunny_sleepy.svg -->
+<g id="eyes_sleepy"><path d="M252 438 Q296 478 340 438" fill="none" stroke="#54284F" stroke-width="10" stroke-linecap="round"/><path d="M256 444 l-15 9 M268 453 l-11 13" stroke="#54284F" stroke-width="7" stroke-linecap="round"/><path d="M460 438 Q504 478 548 438" fill="none" stroke="#54284F" stroke-width="10" stroke-linecap="round"/><path d="M544 444 l15 9 M532 453 l11 13" stroke="#54284F" stroke-width="7" stroke-linecap="round"/></g>
+<g id="mouth_sleepy"><ellipse cx="400" cy="507" rx="11" ry="13" fill="#A53A55"/></g>
+
+<!-- sad: droopy lids, a tear, brows up in the middle, a small frown -->
+<g id="eyes_sad"><ellipse cx="296" cy="438" rx="44" ry="52" fill="url(#iris)"/><ellipse cx="296" cy="468" rx="25" ry="13" fill="#F29AB5" opacity=".5"/><ellipse cx="284" cy="422" rx="15" ry="17" fill="#fff"/><circle cx="311" cy="456" r="7" fill="#fff" opacity=".9"/>
+<path d="M250 418 Q262 392 296 390 Q328 392 342 408" fill="none" stroke="#2B1530" stroke-width="10" stroke-linecap="round"/>
+<path d="M332 474 C332 474 348 496 348 508 C348 518 340 524 332 524 C324 524 316 518 316 508 C316 496 332 474 332 474Z" fill="url(#tear)"/><ellipse cx="327" cy="506" rx="4" ry="6" fill="#fff" opacity=".8"/>
+<ellipse cx="504" cy="438" rx="44" ry="52" fill="url(#iris)"/><ellipse cx="504" cy="468" rx="25" ry="13" fill="#F29AB5" opacity=".5"/><ellipse cx="492" cy="422" rx="15" ry="17" fill="#fff"/><circle cx="519" cy="456" r="7" fill="#fff" opacity=".9"/>
+<path d="M458 408 Q472 392 504 390 Q538 392 550 418" fill="none" stroke="#2B1530" stroke-width="10" stroke-linecap="round"/></g>
+<g id="brows_sad"><path d="M268 344 Q294 348 320 328 M480 328 Q506 348 532 344" fill="none" stroke="#D9A496" stroke-width="8" stroke-linecap="round"/></g>
+<g id="mouth_sad"><path d="M374 526 Q400 504 426 526" fill="none" stroke="#8A4A52" stroke-width="6.5" stroke-linecap="round"/></g>
+
+<!-- worried: open eyes, brows up in the middle, a wobbly mouth -->
+<g id="brows_worried"><path d="M270 340 Q292 338 318 322 M482 322 Q508 338 530 340" fill="none" stroke="#D9A496" stroke-width="8" stroke-linecap="round"/></g>
+<g id="mouth_worried"><path d="M368 518 Q380 506 392 516 Q400 524 408 516 Q420 506 432 518" fill="none" stroke="#8A4A52" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+
+<!-- surprised: round eyes, brows high, an O mouth -->
+<g id="eyes_surprised"><circle cx="296" cy="432" r="40" fill="url(#iris)"/><circle cx="284" cy="416" r="14" fill="#fff"/><circle cx="310" cy="450" r="6" fill="#fff" opacity=".9"/><circle cx="504" cy="432" r="40" fill="url(#iris)"/><circle cx="492" cy="416" r="14" fill="#fff"/><circle cx="518" cy="450" r="6" fill="#fff" opacity=".9"/></g>
+<g id="brows_surprised"><path d="M268 324 Q292 306 318 316 M482 316 Q508 306 532 324" fill="none" stroke="#D9A496" stroke-width="8" stroke-linecap="round"/></g>
+<g id="mouth_surprised"><ellipse cx="400" cy="518" rx="17" ry="21" fill="#A53A55"/><ellipse cx="400" cy="530" rx="10" ry="7" fill="#FF8FA3"/></g>
+
+<!-- excited: the happy eyes plus big sparkles, and a wide open smile -->
+<g id="eyes_excited"><path d="M330 384 L336 400 L352 406 L336 412 L330 428 L324 412 L308 406 L324 400Z" fill="#fff"/><path d="M538 384 L544 400 L560 406 L544 412 L538 428 L532 412 L516 406 L532 400Z" fill="#fff"/></g>
+<g id="mouth_excited"><path d="M358 494 Q400 516 442 494 Q442 560 400 560 Q358 560 358 494Z" fill="#A53A55"/><path d="M372 536 Q400 514 428 536 Q420 558 400 558 Q380 558 372 536Z" fill="#FF8FA3"/>
+<path d="M346 484 Q358 508 384 500 Q398 496 400 484 Q402 496 416 500 Q442 508 454 484" fill="none" stroke="#8A4A52" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+
+<!-- playful: a wink and a cheeky tongue -->
+<g id="eyes_playful"><ellipse cx="296" cy="430" rx="47" ry="60" fill="url(#iris)"/><ellipse cx="296" cy="464" rx="27" ry="16" fill="#F29AB5" opacity=".55"/><ellipse cx="282" cy="408" rx="17" ry="20" fill="#fff"/><circle cx="313" cy="450" r="8" fill="#fff" opacity=".95"/>
+<path d="M250 412 Q260 372 296 371 Q332 372 342 412" fill="none" stroke="#2B1530" stroke-width="10" stroke-linecap="round"/><path d="M254 398 l-17 -11" stroke="#2B1530" stroke-width="8" stroke-linecap="round"/>
+<path d="M460 440 Q504 398 548 440" fill="none" stroke="#54284F" stroke-width="10" stroke-linecap="round"/><path d="M544 432 l16 -8" stroke="#54284F" stroke-width="7" stroke-linecap="round"/></g>
+<g id="mouth_playful"><path d="M352 488 Q362 508 384 502 Q398 498 400 486 Q402 498 416 502 Q438 508 448 488" fill="none" stroke="#8A4A52" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M404 504 Q418 500 428 504 Q434 534 416 538 Q400 538 404 504Z" fill="#FF8FA3" stroke="#E0708A" stroke-width="4" stroke-linejoin="round"/><path d="M416 510 L416 526" stroke="#E0708A" stroke-width="3" stroke-linecap="round"/></g>
+
+<!-- shy: eyes lowered under heavier lids, a small wavy smile (the cheeks glow brighter in code) -->
+<g id="eyes_shy"><ellipse cx="296" cy="440" rx="45" ry="52" fill="url(#iris)"/><ellipse cx="296" cy="470" rx="26" ry="14" fill="#F29AB5" opacity=".55"/><ellipse cx="286" cy="430" rx="14" ry="15" fill="#fff"/><circle cx="312" cy="458" r="7" fill="#fff" opacity=".9"/>
+<path d="M248 424 Q262 400 296 398 Q330 400 344 424" fill="none" stroke="#2B1530" stroke-width="10" stroke-linecap="round"/>
+<ellipse cx="504" cy="440" rx="45" ry="52" fill="url(#iris)"/><ellipse cx="504" cy="470" rx="26" ry="14" fill="#F29AB5" opacity=".55"/><ellipse cx="494" cy="430" rx="14" ry="15" fill="#fff"/><circle cx="520" cy="458" r="7" fill="#fff" opacity=".9"/>
+<path d="M456 424 Q470 400 504 398 Q538 400 552 424" fill="none" stroke="#2B1530" stroke-width="10" stroke-linecap="round"/></g>
+<g id="mouth_shy"><path d="M382 508 Q391 500 400 508 Q409 516 418 508" fill="none" stroke="#8A4A52" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></g>
+
+<!-- calm: content, eyes half closed by soft lids, a gentle closed smile -->
+<g id="eyes_calm"><ellipse cx="296" cy="440" rx="45" ry="46" fill="url(#iris)"/><circle cx="312" cy="458" r="7" fill="#fff" opacity=".9"/>
+<path d="M246 440 Q246 380 296 378 Q346 380 346 440 Q296 420 246 440Z" fill="url(#fur)"/><path d="M248 438 Q296 418 344 438" fill="none" stroke="#2B1530" stroke-width="9" stroke-linecap="round"/>
+<ellipse cx="504" cy="440" rx="45" ry="46" fill="url(#iris)"/><circle cx="520" cy="458" r="7" fill="#fff" opacity=".9"/>
+<path d="M454 440 Q454 380 504 378 Q554 380 554 440 Q504 420 454 440Z" fill="url(#fur)"/><path d="M456 438 Q504 418 552 438" fill="none" stroke="#2B1530" stroke-width="9" stroke-linecap="round"/></g>
+<g id="mouth_calm"><path d="M356 492 Q364 510 384 504 Q398 500 400 490 Q402 500 416 504 Q436 510 444 492" fill="none" stroke="#8A4A52" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+
+<!-- hungry: big eyes looking up, a little open mouth and a drool drop -->
+<g id="eyes_hungry"><ellipse cx="296" cy="424" rx="48" ry="62" fill="url(#iris)"/><ellipse cx="296" cy="458" rx="27" ry="16" fill="#F29AB5" opacity=".55"/><ellipse cx="284" cy="398" rx="19" ry="22" fill="#fff"/><circle cx="314" cy="440" r="9" fill="#fff" opacity=".95"/><circle cx="276" cy="446" r="5" fill="#fff" opacity=".8"/>
+<path d="M248 406 Q258 364 296 363 Q334 364 344 406" fill="none" stroke="#2B1530" stroke-width="10" stroke-linecap="round"/>
+<ellipse cx="504" cy="424" rx="48" ry="62" fill="url(#iris)"/><ellipse cx="504" cy="458" rx="27" ry="16" fill="#F29AB5" opacity=".55"/><ellipse cx="492" cy="398" rx="19" ry="22" fill="#fff"/><circle cx="522" cy="440" r="9" fill="#fff" opacity=".95"/><circle cx="484" cy="446" r="5" fill="#fff" opacity=".8"/>
+<path d="M456 406 Q466 364 504 363 Q542 364 552 406" fill="none" stroke="#2B1530" stroke-width="10" stroke-linecap="round"/></g>
+<g id="mouth_hungry"><path d="M380 500 Q400 512 420 500 Q418 532 400 532 Q382 532 380 500Z" fill="#A53A55"/><path d="M386 520 Q400 510 414 520 Q410 531 400 531 Q390 531 386 520Z" fill="#FF8FA3"/>
+<path d="M418 520 C418 520 428 538 428 546 C428 554 422 558 418 558 C414 558 408 554 408 546 C408 538 418 520 418 520Z" fill="url(#tear)"/></g>
+
+<!-- eating: happy closed eyes; two chewing mouths that alternate -->
+<g id="eyes_eating"><path d="M252 444 Q296 398 340 444" fill="none" stroke="#54284F" stroke-width="10" stroke-linecap="round"/><path d="M460 444 Q504 398 548 444" fill="none" stroke="#54284F" stroke-width="10" stroke-linecap="round"/></g>
+<g id="mouth_chew_open"><path d="M378 500 Q400 512 422 500 Q420 528 400 528 Q380 528 378 500Z" fill="#A53A55"/><path d="M386 518 Q400 510 414 518 Q410 527 400 527 Q390 527 386 518Z" fill="#FF8FA3"/></g>
+<g id="mouth_chew_closed"><path d="M360 494 Q368 510 386 504 Q398 500 400 492 Q402 500 414 504 Q432 510 440 494" fill="none" stroke="#8A4A52" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+</svg>

@@ -1,0 +1,151 @@
+package app.pocketcalc.ui.theme
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+/**
+ * The layout every secret-keeping screen shares (codes, passphrases): a glowing badge, a title, a
+ * line of explanation and the fields. Scrolls, and stays above the keyboard.
+ */
+@Composable
+fun SecurePage(
+    title: String,
+    subtitle: String,
+    onBack: (() -> Unit)? = null,
+    icon: ImageVector = AppIcons.Lock,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    if (onBack != null) BackHandler(onBack = onBack)
+    GlowBackground {
+        Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
+            if (onBack != null) ScreenTitle("", onBack)
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 24.dp)
+                    .padding(top = if (onBack == null) 48.dp else 8.dp, bottom = 32.dp),
+            ) {
+                Badge(icon)
+                Text(title, color = Palette.Text, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
+                Text(subtitle, color = Palette.TextDim, fontSize = 15.sp, textAlign = TextAlign.Center)
+                Spacer(Modifier.height(6.dp))
+                content()
+            }
+        }
+    }
+}
+
+/** A gradient badge with a soft halo that breathes. */
+@Composable
+private fun Badge(icon: ImageVector) {
+    val breathe by rememberInfiniteTransition(label = "halo").animateFloat(
+        0.85f, 1.1f, infiniteRepeatable(tween(1_800), RepeatMode.Reverse), label = "halo",
+    )
+    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(120.dp)) {
+        Canvas(Modifier.fillMaxSize()) {
+            val r = size.minDimension / 2 * breathe
+            drawCircle(Brush.radialGradient(listOf(Palette.Rose.copy(alpha = 0.35f), Color.Transparent), Offset(size.width / 2, size.height / 2), r), r)
+        }
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.size(72.dp).clip(RoundedCornerShape(24.dp)).background(LoveGradient),
+        ) { Icon(icon, null, tint = Color.White, modifier = Modifier.size(34.dp)) }
+    }
+}
+
+/** A frosted box around a text field, so every input in the app looks the same. */
+@Composable
+fun Field(modifier: Modifier = Modifier, error: Boolean = false, content: @Composable () -> Unit) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(Palette.GlassHigh)
+            .border(1.dp, if (error) Palette.Danger.copy(alpha = 0.7f) else Palette.Stroke, RoundedCornerShape(18.dp))
+            .padding(horizontal = 18.dp, vertical = 8.dp),
+    ) { content() }
+}
+
+/** A message under the fields that slides in and out instead of popping. */
+@Composable
+fun FormMessage(text: String?, color: Color = Palette.Danger) {
+    AnimatedVisibility(text != null, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(color.copy(alpha = 0.12f)).padding(horizontal = 14.dp, vertical = 10.dp),
+        ) {
+            Box(Modifier.size(8.dp).clip(CircleShape).background(color))
+            Spacer(Modifier.width(10.dp))
+            Text(text.orEmpty(), color = color, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+/**
+ * Shakes sideways, like a locked door rattling, each time [trigger] changes to a new value above 0.
+ * Pass a counter of wrong tries.
+ */
+@Composable
+fun Modifier.shake(trigger: Int): Modifier {
+    val offset = remember { Animatable(0f) }
+    val view = LocalView.current
+    LaunchedEffect(trigger) {
+        if (trigger <= 0) return@LaunchedEffect
+        view.thump()
+        for (x in listOf(-16f, 14f, -10f, 7f, -4f, 0f)) offset.animateTo(x, tween(42))
+    }
+    return graphicsLayer { translationX = offset.value * density }
+}
