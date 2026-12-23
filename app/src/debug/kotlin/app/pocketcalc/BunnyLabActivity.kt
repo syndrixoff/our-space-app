@@ -161,7 +161,10 @@ private fun BunnyLab(mochi3dRun: Mochi3DRun? = null) {
                         val svg = height / 900f
                         fun side(x: Float) = ((x - ground.x) / (260f * svg)).coerceIn(-1f, 1f)
                         val part = bunny.hit(down.position, ground, height)
-                        if (part != BunnyPart.NONE) motion.poke(part, side(down.position.x))
+                        if (part != BunnyPart.NONE) {
+                            mochi3d.touched()
+                            motion.poke(part, side(down.position.x))
+                        }
                         var travelled = 0f
                         var stroking = false
                         var hugged = false
@@ -197,6 +200,7 @@ private fun BunnyLab(mochi3dRun: Mochi3DRun? = null) {
                             }
                         }
                         motion.hold(0f)
+                        motion.lookDone()
                         if (stroking) {
                             motion.strokeEnd()
                         } else if (!hugged) {
@@ -229,7 +233,7 @@ private fun BunnyLab(mochi3dRun: Mochi3DRun? = null) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Buttons(listOf("Speed test" to { speedTest = true }, (if (in3d) "show 2D" else "show 3D") to { in3d = !in3d }, "face us" to { turn = 0f }, "3D test" to { testing3d = true }))
             Label("Moves")
-            Buttons(Anim.entries.map { it.id to { motion.play(it) } })
+            Buttons(Anim.entries.map { it.id to { if (in3d) mochi3d.play(it, motion) else motion.play(it) } })
             Label("Rare moments")
             Buttons(Rare.entries.map { it.name.lowercase() to { motion.play(it) } })
             Label("Her own life (any touch pauses it for 8 s)")

@@ -22,8 +22,8 @@ upgrade, no custom materials, no physics engine, no fur.
 |---|---|---|
 | Step 1: Filament shows mochi.glb | done | 4513487 |
 | 1 Solid base | done (emulator) | see git log |
-| 2 Alive | in progress | |
-| 3 Physics | | |
+| 2 Alive | done (emulator) | see git log |
+| 3 Physics | in progress | |
 | 4 Faces | | |
 | 5 Reactions | | |
 | 6 Her voice | | |
@@ -60,6 +60,17 @@ Load to first frame 0.3-0.5 s. 3D adds ~100 MB PSS.
 - Emulator (not representative): 29.7 fps idle-capped with the brain talking, first frame 1.9 s.
 - Native heap doesn't shrink right after hiding (allocator keeps freed pages); check it doesn't grow over 20 reopens.
 - The old hand-made GLES 3D bunny is removed (Pet3D, BunnyRenderer, tools/bunny3d).
+
+## Phase 2 notes
+
+- MochiActor.live puts BunnyMotion's pose on her bones: lift/shift/lean/spin/flip on root, squash with the same
+  volume (max 20%) plus breath, chest breathing, head yaw/pitch/roll from gaze (eyes can't move: she turns her head,
+  limits yaw 40, pitch -25..30, roll 30), arms out/up/behind, ear base angles (mood droop), tail, scarf.
+- Clips for jump, wave, eat, sleep, dance (0.9-1.1x speed, sleep slower), 0.2 s crossfades; the 2D acting gives way
+  while a clip plays; any touch stops a clip (blend back to Idle).
+- BunnyMotion: blinks every 2-6 s, 1 in 4 doubled; head drifts back 1 s after the finger leaves; fidgets (weight
+  shift, ear twitch, head tilt, look round) every 2.5-6 s, never the same twice; move blend 0.2 s.
+- Face shapes ease over ~0.2 s (MochiFaces table, tuned in phase 4).
 
 ## Still needs testing on the phone
 

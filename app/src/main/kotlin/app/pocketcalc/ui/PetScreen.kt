@@ -267,7 +267,8 @@ fun PetScreen(onBack: () -> Unit) {
     }
 
     fun react(anim: Anim) {
-        motion.play(anim)
+        // In 3D, jump, wave, eat, sleep and dance come from her own clips; everything else from the 2D engine.
+        mochi3d.play(anim, motion)
         when (anim) {
             Anim.NUZZLE, Anim.HEART_EYES, Anim.BLUSH -> hearts()
             Anim.YAWN, Anim.SLEEP -> float("💤", count = 2, rise = 0.35f, life = 1800)
@@ -475,6 +476,10 @@ fun PetScreen(onBack: () -> Unit) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
                         val point = event.changes.firstOrNull()?.position ?: continue
                         mochi3d.wake()
+                        if (event.changes.none { it.pressed }) {
+                            motion.lookDone()
+                            continue
+                        }
                         val g = ground(size.width.toFloat())
                         val cy = g.y - petHeight() * 0.62f
                         motion.lookAt((point.x - g.x) / (size.width / 2f), (point.y - cy) / (size.height / 2f))
@@ -635,6 +640,8 @@ fun PetScreen(onBack: () -> Unit) {
                         // The other pets react to a touch anywhere on them the way the bunny's belly does.
                         val part = rig?.hit(down.position, ground, height) ?: if (onPet(down.position, ground, height)) BunnyPart.BELLY else BunnyPart.NONE
                         if (part != BunnyPart.NONE) {
+                            // Whatever she was doing gives way to the touch at once.
+                            mochi3d.touched()
                             buzz(HapticFeedbackConstants.KEYBOARD_TAP)
                             // The instant a finger lands she's pushed in, away from it (an ear flicks).
                             motion.poke(part, side(down.position.x, ground, height))

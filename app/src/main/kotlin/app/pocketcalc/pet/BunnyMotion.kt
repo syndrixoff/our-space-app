@@ -207,8 +207,16 @@ class BunnyMotion(private val random: Random = Random.Default) {
     private var gazeX = 0f
     private var gazeY = 0f
 
-    private var nextTwitch = 2f
     private var nextBlink = 2.2f
+    private var doubleBlink = false
+    private var driftAt = -1f
+    private var nextFidget = 3f
+    private var fidget = -1
+    private var fidgetStart = -10f
+    private var fidgetSide = 1f
+    private var fidgetShift = 0f
+    private var fidgetTilt = 0f
+    private var fidgetHead = 0f
     private var nextWander = 4f
     private var lookTargetX = 0f
     private var lookTargetY = 0f
@@ -294,7 +302,13 @@ class BunnyMotion(private val random: Random = Random.Default) {
     fun lookAt(x: Float, y: Float) {
         lookTargetX = x.coerceIn(-1f, 1f)
         lookTargetY = y.coerceIn(-1f, 1f)
+        driftAt = -1f
         touched()
+    }
+
+    /** The finger she was watching has gone: a moment later her head drifts back to the front. */
+    fun lookDone() {
+        driftAt = time + 1f
     }
 
     /** A tap. [side] is where on her, -1 (her right, our left) .. 1. A poke pushes her in and away from the finger. */
@@ -430,11 +444,30 @@ class BunnyMotion(private val random: Random = Random.Default) {
         shiftSpeed = newShiftSpeed
         tiltSpeed = newTiltSpeed
 
-        // Now and then an ear flicks on its own.
-        if (time > nextTwitch) {
-            nextTwitch = time + 2f + random.nextFloat() * 3.5f
-            if (random.nextBoolean()) earLeft.push(260f) else earRight.push(260f)
+        // Small moves of her own between everything else (a weight shift, an ear twitch, a head tilt, a look round),
+        // a few seconds apart and never the same one twice in a row.
+        if (act == null && time - lastTouch > 2f && time > nextFidget) {
+            var f: Int
+            do f = random.nextInt(FIDGETS) while (f == fidget)
+            fidget = f
+            fidgetStart = time
+            fidgetSide = if (random.nextBoolean()) 1f else -1f
+            nextFidget = time + 2.5f + random.nextFloat() * 3.5f
+            when (f) {
+                FIDGET_EAR -> if (fidgetSide > 0f) earRight.push(260f) else earLeft.push(260f)
+                FIDGET_LOOK -> {
+                    lookTargetX = fidgetSide * (0.6f + random.nextFloat() * 0.4f)
+                    lookTargetY = random.nextFloat() * 0.4f - 0.25f
+                    nextWander = time + 2.5f
+                }
+            }
         }
+        // Kept apart from the acting channels: they ride on top of whatever she's doing and end on their own.
+        val fs = time - fidgetStart
+        val weight = if (fidget == FIDGET_WEIGHT) bell(fs, 0f, 0.6f, 1.6f) else 0f
+        fidgetShift = fidgetSide * 7f * weight
+        fidgetTilt = fidgetSide * 3f * weight
+        fidgetHead = if (fidget == FIDGET_HEAD) fidgetSide * 9f * bell(fs, 0f, 0.5f, 1.8f) else 0f
 
         // Where each soft part settles: the plan, her mood, and a finger on her.
         val droopAngle = droop * 34f
@@ -445,7 +478,7 @@ class BunnyMotion(private val random: Random = Random.Default) {
         squash.target = acting[Ch.SQUASH] - holding * 0.07f
         // While a slow stroke goes on, stroke() holds the lean toward the finger.
         if (!stroking) {
-            head.target = acting[Ch.HEAD_TILT]
+            head.target = acting[Ch.HEAD_TILT] + fidgetHead
             sway.target = 0f
         }
 
@@ -475,7 +508,18 @@ class BunnyMotion(private val random: Random = Random.Default) {
 
         // Breathing, blinking and where the eyes wander.
         breath += dt * 2 * PI / (2.6 / energy.coerceIn(0.5f, 2f))
-        if (time > nextBlink + 0.14f) nextBlink = time + 2.2f + random.nextFloat() * 3f
+        // A blink every 2 to 6 seconds; one in four comes twice.
+        if (time > nextBlink + 0.14f) {
+            doubleBlink = !doubleBlink && random.nextFloat() < 0.25f
+            nextBlink = time + if (doubleBlink) 0.1f else 2f + random.nextFloat() * 4f
+        }
+        // A finger gone, the head drifts back to the front before her eyes wander again.
+        if (driftAt in 0f..time) {
+            driftAt = -1f
+            lookTargetX = 0f
+            lookTargetY = 0.05f
+            nextWander = time + 3f
+        }
         if (time - lastTouch > 3f && time > nextWander) {
             nextWander = time + 4f
             lookTargetX = random.nextFloat() * 1.4f - 0.7f
@@ -500,8 +544,8 @@ class BunnyMotion(private val random: Random = Random.Default) {
         p.inhale = inhale
         p.headBob = sin(breath - 0.7).toFloat()
         p.lift = bodyLift
-        p.shiftX = acting[Ch.SHIFT]
-        p.tilt = acting[Ch.TILT] + sway.x
+        p.shiftX = acting[Ch.SHIFT] + fidgetShift
+        p.tilt = acting[Ch.TILT] + sway.x + fidgetTilt
         p.flip = acting[Ch.FLIP]
         p.spin = acting[Ch.SPIN]
         p.spinX = cos(p.spin * 2 * PI).toFloat()
@@ -612,12 +656,18 @@ class BunnyMotion(private val random: Random = Random.Default) {
         /** After a long pause (hidden, a hitch) she catches up at most this much, not in one violent leap. */
         private const val MAX_FRAME = 0.1f
         /** How long a new move takes to take over from the last. */
-        const val BLEND = 0.16f
+        const val BLEND = 0.2f
         /** How long a touch quiets her own activity. */
         const val IDLE_PAUSE = 8f
         /** Per 120 Hz step: the eyes close most of the way to a new point at once; the head follows far more slowly. */
         private const val EYE_DART = 0.35f
         private const val HEAD_FOLLOW = 0.045f
+
+        private const val FIDGETS = 4
+        private const val FIDGET_WEIGHT = 0
+        private const val FIDGET_EAR = 1
+        private const val FIDGET_HEAD = 2
+        private const val FIDGET_LOOK = 3
 
         private const val SOURCE_NONE = 0
         private const val SOURCE_ACT = 1

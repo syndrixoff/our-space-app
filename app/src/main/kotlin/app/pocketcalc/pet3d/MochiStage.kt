@@ -217,7 +217,7 @@ internal class MochiStage(glb: ByteBuffer) : MochiBody {
      */
     fun animate(actor: MochiActor, seconds: Float) {
         val animator = animator ?: return
-        if (actor.clipNames.isEmpty()) actor.bindClips(List(animator.animationCount) { animator.getAnimationName(it) }, FloatArray(animator.animationCount) { animator.getAnimationDuration(it) })
+        if (actor.clipNames.isEmpty()) actor.bindClips(List(animator.animationCount) { animator.getAnimationName(it) }, FloatArray(animator.animationCount) { animator.getAnimationDuration(it) }, tall)
         actor.advance(seconds)
         if (actor.clip in 0 until animator.animationCount) {
             animator.applyAnimation(actor.clip, actor.clipTime)

@@ -19,6 +19,10 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import app.pocketcalc.pet.Anim
+import app.pocketcalc.pet.BunnyActs
+import app.pocketcalc.pet.BunnyMotion
+import app.pocketcalc.pet.Move
 import app.pocketcalc.pet3d.MochiActor
 import app.pocketcalc.pet3d.MochiStage
 import com.google.android.filament.android.DisplayHelper
@@ -149,6 +153,27 @@ class Mochi3DState {
     }
 
     internal val busy: Boolean get() = actor.busy || SystemClock.uptimeMillis() < busyUntil
+
+    /**
+     * Plays [anim]: in 3D from her own clip when there is one ([motion] shows the move's face meanwhile), otherwise
+     * as [motion]'s planned move (2D, and the 3D moves built live).
+     */
+    fun play(anim: Anim, motion: BunnyMotion) {
+        val seconds = if (ready) actor.play(anim) else 0f
+        if (seconds > 0f) {
+            BunnyActs.face(Move.of(anim))?.let { motion.showFace(it, (seconds * 1000).toInt()) }
+            wake((seconds * 1000).toLong())
+        } else {
+            motion.play(anim)
+            wake()
+        }
+    }
+
+    /** A touch: any clip she's in gives way at once (blending), and she's drawn at the full rate. */
+    fun touched() {
+        actor.stopClip()
+        wake()
+    }
 
     /** Where the scene point shows on the view, px (into [out], 2); false while 3D isn't up. */
     fun toScreen(x: Float, y: Float, z: Float, out: FloatArray): Boolean = view?.stage?.takeIf { it.loaded }?.toScreen(x, y, z, out) != null
