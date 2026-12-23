@@ -1,5 +1,6 @@
 package app.pocketcalc
 
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
 import android.os.Bundle
@@ -77,10 +78,12 @@ class BunnyLabActivity : ComponentActivity() {
         // A 3D run asked for from adb: see Mochi3DTest.kt.
         // --ez voice true: the 10-reply voice test runs as soon as the brain is loaded (results in logcat, MochiVoice).
         val voiceTest = intent.getBooleanExtra("voice", false)
+        // --ei soak 600: for that many seconds, logs the 3D numbers once a minute (logcat, MochiSoak; numbers only).
+        val soak = intent.getIntExtra("soak", 0)
         val run = if (intent.getStringExtra("run") == "mochi3d") {
             Mochi3DRun(intent.getBooleanExtra("brain", false), intent.getBooleanExtra("talk", false), intent.getIntExtra("seconds", 60), auto = true, intent.getIntExtra("maxfps", 60))
         } else null
-        setContent { BunnyLab(run, voiceTest) }
+        setContent { BunnyLab(run, voiceTest, soak) }
     }
 }
 
@@ -89,7 +92,7 @@ private val Panel = Color(0xFF241B33)
 private val Ink = Color(0xFFF7F0FB)
 
 @Composable
-private fun BunnyLab(mochi3dRun: Mochi3DRun? = null, voiceTest: Boolean = false) {
+private fun BunnyLab(mochi3dRun: Mochi3DRun? = null, voiceTest: Boolean = false, soakSeconds: Int = 0) {
     // The speed test takes the whole screen, and the bunny's frame loop stops while it runs, so it doesn't skew the timing.
     var speedTest by remember { mutableStateOf(false) }
     if (speedTest) {
@@ -116,6 +119,29 @@ private fun BunnyLab(mochi3dRun: Mochi3DRun? = null, voiceTest: Boolean = false)
     androidx.compose.runtime.DisposableEffect(Unit) {
         voice.open()
         onDispose { voice.close() }
+    }
+    LaunchedEffect(soakSeconds) {
+        if (soakSeconds <= 0) return@LaunchedEffect
+        val s = mochi3d.stats
+        var worst = 0f
+        var slowFrames = 0
+        var frames = 0
+        var seconds = 0f
+        for (minute in 1..(soakSeconds + 59) / 60) {
+            s.reset()
+            kotlinx.coroutines.delay(60_000)
+            val m = withContext(kotlinx.coroutines.Dispatchers.IO) { android.os.Debug.MemoryInfo().also { android.os.Debug.getMemoryInfo(it) } }
+            worst = maxOf(worst, s.worstGapMs)
+            slowFrames += s.slow
+            frames += s.drawn
+            seconds += s.seconds
+            android.util.Log.i(
+                "MochiSoak",
+                "minute $minute: %.1f fps (busy %d%%), slow %d, worst %.0f ms, reaction %.0f ms (slowest %.0f), PSS %d MB, 3D starts %d"
+                    .format(s.averageFps, if (s.drawn > 0) s.busyFrames * 100 / s.drawn else 0, s.slow, s.worstGapMs, mochi3d.reactionMs, mochi3d.slowestReactionMs, m.totalPss / 1024, s.starts),
+            )
+        }
+        android.util.Log.i("MochiSoak", "done: %.1f fps average, %d slow frames of %d, worst pause %.0f ms".format(if (seconds > 0f) frames / seconds else 0f, slowFrames, frames, worst))
     }
     LaunchedEffect(voiceTest) {
         if (!voiceTest) return@LaunchedEffect

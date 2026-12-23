@@ -27,8 +27,8 @@ upgrade, no custom materials, no physics engine, no fur.
 | 4 Faces | done (emulator) | see git log |
 | 5 Reactions | done (emulator) | see git log |
 | 6 Her voice | done (emulator) | see git log |
-| 7 Final check | in progress | |
-| Ball (only if all works) | | |
+| 7 Final check | done on the emulator; phone checks pending | see git log |
+| Ball (only if all works) | not started: the phone checks are still pending | |
 
 ## Numbers (vivo V2422, Snapdragon 695)
 
@@ -125,7 +125,27 @@ Load to first frame 0.3-0.5 s. 3D adds ~100 MB PSS.
 - Emulator, 10 replies in Bunny lab: 9 from the brain, 1 backup (the first, at 4.0 s); first words 2.6-4.0 s,
   average 3.1 s; total 53.6 s including typing. (Emulator timings, not the phone's.)
 
+## Phase 7 (emulator: Android 16 x86_64, 2.5 GB; its fps says nothing about a phone)
+
+| Check | Result |
+|---|---|
+| 10 min of scripted play (taps, ears, strokes, tickles, hugs, throws, move buttons), brain loaded | no crash; 57.5 fps average, 60 frames > 34 ms of 34,435; minutes 2-10 worst 33-83 ms; minute 1 one 5.4 s stall (brain loading on a 2.5 GB emulator, to check on the phone) |
+| Touch to her next frame | 3-10 ms each minute, slowest 41 ms |
+| Memory over 10 min (brain loaded) | 622-631 MB PSS, flat |
+| Leave and reopen 20 times (waiting for Android to really stop the app) | 3D freed and rebuilt 20/20, same process (no crash), drawn every time (no black screen), PSS 615-640 MB, no growth |
+| 10 AI replies (Bunny lab) | 9 from the brain, 1 backup line at 4.0 s; first words 2.6-4.0 s (avg 3.1 s); 53.6 s total incl. typing |
+| Unit tests | 222 pass |
+| Battery (2D vs 3D idle, mA) | not measured: needs the phone unplugged (emulator has no real battery) |
+| V2152 | not connected |
+
+Bunny lab extras for this: `--ei soak 600` logs fps/pauses/memory each minute (MochiSoak), `--ez voice true` runs the
+10-reply test (MochiVoice); "3D freed/started" logged by the 3D view. Logs hold numbers only, never her words.
+
 ## Still needs testing on the phone
+
+- Phase 7 on the vivo: 10 min of use (fps, worst pause, memory), 3 min each 2D and 3D idle on battery (mA, over
+  wireless debugging), 10 replies (time to first word), 20 leave/reopen; the same on the V2152.
+- Whether the 5.4 s stall seen while the brain loaded on the emulator happens on the phone.
 
 - Phase 3: real tilt and shake; does hold-then-move feel right for picking her up.
 

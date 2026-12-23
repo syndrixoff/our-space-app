@@ -4,7 +4,7 @@ A private space for two people, disguised as an ordinary calculator.
 
 Everything stays on the two phones. There is no server: partners pair once in person with a signed QR code, then talk directly over Tor onion services with Signal-protocol encryption. To anyone else, the app is a working calculator (or notes app) until the secret code is typed.
 
-> **Status: early development.** Built and tested on a real phone: the disguise (calculator/notes covers, secret code, icon switch), the welcome animation, the passphrase vault with Quick/Full Lock, SQLCipher message storage, and WhatsApp/Instagram history import. Still to come: pairing, the Tor transport and the couples features (see [Roadmap](#roadmap)). Unaudited.
+> **Status: early development, unaudited.** Built: the disguise (calculator/notes covers, secret code, icon switch), the welcome animation, the passphrase vault with Quick/Full Lock, SQLCipher storage, WhatsApp/Instagram history import, pairing, chat over Tor onion services with Signal-protocol encryption, voice calls, SOS and live location on an offline-style map, the couples space (Us: moods, letters, notes), and Mochi the pet: a 2D or 3D bunny (Filament) with an on-device AI voice (llama.cpp) and built-in fallback lines. Not everything has been seen on a phone yet. Known open issue: Tor's SOCKS and control ports, and the app's own inbox, listen on loopback TCP, where other apps can find them (content stays encrypted and authenticated; the disguise doesn't). See [Roadmap](#roadmap).
 
 ## How it hides
 
@@ -29,10 +29,17 @@ app/src/main/kotlin/app/pocketcalc/
     calculator/            calculator engine + cover screen
     notes/                 notes cover screen
   intro/                   ASCII "eyes" welcome animation shown after unlock
-  pairing/                 signed QR invite format
-  ui/                      setup, private space, no-learning text field
-app/src/test/kotlin/       JVM unit tests (RFC test vectors, calculator, code, invite, intro)
-tools/render_preview.py    draws welcome-animation frames as phone-sized PNGs
+  pairing/                 signed QR invite format, pair codes and requests
+  data/                    vault, session, encrypted message store, unlock throttle
+  chat/  transport/        messenger, wire format, Tor onion transport, peer auth
+  call/  location/  map/   voice calls, location sharing, map tiles
+  together/                moods, letters, shared notes, insights
+  pet/                     Mochi: state, 2D art and motion engine, AI brain bridge (llama.cpp), lines, memory
+  pet3d/                   Mochi in 3D: Filament stage, actor (clips + live acting), spring physics
+  ui/                      every screen; Mochi's screen, 3D view and touch handling
+app/src/debug/             Bunny lab: every pet move, mood, touch and physics setting, plus timing tests
+app/src/test/kotlin/       JVM unit tests
+tools/                     preview renders, phone test scripts, pushing the pet's model
 ```
 
 ### Welcome animation
@@ -60,13 +67,14 @@ The debug build installs as `app.pocketcalc.debug` alongside any release build.
 ## Roadmap
 
 1. **Vault** — ✅ SQLCipher database; data key wrapped by the passphrase (Argon2id + HKDF) and a hardware Keystore key; Quick Lock (code) and Full Lock (passphrase). Still to port from Crypto Pigeon: 7-of-7 key fragments with an optional external recovery file, multiple vaults, duress decoy.
-2. **Transport** — embedded Tor onion service, signed peer requests, durable outbox (port of Crypto Pigeon's proven Tor + Signal code).
-3. **Pairing** — exactly one partner; QR exchange and mandatory in-person safety-number check.
-4. **Shared space sync** — memories, calendar and dates, love notes and moods, streaks.
-5. **Location sharing** — owner-started, always-expiring, visible indicator, offline map.
-6. **On-device emotion insights** — small Tamil/English/Tanglish model, both partners opt in, trends only.
-7. **Calls** — voice over Tor; video only as an opt-in direct mode.
-8. **External security audit** before calling any of it secure.
+2. **Transport** — ✅ embedded Tor onion service, signed peer requests, durable outbox. Next: move Tor's SOCKS/control ports and the inbox from loopback TCP to Unix sockets in the app's private folder.
+3. **Pairing** — ✅ exactly one partner; QR exchange and in-person safety-number check.
+4. **Shared space sync** — ✅ moods, letters, notes, streaks, the shared pet. Still to come: calendar and dates.
+5. **Location sharing** — ✅ owner-started, always-expiring, visible indicator, SOS.
+6. **On-device emotion insights** — small Tamil/English/Tanglish model, both partners opt in, trends only (word lists for now).
+7. **Calls** — ✅ voice over Tor; video only as an opt-in direct mode (not started).
+8. **Mochi** — ✅ 2D and 3D pet, physics, moods, AI voice with fallback lines. Still to check on phones: battery and daily use.
+9. **External security audit** before calling any of it secure.
 
 ## License
 

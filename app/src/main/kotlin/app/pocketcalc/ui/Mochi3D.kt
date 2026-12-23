@@ -331,6 +331,7 @@ internal class Mochi3DView(context: Context, private val glb: ByteBuffer, privat
             }.getOrNull()
         val stage = stage ?: return
         state.stats.setupMs = SystemClock.elapsedRealtime() - born
+        Log.i(TAG, "3D started")
         state.stats.texturesMs = -1L
         state.stats.firstFrameMs = -1L
         state.stats.starts++
@@ -370,6 +371,7 @@ internal class Mochi3DView(context: Context, private val glb: ByteBuffer, privat
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
 
     private fun free() {
+        if (stage != null) Log.i(TAG, "3D freed")
         state.ready = false
         displayHelper.detach()
         stage?.destroy()
