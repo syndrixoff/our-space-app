@@ -1,4 +1,4 @@
-# Mochi 3D: progress
+# Mochi 3D and communication: progress
 
 Branch `pet3d` (local only: never push or merge). One commit per phase. If a session restarts, read this first.
 
@@ -171,3 +171,29 @@ Problems found on the phone:
 - Phase 3: real tilt and shake; does hold-then-move feel right for picking her up.
 
 - Phase 1: worst pause with the brain talking (was 101 ms); 60/30 pacing feel; memory freed when hidden.
+
+## Communication, security and the shareable build (branch tor-unix, 2026-12-23 night)
+
+Done and committed:
+- c335fab Tor's SOCKS and control ports and the onion inbox are Unix sockets in the app's private folder: no other
+  app can find them (the old installed build had 3 loopback listeners; the new one has none, seen on the vivo and in
+  the release build on the emulator). Map tiles keep working over TLS (TlsStreams).
+- a06e218 Link to the partner kept warm always (ping every 75 s), warm link gets 10 s, idle timeout 15 min; SOS
+  first in the queue and by SMS if not delivered in 15 s (number set on the map, in the vault); chat header says when
+  their phone isn't reachable; heart button pops hearts on every tap, touches buzz up to 10 min late.
+- f5d976b Direct calls: voice straight between the phones (UDP, set up inside the Tor call, sealed with the call key),
+  Tor as the fallback; call screen shows "direct" or "via Tor"; accepting waits 60 s.
+- 6fc90cc 0.2.0: Pair screen "Send it to them" + Copy keep the app unlocked 2 min (remote pairing works); chat
+  formatting *bold* _italic_ ~strike~ `mono`; Tor KeepalivePeriod 60 and CircuitsAvailableTimeout 86400; README;
+  docs/sharing-guide.md.
+
+Shareable build: share/PocketCalc-0.2.0.apk (app.pocketcalc, versionCode 2, signed with
+D:/android/keys/pocketcalc-release.jks, cert SHA-256 9e9dac42...6482: installs over 0.1.0 keeping chats) and
+share/HOW-TO-INSTALL-AND-PAIR.md. Smoke-tested as app.pocketcalc.rtest on the emulator: setup, vault, unlock, Tor,
+no listeners, pairing code. Not tested between two phones: messaging after the changes, direct calls, SMS backup.
+
+Open:
+- AI replies on the vivo take ~5 s, the limit is 4 s, so it says backup lines; user hasn't chosen (longer limit, or
+  backup first then swap).
+- Mochi's left ear looks wrong (user: leave it for now). Battery 2D vs 3D not measured. ~100 ms pause with the brain.
+- Latency floor over Tor: 1-2 s per message on a warm link; first contact up to a minute.
