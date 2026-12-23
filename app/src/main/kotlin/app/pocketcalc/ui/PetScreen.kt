@@ -620,6 +620,19 @@ fun PetScreen(onBack: () -> Unit) {
             )
         }
 
+        // In 3D: blush, heart eyes, tears and dizzy stars drawn over her face.
+        if (state.species == Species.BUNNY && in3d) {
+            Mochi3DEffects(
+                mochi3d,
+                motion.pose,
+                Modifier.fillMaxSize().graphicsLayer {
+                    val p = furniture.value
+                    translationY = (1f - p) * 34.dp.toPx()
+                    alpha = p.coerceIn(0f, 1f)
+                },
+            )
+        }
+
         // Her, drawn live. One handler for every touch, so she reacts the moment a finger lands.
         Canvas(
             Modifier
@@ -878,21 +891,7 @@ private fun aboutHer(state: PetState, zone: ZoneId): String {
 }
 
 /** Her mood sets her resting face, how her ears hang and how lively she breathes. */
-private fun feel(motion: BunnyMotion, mood: Mood) {
-    motion.mood = BunnyFace.of(mood)
-    motion.droop = when (mood) {
-        Mood.SAD -> 1f
-        Mood.SLEEPY -> 0.65f
-        Mood.HUNGRY, Mood.WORRIED -> 0.3f
-        else -> 0f
-    }
-    motion.energy = when (mood) {
-        Mood.EXCITED, Mood.PLAYFUL -> 1.5f
-        Mood.SLEEPY -> 0.55f
-        Mood.SAD -> 0.7f
-        else -> 1f
-    }
-}
+private fun feel(motion: BunnyMotion, mood: Mood) = motion.feel(BunnyFace.of(mood))
 
 /** The other pets move with the same body as the bunny: this copies its pose into theirs, in place. */
 internal fun Pose.follow(p: BunnyPose, species: Species) {

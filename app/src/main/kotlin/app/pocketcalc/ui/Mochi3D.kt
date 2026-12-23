@@ -14,6 +14,7 @@ import android.view.TextureView
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.setValue
@@ -148,6 +149,11 @@ class Mochi3DState {
     /** Bunny lab: never fall back to 2D for being slow (the emulator is). */
     var allowSlow = false
     val stats = Mochi3DStats()
+    /** Bumped every frame she's drawn, so effects over her redraw with her. */
+    var frame by mutableLongStateOf(0L)
+        internal set
+    /** Her face on screen this frame (MochiStage.anchors): eyes, cheeks, crown, mouth, then px per scene unit. */
+    val anchors = FloatArray(13)
     private var busyUntil = 0L
     internal var view: Mochi3DView? = null
 
@@ -402,7 +408,11 @@ internal class Mochi3DView(context: Context, private val glb: ByteBuffer, privat
             state.stats.firstFrameMs = SystemClock.elapsedRealtime() - born
             state.ready = true
         }
-        if (drawn) lastDraw = frameTimeNanos
+        if (drawn) {
+            lastDraw = frameTimeNanos
+            stage.anchors.copyInto(state.anchors)
+            state.frame = frameTimeNanos
+        }
         state.stats.frame(frameTimeNanos, drawn, System.nanoTime() - t, busy)
         if (drawn && state.stats.drawn % 10 == 0) state.stats.gpu(stage.gpuMs())
         if (drawn && state.ready) checkSpeed(frameTimeNanos)

@@ -12,6 +12,7 @@ import androidx.compose.ui.unit.IntSize
 import app.pocketcalc.pet3d.MochiTuning
 import app.pocketcalc.pet3d.SpringTuning
 import app.pocketcalc.ui.Mochi3D
+import app.pocketcalc.ui.Mochi3DEffects
 import app.pocketcalc.ui.PetTouch
 import app.pocketcalc.ui.petTouches
 import app.pocketcalc.ui.Mochi3DState
@@ -164,7 +165,10 @@ private fun BunnyLab(mochi3dRun: Mochi3DRun? = null) {
         }
         Text("Bunny lab   $mode   $fps fps   slowest frame ${"%.1f".format(slowest)} ms", color = Ink, fontSize = 13.sp, modifier = Modifier.padding(8.dp))
         Box(Modifier.fillMaxWidth().height(320.dp).onSizeChanged { stage = it }) {
-        if (in3d && mochi3d.failed == null) Mochi3D(mochi3d, Modifier.fillMaxSize())
+        if (in3d && mochi3d.failed == null) {
+            Mochi3D(mochi3d, Modifier.fillMaxSize())
+            Mochi3DEffects(mochi3d, motion.pose, Modifier.fillMaxSize())
+        }
         Canvas(
             Modifier
                 .fillMaxSize()
@@ -268,7 +272,7 @@ private fun BunnyLab(mochi3dRun: Mochi3DRun? = null) {
             Label("Her own life (any touch pauses it for 8 s)")
             Buttons(Idle.entries.map { it.name.lowercase() to { motion.startIdle(it) } } + ("none" to { motion.startIdle(null) }))
             Label("Moods")
-            Buttons(BunnyFace.entries.map { it.name.lowercase() to { motion.mood = it } })
+            Buttons(BunnyFace.entries.take(10).map { it.name.lowercase() to { motion.feel(it) } })
             Buttons(
                 listOf(
                     "droop 0" to { motion.droop = 0f },

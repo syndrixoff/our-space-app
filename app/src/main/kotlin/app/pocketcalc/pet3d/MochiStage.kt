@@ -253,6 +253,32 @@ internal class MochiStage(glb: ByteBuffer) : MochiBody {
             engine.renderableManager.setMorphWeights(face, weights, 0)
         }
         animator.updateBoneMatrices()
+        findFace()
+    }
+
+    /**
+     * Where her face is on screen this frame, px: left eye, right eye, left cheek, right cheek, crown, mouth (x, y
+     * each; left is her left, our right), then px per scene unit at her depth.
+     */
+    val anchors = FloatArray(ANCHORS.size / 3 * 2 + 1)
+    private val head = FloatArray(16)
+    private val headTurn = FloatArray(9)
+    private val at = FloatArray(3)
+    private val shown = FloatArray(2)
+
+    private fun findFace() {
+        val bone = bones[MochiBone.HEAD.ordinal]
+        if (bone == 0) return
+        tm.getWorldTransform(bone, head)
+        Rig.rotationOf(headTurn, head)
+        for (i in 0 until ANCHORS.size / 3) {
+            at[0] = ANCHORS[i * 3]; at[1] = ANCHORS[i * 3 + 1]; at[2] = ANCHORS[i * 3 + 2]
+            Rig.turn(at, headTurn, at)
+            toScreen(head[12] + at[0], head[13] + at[1], head[14] + at[2], shown)
+            anchors[i * 2] = shown[0]
+            anchors[i * 2 + 1] = shown[1]
+        }
+        anchors[ANCHORS.size / 3 * 2] = (height / 2.0 / ((eyeZ - head[14]) * tan(Math.toRadians(FOV / 2)))).toFloat()
     }
 
     private fun readBones() {
@@ -320,6 +346,15 @@ internal class MochiStage(glb: ByteBuffer) : MochiBody {
     }
 
     companion object {
+        /**
+         * Points on her face from her head bone, scene units, head unturned (measured from mochi.glb: eyes at
+         * ±0.263, 1.02, 0.388; the head bone at 0, 0.62, -0.03): her left eye, right eye, cheeks, crown, mouth.
+         */
+        private val ANCHORS = floatArrayOf(
+            0.263f, 0.40f, 0.42f, -0.263f, 0.40f, 0.42f,
+            0.34f, 0.25f, 0.38f, -0.34f, 0.25f, 0.38f,
+            0f, 0.95f, 0f, 0f, 0.19f, 0.46f,
+        )
         /** Vertical field of view, degrees: narrow, so she isn't distorted. */
         private const val FOV = 28.0
         private var libraries: Boolean? = null

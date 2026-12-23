@@ -24,8 +24,8 @@ upgrade, no custom materials, no physics engine, no fur.
 | 1 Solid base | done (emulator) | see git log |
 | 2 Alive | done (emulator) | see git log |
 | 3 Physics | done (emulator) | see git log |
-| 4 Faces | in progress | |
-| 5 Reactions | | |
+| 4 Faces | done (emulator) | see git log |
+| 5 Reactions | in progress | |
 | 6 Her voice | | |
 | 7 Final check | | |
 | Ball (only if all works) | | |
@@ -88,6 +88,15 @@ Load to first frame 0.3-0.5 s. 3D adds ~100 MB PSS.
 - 220 unit tests pass (MochiPhysicsTest: settle, overshoot, limits, 15 fps = 60 fps, stiffest settings stable at
   15 fps, NaN, pauses, throw ends upright at home, hanging, sleep, dizzy, rig maths).
 - Emulator: drag/throw/land/hop home seen. Tilt and dizzy only unit-tested (the emulator's sensor doesn't move).
+
+## Phase 4 notes
+
+- 10 moods = face shapes (MochiFaces) + posture (MochiMoods: head down/tilt, ears out/back, paws up, arms out)
+  eased in over ~0.5 s. All 10 checked by eye on the emulator (screenshots in the session).
+- Mood moves her: BunnyMotion.feel() (shared by Mochi's screen and Bunny lab): excited/playful energy 1.5,
+  sleepy 0.55 + droop, sad droop 1 + 0.7; 3D springs bounce 1.35 excited, 0.7 sleepy, 0.75 sad.
+- Effects over her face (ui/Mochi3DEffects.kt), placed from her head bone each frame: deeper blush (shy, loving,
+  holding), beating heart eyes (loving), falling tears (sad), circling stars (dizzy).
 
 ## Still needs testing on the phone
 

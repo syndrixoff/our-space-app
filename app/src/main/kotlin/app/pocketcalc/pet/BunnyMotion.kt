@@ -49,6 +49,8 @@ class BunnyPose {
     var mouthOpen = 0f
     var blush = 1f
     var face = BunnyFace.HAPPY
+    /** Her resting mood (the face she comes back to): 3D gives it a posture too. */
+    var mood = BunnyFace.HAPPY
     /** -1..1, the breathing cycle. */
     var inhale = 0f
     /** The head's bob, a beat behind the breath. */
@@ -151,6 +153,23 @@ class BunnyMotion(private val random: Random = Random.Default) {
     var droop = 0f
     /** Breathing and idle speed: below 1 drowsy, above 1 bouncy. */
     var energy = 1f
+
+    /** Sets her mood and how it moves her: excited and playful bouncy, sleepy slow and heavy, sad droopy-eared. */
+    fun feel(face: BunnyFace) {
+        mood = face
+        droop = when (face) {
+            BunnyFace.SAD -> 1f
+            BunnyFace.SLEEPY -> 0.65f
+            BunnyFace.HUNGRY, BunnyFace.WORRIED -> 0.3f
+            else -> 0f
+        }
+        energy = when (face) {
+            BunnyFace.EXCITED, BunnyFace.PLAYFUL -> 1.5f
+            BunnyFace.SLEEPY -> 0.55f
+            BunnyFace.SAD -> 0.7f
+            else -> 1f
+        }
+    }
 
     private val ears = BunnyTuning.ears
     private val earLeft = SoftPart(ears)
@@ -577,6 +596,7 @@ class BunnyMotion(private val random: Random = Random.Default) {
             else -> null
         }
         p.face = touchFace?.takeIf { time < touchFaceUntil } ?: face ?: mood
+        p.mood = mood
         p.timeMs = (time * 1000).toLong()
     }
 

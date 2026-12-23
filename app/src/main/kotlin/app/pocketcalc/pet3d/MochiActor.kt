@@ -90,6 +90,9 @@ class MochiActor(private val random: Random = Random.Default) {
     private var looping = true
     private var speed = 1f
 
+    private val moodTarget = FloatArray(MochiMoods.COUNT)
+    private val moodNow = FloatArray(MochiMoods.COUNT).also { MochiMoods.of(BunnyFace.HAPPY, it) }
+
     /** Her face shapes this frame, by [MochiShape]; they ease toward the face asked for over about [BLEND]. */
     val weights = FloatArray(MochiShape.COUNT)
     private val faceTarget = FloatArray(MochiShape.COUNT)
@@ -213,13 +216,26 @@ class MochiActor(private val random: Random = Random.Default) {
         out.turn(MochiBone.HEAD, 1f, 0f, 0f, pitch)
         out.turn(MochiBone.HEAD, 0f, 0f, 1f, roll)
 
+        // Her mood's posture, eased in as it changes: how she holds her head, ears and paws.
+        MochiMoods.of(p.mood, moodTarget)
+        val ease = 1f - exp(-seconds / MOOD_EASE)
+        for (i in moodNow.indices) moodNow[i] += (moodTarget[i] - moodNow[i]) * ease
+        out.turn(MochiBone.HEAD, 1f, 0f, 0f, moodNow[MochiMoods.HEAD_DOWN] * own)
+        out.turn(MochiBone.HEAD, 0f, 0f, 1f, -moodNow[MochiMoods.HEAD_TILT] * own)
+        bounce = moodNow[MochiMoods.BOUNCE]
+
         // Arms: out to the side, up to her face, tucked behind her back. The art's left is her right (ARM_R).
-        armPose(out, MochiBone.ARM_R, -1f, p.armLeft * own, p.armUpLeft * own, p.armsBehind * own)
-        armPose(out, MochiBone.ARM_L, 1f, p.armRight * own, p.armUpRight * own, p.armsBehind * own)
+        val paws = moodNow[MochiMoods.PAWS_UP]
+        val spread = moodNow[MochiMoods.ARMS_OUT]
+        armPose(out, MochiBone.ARM_R, -1f, (p.armLeft + spread) * own, ((p.armUpLeft + paws) * own).coerceAtMost(1f), p.armsBehind * own)
+        armPose(out, MochiBone.ARM_L, 1f, (p.armRight + spread) * own, ((p.armUpRight + paws) * own).coerceAtMost(1f), p.armsBehind * own)
 
         // The 2D springs' ears (mood droop included), tail and scarf set where the 3D soft parts hang from.
-        out.turn(MochiBone.EAR1_R, 0f, 0f, 1f, p.earLeft)
-        out.turn(MochiBone.EAR1_L, 0f, 0f, 1f, -p.earRight)
+        val earsBack = moodNow[MochiMoods.EARS_BACK]
+        out.turn(MochiBone.EAR1_R, 0f, 0f, 1f, p.earLeft + moodNow[MochiMoods.EARS_OUT])
+        out.turn(MochiBone.EAR1_L, 0f, 0f, 1f, -p.earRight - moodNow[MochiMoods.EARS_OUT])
+        out.turn(MochiBone.EAR1_R, 1f, 0f, 0f, -earsBack)
+        out.turn(MochiBone.EAR1_L, 1f, 0f, 0f, -earsBack)
         out.turn(MochiBone.TAIL, 0f, 1f, 0f, p.tail)
         out.turn(MochiBone.SCARF1, 0f, 0f, 1f, p.scarf * 0.6f)
 
@@ -445,6 +461,8 @@ class MochiActor(private val random: Random = Random.Default) {
         const val BLEND = 0.2f
         /** After a long pause she carries on from where she was, not in one leap. */
         const val MAX_FRAME = 0.1f
+        /** A new mood's posture eases in over about half a second. */
+        private const val MOOD_EASE = 0.15f
         /** Face shapes ease with this time constant: about 0.2 s to settle. */
         private const val FACE_EASE = 0.07f
         /** The 2D art's height from her feet to her ear tips, in its own units. */
@@ -458,6 +476,35 @@ class MochiActor(private val random: Random = Random.Default) {
         private const val MAX_ANCHOR = 400f
         /** The moves the model has its own clip for. */
         val CLIPS = mapOf(Anim.JUMP to "Jump", Anim.WAVE to "Wave", Anim.EAT to "Eat", Anim.SLEEP to "Sleep", Anim.DANCE to "Dance")
+    }
+}
+
+/** Each mood's posture in 3D (degrees, or 0..1 for paws), and how springy she is in it. */
+object MochiMoods {
+    const val HEAD_DOWN = 0
+    const val HEAD_TILT = 1
+    const val EARS_OUT = 2
+    const val EARS_BACK = 3
+    const val PAWS_UP = 4
+    const val ARMS_OUT = 5
+    const val BOUNCE = 6
+    const val COUNT = 7
+
+    fun of(mood: BunnyFace, out: FloatArray) {
+        out.fill(0f)
+        out[BOUNCE] = 1f
+        when (mood) {
+            BunnyFace.EXCITED -> { out[HEAD_DOWN] = -6f; out[EARS_OUT] = -4f; out[ARMS_OUT] = 14f; out[BOUNCE] = 1.35f }
+            BunnyFace.LOVING -> { out[HEAD_TILT] = 9f; out[PAWS_UP] = 0.3f }
+            BunnyFace.PLAYFUL -> { out[HEAD_TILT] = -11f; out[EARS_OUT] = 6f; out[BOUNCE] = 1.2f }
+            BunnyFace.SHY -> { out[HEAD_DOWN] = 11f; out[HEAD_TILT] = 7f; out[PAWS_UP] = 0.5f; out[EARS_BACK] = 12f }
+            BunnyFace.CALM -> { out[HEAD_DOWN] = 4f; out[EARS_OUT] = 6f; out[BOUNCE] = 0.9f }
+            BunnyFace.SLEEPY -> { out[HEAD_DOWN] = 13f; out[HEAD_TILT] = 5f; out[EARS_OUT] = 12f; out[BOUNCE] = 0.7f }
+            BunnyFace.HUNGRY -> { out[HEAD_DOWN] = 9f; out[PAWS_UP] = 0.2f }
+            BunnyFace.SAD -> { out[HEAD_DOWN] = 15f; out[EARS_OUT] = 14f; out[EARS_BACK] = 10f; out[BOUNCE] = 0.75f }
+            BunnyFace.WORRIED -> { out[HEAD_DOWN] = -3f; out[EARS_BACK] = 16f; out[PAWS_UP] = 0.3f }
+            else -> Unit
+        }
     }
 }
 
