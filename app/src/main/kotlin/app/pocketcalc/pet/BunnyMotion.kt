@@ -1,6 +1,7 @@
 package app.pocketcalc.pet
 
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
@@ -236,6 +237,7 @@ class BunnyMotion(private val random: Random = Random.Default) {
     private var fidgetShift = 0f
     private var fidgetTilt = 0f
     private var fidgetHead = 0f
+    private var talkUntil = -1f
     private var nextWander = 4f
     private var lookTargetX = 0f
     private var lookTargetY = 0f
@@ -309,6 +311,11 @@ class BunnyMotion(private val random: Random = Random.Default) {
     private fun touched() {
         lastTouch = time
         quietUntil = time + IDLE_PAUSE
+    }
+
+    /** Her mouth moves for the next [ms], as her words appear. */
+    fun talk(ms: Int) {
+        talkUntil = time + ms / 1000f
     }
 
     /** Shows [face] for a while, over her mood and any move's face. */
@@ -588,7 +595,9 @@ class BunnyMotion(private val random: Random = Random.Default) {
         p.gazeY = (gazeY + acting[Ch.LOOK_Y]).coerceIn(-1.2f, 1.2f)
         val blinking = if (!still && time >= nextBlink && time <= nextBlink + 0.14f) 1f else 0f
         p.blink = maxOf(blinking, acting[Ch.EYES_SHUT].coerceIn(0f, 1f))
-        p.mouthOpen = acting[Ch.MOUTH_OPEN].coerceIn(0f, 1f)
+        // Talking: the mouth opens and closes in uneven syllables.
+        val talking = if (time < talkUntil) (0.15f + 0.45f * abs(sin(time * 13f) * sin(time * 5.3f + 1f))) else 0f
+        p.mouthOpen = maxOf(acting[Ch.MOUTH_OPEN].coerceIn(0f, 1f), talking)
         p.blush = 1f + acting[Ch.BLUSH] + holding * 1.1f
         val face = act?.let { BunnyActs.face(it) } ?: when (source) {
             SOURCE_IDLE -> idle?.let { BunnyActs.face(it) }

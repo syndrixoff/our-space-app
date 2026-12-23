@@ -1,5 +1,7 @@
 package app.pocketcalc.data
 
+import app.pocketcalc.pet.PetCue
+import app.pocketcalc.pet.SosCalm
 import app.pocketcalc.together.Touches
 import android.content.Context
 import app.pocketcalc.background.Alerts
@@ -65,7 +67,11 @@ object Session {
             messenger = it
             val app = context.applicationContext
             it.onReceived = { Alerts.messageArrived(app) }
-            it.onSos = { Alerts.sos(app) }
+            it.onSos = {
+                // Mochi stays calm and plain for a while, with no AI (SosCalm).
+                SosCalm.raise(PetCue.SOS_RECEIVED)
+                Alerts.sos(app)
+            }
             it.onTouch = { Touches.arrived(app) }
             it.onCall = { signal -> Calls.onSignal(app, signal) }
             it.onCallStream = { id, stream -> Calls.onStream(id, stream) }

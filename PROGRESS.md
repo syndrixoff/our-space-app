@@ -26,8 +26,8 @@ upgrade, no custom materials, no physics engine, no fur.
 | 3 Physics | done (emulator) | see git log |
 | 4 Faces | done (emulator) | see git log |
 | 5 Reactions | done (emulator) | see git log |
-| 6 Her voice | in progress | |
-| 7 Final check | | |
+| 6 Her voice | done (emulator) | see git log |
+| 7 Final check | in progress | |
 | Ball (only if all works) | | |
 
 ## Numbers (vivo V2422, Snapdragon 695)
@@ -109,6 +109,21 @@ Load to first frame 0.3-0.5 s. 3D adds ~100 MB PSS.
 - Every reaction varies: BunnyMotion's pace/size/mirror, clip speed, ear flick and jiggle strength (0.8-1.2).
 - Touch never waits for the AI (it's not connected to touches at all; phase 6 keeps it that way).
 - Bunny lab: slow motion (quarter speed) to look at moves closely.
+
+## Phase 6 notes
+
+- Mochi's screen now talks with the AI brain (pet/PetTalk.kt -> PetSpeaker -> PetModelHost), with PetRules,
+  PetMemory (from the vault, PetKeeper) and the built-in backup lines. Her body reacts at once (built-in move for
+  the event), the words follow; the brain's own move plays too if she's free. No words within 4 s, or no brain, or a
+  failure: a built-in line. The words type out (35 ms a character) while her mouth moves (BunnyMotion.talk).
+- The brain is opened while her screen is shown and let go when it hides (unloaded a minute later).
+- SOS (pet/SosCalm): raised where an SOS arrives (Session.onSos) and where one is sent (MapScreen). For 30 min she
+  is calm (mood CALM), no rare moments, no idle whims, no hearts/floaters, no pick-up, only look-around/nuzzle moves;
+  words only from the SOS lines (PetSpeaker never sends SOS to the model).
+- Found and fixed a crash: PetLines.fill used Regex("\{P}"), which Android's ICU regex rejects (JVM tests passed):
+  any backup line would have crashed the screen on a phone.
+- Emulator, 10 replies in Bunny lab: 9 from the brain, 1 backup (the first, at 4.0 s); first words 2.6-4.0 s,
+  average 3.1 s; total 53.6 s including typing. (Emulator timings, not the phone's.)
 
 ## Still needs testing on the phone
 

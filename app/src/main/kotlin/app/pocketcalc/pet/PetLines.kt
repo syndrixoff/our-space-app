@@ -129,8 +129,9 @@ object PetLines {
      * {P} and {p}: the partner's nickname, or "Your partner" / "your partner" ({P} is capitalised only where a
      * sentence starts). {Y}: your nickname. {S}: the streak. {A}: the species.
      */
+    // Both braces escaped: Android's regex engine (ICU) rejects a bare "}" after an escaped "{".
     fun fill(line: String, names: Names, streak: Int, species: String): String =
-        Regex("\\{P}").replace(line) { m -> names.partner ?: if (sentenceStart(line, m.range.first)) "Your partner" else "your partner" }
+        Regex("\\{P\\}").replace(line) { m -> names.partner ?: if (sentenceStart(line, m.range.first)) "Your partner" else "your partner" }
             .replace("{p}", names.partner ?: "your partner")
             .replace("{Y}", names.you.orEmpty())
             .replace("{S}", streak.toString())

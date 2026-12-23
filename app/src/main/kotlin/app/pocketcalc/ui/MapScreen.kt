@@ -1,5 +1,7 @@
 package app.pocketcalc.ui
 
+import app.pocketcalc.pet.PetCue
+import app.pocketcalc.pet.SosCalm
 import android.Manifest
 import android.content.Intent
 import android.location.Location
@@ -230,6 +232,7 @@ fun MapScreen(onBack: () -> Unit, beforeDialog: () -> Unit, afterDialog: () -> U
         val fix = Positions.lastKnown(context) ?: me
         val sent = withContext(Dispatchers.IO) {
             runCatching { messenger?.sendSos(fix?.latitude, fix?.longitude, fix?.accuracy) ?: error("not ready") }.isSuccess
+                .also { sent -> if (sent) SosCalm.raise(PetCue.SOS_SENT) }
         }
         if (!sent) {
             note = "Couldn't send the SOS: pair with your partner first. In danger, call $EMERGENCY."

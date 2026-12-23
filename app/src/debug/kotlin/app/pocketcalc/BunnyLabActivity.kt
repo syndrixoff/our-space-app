@@ -1,5 +1,7 @@
 package app.pocketcalc
 
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
 import android.os.Bundle
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
@@ -73,10 +75,12 @@ class BunnyLabActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // A 3D run asked for from adb: see Mochi3DTest.kt.
+        // --ez voice true: the 10-reply voice test runs as soon as the brain is loaded (results in logcat, MochiVoice).
+        val voiceTest = intent.getBooleanExtra("voice", false)
         val run = if (intent.getStringExtra("run") == "mochi3d") {
             Mochi3DRun(intent.getBooleanExtra("brain", false), intent.getBooleanExtra("talk", false), intent.getIntExtra("seconds", 60), auto = true, intent.getIntExtra("maxfps", 60))
         } else null
-        setContent { BunnyLab(run) }
+        setContent { BunnyLab(run, voiceTest) }
     }
 }
 
@@ -85,7 +89,7 @@ private val Panel = Color(0xFF241B33)
 private val Ink = Color(0xFFF7F0FB)
 
 @Composable
-private fun BunnyLab(mochi3dRun: Mochi3DRun? = null) {
+private fun BunnyLab(mochi3dRun: Mochi3DRun? = null, voiceTest: Boolean = false) {
     // The speed test takes the whole screen, and the bunny's frame loop stops while it runs, so it doesn't skew the timing.
     var speedTest by remember { mutableStateOf(false) }
     if (speedTest) {
@@ -106,6 +110,19 @@ private fun BunnyLab(mochi3dRun: Mochi3DRun? = null) {
     var in3d by remember { mutableStateOf(true) }
     var turn by remember { mutableFloatStateOf(0f) }
     var lastTouch by remember { mutableStateOf("none") }
+    // Her voice, as on her screen: the brain held open while the lab shows.
+    val voice = remember { LabVoice(context) }
+    val voiceScope = rememberCoroutineScope()
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        voice.open()
+        onDispose { voice.close() }
+    }
+    LaunchedEffect(voiceTest) {
+        if (!voiceTest) return@LaunchedEffect
+        val t = SystemClock.elapsedRealtime()
+        while (!app.pocketcalc.pet.PetModelHost.loaded && SystemClock.elapsedRealtime() - t < 90_000) kotlinx.coroutines.delay(200)
+        voice.ten(motion, mochi3d)
+    }
     // Moves at a quarter speed, to look at them closely.
     var slowMotion by remember { mutableStateOf(false) }
     // The phone's tilt, faked for the emulator: sideways gravity, or null to use the real sensor.
@@ -170,6 +187,9 @@ private fun BunnyLab(mochi3dRun: Mochi3DRun? = null) {
         if (in3d && mochi3d.failed == null) {
             Mochi3D(mochi3d, Modifier.fillMaxSize())
             Mochi3DEffects(mochi3d, motion.pose, Modifier.fillMaxSize())
+        }
+        if (voice.said.isNotEmpty()) {
+            Text(voice.said.take(voice.shown), color = Ink, fontSize = 14.sp, modifier = Modifier.align(Alignment.TopCenter).padding(8.dp).background(Panel).padding(8.dp))
         }
         Canvas(
             Modifier
@@ -283,6 +303,16 @@ private fun BunnyLab(mochi3dRun: Mochi3DRun? = null) {
                     "hiding" to { motion.hidingSomething = !motion.hidingSomething },
                     "reset" to { motion.reset() },
                 ),
+            )
+            Label("Her voice: ${voice.info}")
+            Buttons(
+                listOf(
+                    "fed" to app.pocketcalc.pet.PetCue.FED, "hugged" to app.pocketcalc.pet.PetCue.HUGGED,
+                    "poked" to app.pocketcalc.pet.PetCue.POKED, "message" to app.pocketcalc.pet.PetCue.MESSAGE_RECEIVED,
+                    "sos" to app.pocketcalc.pet.PetCue.SOS_RECEIVED,
+                ).map { (label, cue) ->
+                    label to { if (!voice.busy) voiceScope.launch { voice.say(cue, if (cue == app.pocketcalc.pet.PetCue.SOS_RECEIVED) app.pocketcalc.pet.By.PARTNER else app.pocketcalc.pet.By.YOU, motion, mochi3d) } }
+                } + ("10 replies" to { if (!voice.busy) voiceScope.launch { voice.ten(motion, mochi3d) } }),
             )
             Label("3D physics: ${mochi3d.actor.physics.body.state.name.lowercase()}${if (mochi3d.actor.physics.dizzy > 0f) ", dizzy" else ""}${if (mochi3d.actor.physics.asleep) ", springs asleep" else ""} · last touch: $lastTouch")
             Text("Pick her up: hold her a moment, then move (or flick her). Let go to drop or throw.", color = Ink, fontSize = 12.sp)

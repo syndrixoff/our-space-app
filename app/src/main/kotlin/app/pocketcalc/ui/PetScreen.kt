@@ -1,5 +1,11 @@
 package app.pocketcalc.ui
 
+import androidx.compose.runtime.DisposableEffect
+import app.pocketcalc.pet.Heard
+import app.pocketcalc.pet.SosCalm
+import app.pocketcalc.pet.PetModelHost
+import app.pocketcalc.pet.PetPrompt
+import app.pocketcalc.pet.PetTalk
 import app.pocketcalc.ui.theme.press
 import app.pocketcalc.pet.Daylight
 import app.pocketcalc.ui.theme.Hand
@@ -155,6 +161,8 @@ import kotlinx.coroutines.withContext
 
 private val Card = Palette.Glass
 private const val DOUBLE_TAP_MS = 320L
+/** Her words appear this fast, one character at a time (her mouth moves meanwhile). */
+private const val TYPE_MS = 35L
 /** Her screen's frame pacing: 60 a second while something's happening, 30 while she's idle (a little slack each). */
 private const val BUSY_FRAME_NS = 14_700_000L
 private const val IDLE_FRAME_NS = 31_000_000L
@@ -176,7 +184,12 @@ fun PetScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val zone = remember { ZoneId.systemDefault() }
+    // Her move for each event comes from the built-in lines at once; her words from the AI brain (PetTalk), or
+    // built-in lines when it's slow, missing or failing.
     val brain: PetVoice = remember { RuleBrain() }
+    var talk by remember { mutableStateOf<PetTalk?>(null) }
+    DisposableEffect(Unit) { onDispose { talk?.close() } }
+    var bubbleShown by remember { mutableIntStateOf(Int.MAX_VALUE) }
     val bunny = remember { runCatching { Bunny.load(context) }.getOrNull() }
     var messenger by remember { mutableStateOf<Messenger?>(null) }
     var pet by remember { mutableStateOf<PetState?>(null) }
@@ -246,8 +259,8 @@ fun PetScreen(onBack: () -> Unit) {
     fun petHeight() = minOf(with(density) { PetHeight.toPx() }, ground(0f).y * 0.6f) * (pet?.stage?.scale ?: 1f)
 
     fun float(emoji: String, count: Int = 1, rise: Float = 0.5f, life: Long = 1400) {
-        // Floating things are animation too: none while she holds still.
-        if (motion.still) return
+        // Floating things are animation too: none while she holds still, nor while she's calm after an SOS.
+        if (motion.still || SosCalm.active()) return
         val w = area.width.toFloat()
         val g = ground(w)
         val h = petHeight()
@@ -260,6 +273,7 @@ fun PetScreen(onBack: () -> Unit) {
 
     /** Hearts thrown up from her chest. */
     fun hearts() {
+        if (SosCalm.active()) return
         val w = area.width.toFloat()
         val g = ground(w)
         fountain.burst(canvasAt + Offset(g.x, g.y - petHeight() * 0.42f), count = 6, power = 1.25f)
@@ -273,6 +287,8 @@ fun PetScreen(onBack: () -> Unit) {
     }
 
     fun react(anim: Anim) {
+        // After an SOS she's calm and plain: nothing playful.
+        if (SosCalm.active() && !SosCalm.allows(anim)) return
         // In 3D, jump, wave, eat, sleep and dance come from her own clips; everything else from the 2D engine.
         mochi3d.play(anim, motion)
         when (anim) {
@@ -282,11 +298,19 @@ fun PetScreen(onBack: () -> Unit) {
         }
     }
 
-    // The bubble clears itself, so the screen doesn't have to check the time every frame.
+    // The bubble types itself out while her mouth moves, then clears itself, so the screen doesn't have to check the
+    // time every frame.
     fun showBubble(text: String, millis: Long) {
         bubble = text
+        bubbleShown = 0
         bubbleJob?.cancel()
         bubbleJob = scope.launch {
+            val typing = (text.length * TYPE_MS).toInt().coerceAtMost(2_500)
+            motion.talk(typing)
+            while (bubbleShown < text.length) {
+                delay(TYPE_MS)
+                bubbleShown = (bubbleShown + (text.length * TYPE_MS / typing.coerceAtLeast(1)).toInt().coerceAtLeast(1)).coerceAtMost(text.length)
+            }
             delay(millis)
             bubble = null
         }
@@ -294,13 +318,33 @@ fun PetScreen(onBack: () -> Unit) {
 
     fun speak(cue: PetCue, by: By) {
         val state = pet ?: return
+        val hour = LocalTime.now().hour
+        // Her body reacts at once, with the built-in move for this event.
+        val now = brain.react(state, cue, by, hour, recent.toList())
+        // A rare moment is worth seeing through: her reaction doesn't cut it short.
+        if (!motion.inRareMoment) react(now.anim)
+        val voice = talk
+        if (voice == null) {
+            showBubble(if (now.emote.isEmpty()) now.say else "${now.say} ${now.emote}", 3_500)
+            return
+        }
+        // The words come when they're ready: the brain's, or a built-in line after 4 s (never the brain on SOS).
         scope.launch {
-            val reply = withContext(Dispatchers.Default) { brain.react(state, cue, by, LocalTime.now().hour, recent.toList()) }
+            val names = runCatching { withContext(Dispatchers.IO) { Session.pet(context).names } }.getOrDefault(Names(null, null))
+            val online = if (runCatching { withContext(Dispatchers.IO) { messenger?.status()?.partnerOnline } }.getOrNull() == true) "both" else "you"
+            val heard = Heard(cue.id, by.id, System.currentTimeMillis(), state, Names(names.you, names.partner ?: partnerName), online)
+            val keeper = runCatching { withContext(Dispatchers.IO) { Session.pet(context) } }.getOrNull()
+            val spoken = runCatching { withContext(voice.dispatcher) { voice.line(heard, keeper) } }.getOrNull()
+            val reply = spoken?.reply
+            if (reply == null) {
+                // Nothing fits: she keeps her move and stays quiet.
+                return@launch
+            }
             showBubble(if (reply.emote.isEmpty()) reply.say else "${reply.say} ${reply.emote}", 3_500)
             recent.addLast(reply.say)
             while (recent.size > 3) recent.removeFirst()
-            // A rare moment is worth seeing through: her reply doesn't cut it short.
-            if (!motion.inRareMoment) react(reply.anim)
+            // If the brain chose a different move and she's done with the first, she does that one too.
+            Anim.of(reply.anim)?.let { a -> if (a != now.anim && motion.playing == null && !motion.inRareMoment) react(a) }
         }
     }
 
@@ -314,7 +358,7 @@ fun PetScreen(onBack: () -> Unit) {
 
     /** Any interaction may become one of her rare moments instead of the [usual] move (or none). */
     fun move(usual: Anim?) {
-        val rare = whims.rareMoment()
+        val rare = if (SosCalm.active()) null else whims.rareMoment()
         when {
             rare != null -> motion.play(rare)
             usual != null -> react(usual)
@@ -384,6 +428,9 @@ fun PetScreen(onBack: () -> Unit) {
     // Hidden, nothing runs and her clock stops, so she carries on where she was.
     LaunchedEffect(lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            // Her brain is wanted while her screen shows; it's let go a minute after it goes (PetModelHost).
+            PetModelHost.open(context)
+            try {
             var last = -1L
             var lastZ = 0L
             var moodCheckedAt = -10_000L
@@ -422,7 +469,8 @@ fun PetScreen(onBack: () -> Unit) {
                     moodCheckedAt = now
                     pet?.mood(LocalTime.now().hour)?.let { mood ->
                         sleepy = mood == Mood.SLEEPY
-                        feel(motion, mood)
+                        // After an SOS she's calm, whatever her mood.
+                        feel(motion, if (SosCalm.active()) Mood.CALM else mood)
                     }
                 }
                 if (sleepy && now - lastZ > 2_500) {
@@ -434,9 +482,12 @@ fun PetScreen(onBack: () -> Unit) {
                 val state = pet
                 if (state != null && now >= nextIdleAt) {
                     val hour = LocalTime.now().hour
-                    motion.startIdle(whims.idle(hour, state.energy, state.mood(hour)))
+                    motion.startIdle(if (SosCalm.active()) null else whims.idle(hour, state.energy, state.mood(hour)))
                     nextIdleAt = now + whims.idleMillis()
                 }
+            }
+            } finally {
+                PetModelHost.close()
             }
         }
     }
@@ -447,7 +498,10 @@ fun PetScreen(onBack: () -> Unit) {
         reload()
         reloadNames()
         in3d = runCatching { withContext(Dispatchers.IO) { Session.pet(context).in3d } }.getOrDefault(false)
-        speak(PetCue.OPENED_APP, By.YOU)
+        talk = runCatching { withContext(Dispatchers.IO) { PetTalk(PetPrompt.load(context), zone) } }.getOrNull()
+        // Opened soon after an SOS: she says so, plainly; otherwise hello.
+        val sos = SosCalm.last
+        if (SosCalm.active() && sos != null) speak(sos, if (sos == PetCue.SOS_SENT) By.YOU else By.PARTNER) else speak(PetCue.OPENED_APP, By.YOU)
         // Changes from either phone, and a gentle refresh for time passing.
         launch { chat.pet.collect { reload() } }
         launch { chat.shared.collect { reloadNotes() } }
@@ -694,7 +748,7 @@ fun PetScreen(onBack: () -> Unit) {
 
                             // Only in 3D can she be picked up and thrown.
                             override fun pick(at: Offset): Boolean {
-                                if (!(in3d && mochi3d.ready) || motion.still) return false
+                                if (!(in3d && mochi3d.ready) || motion.still || SosCalm.active()) return false
                                 if (!mochi3d.grab(at.x, at.y)) return false
                                 showFace(BunnyFace.SURPRISED, 60_000)
                                 return true
@@ -796,7 +850,7 @@ fun PetScreen(onBack: () -> Unit) {
             }
             // What she says; while something's hidden with her for you, and she has nothing else to say, she hints at it.
             val says = bubble ?: if (notes.forMe != null && !revealing) "Psst. I am holding something from $partner." else null
-            says?.let { text -> SpeechBubble(text, colors, Modifier.padding(top = 14.dp).rise(1)) }
+            says?.let { text -> SpeechBubble(if (text == bubble) text.take(bubbleShown) else text, colors, Modifier.padding(top = 14.dp).rise(1)) }
             Spacer(Modifier.weight(1f))
 
             Column(
