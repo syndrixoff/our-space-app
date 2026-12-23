@@ -147,7 +147,7 @@ object Calls {
         }
         synchronized(this) {
             if (id != callId) {
-                runCatching { stream.socket.close() }
+                stream.close()
                 return
             }
             session = call

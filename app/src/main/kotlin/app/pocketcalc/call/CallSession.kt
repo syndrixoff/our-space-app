@@ -47,11 +47,10 @@ class CallSession(
 
     /** Runs the call on this thread until either side hangs up or the connection drops. */
     fun run() {
-        stream.socket.soTimeout = SILENCE_TIMEOUT_MS
-        stream.socket.tcpNoDelay = true
+        stream.timeoutMs = SILENCE_TIMEOUT_MS
         // A small buffer to Tor: when the line can't keep up, sending blocks (and we skip audio) instead of
         // seconds of speech queueing up.
-        runCatching { stream.socket.sendBufferSize = SEND_BUFFER }
+        runCatching { stream.sendBuffer(SEND_BUFFER) }
         audio.start()
         thread(name = "call-ping", isDaemon = true) {
             while (!closed) {
@@ -85,7 +84,7 @@ class CallSession(
         runCatching { send(BYE, ByteArray(0)) }
         closed = true
         audio.stop()
-        runCatching { stream.socket.close() }
+        stream.close()
     }
 
     private fun queueAudio(packet: ByteArray) {

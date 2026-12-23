@@ -1,7 +1,12 @@
 package app.pocketcalc.transport
 
 import android.content.Context
+import android.net.LocalServerSocket
+import android.net.LocalSocket
+import android.net.LocalSocketAddress
 import android.os.Process
+import android.system.Os
+import android.system.OsConstants
 import android.os.SystemClock
 import app.pocketcalc.BuildConfig
 import android.util.Log
@@ -18,12 +23,6 @@ import java.io.InputStream
 import java.io.InputStreamReader
 import java.io.OutputStream
 import java.io.OutputStreamWriter
-import java.net.InetAddress
-import java.net.InetSocketAddress
-import java.net.ServerSocket
-import java.net.Socket
-import javax.net.ssl.SSLSocket
-import javax.net.ssl.SSLSocketFactory
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.SynchronousQueue
@@ -34,6 +33,10 @@ import java.util.concurrent.TimeUnit
  * The app's own Tor, as in Crypto Pigeon: an app-owned `libtor` process controlled over a
  * cookie-authenticated control port, a persistent v3 onion service for receiving, and SOCKS
  * (with the onion name sent as a domain, never through system DNS) for sending.
+ *
+ * None of it listens on the network, not even loopback: the SOCKS and control ports and the onion service's inbox
+ * are Unix sockets in Tor's own folder (private to this app), so no other app on the phone can find them, connect
+ * to them, or learn from them that Tor runs here.
  *
  * Incoming requests must be signed by the pinned partner's device key ([PeerAuth]), fall inside the
  * clock window, carry a nonce never seen before ([NonceJournal]) and stay under rate limits;
@@ -76,7 +79,23 @@ class TorTransport(
     }
 
     /** A raw two-way connection to or from the partner's onion service, for a call. */
-    class Stream(val socket: Socket, val input: InputStream, val output: OutputStream)
+    class Stream(private val socket: LocalSocket, val input: InputStream, val output: OutputStream) : Closeable {
+        /** A read that waits longer than this fails (0: forever). */
+        var timeoutMs: Int
+            get() = socket.soTimeout
+            set(value) {
+                socket.soTimeout = value
+            }
+
+        /** Keeps little queued on the way to Tor, so a call's audio doesn't fall behind. */
+        fun sendBuffer(bytes: Int) {
+            socket.sendBufferSize = bytes
+        }
+
+        override fun close() {
+            runCatching { socket.close() }
+        }
+    }
 
     private class Pinned(val key: ByteArray) {
         val limit = RateBucket(System::currentTimeMillis, burst = 64, perSecond = 32)
@@ -91,13 +110,16 @@ class TorTransport(
     // Kept-open connections each hold a thread, so a full pool refuses new ones instead of queueing them forever.
     private val inbound = ThreadPoolExecutor(1, MAX_INBOUND, 60, TimeUnit.SECONDS, SynchronousQueue())
     private val monitor = Executors.newSingleThreadScheduledExecutor()
-    private val server = ServerSocket(0, 16, InetAddress.getByName(LOOPBACK))
-    private val socksPort = freePort()
-    private val controlPort = freePort()
+    // The Unix sockets, in Tor's folder (0700, this app's alone).
+    private val socksPath = File(dir, "socks")
+    private val controlPath = File(dir, "control")
+    private val inboxPath = File(dir, "inbox")
+    private var binder: LocalSocket? = null
+    private var server: LocalServerSocket? = null
 
     @Volatile private var closed = false
     @Volatile private var process: java.lang.Process? = null
-    private var control: Socket? = null
+    private var control: LocalSocket? = null
     private var controlIn: BufferedReader? = null
     private var controlOut: BufferedWriter? = null
 
@@ -114,6 +136,7 @@ class TorTransport(
     val ready: Boolean get() = !closed && bootstrap == 100 && circuit && published && onion.isNotEmpty()
 
     fun start() {
+        openInbox()
         Thread(::acceptLoop, "onion-accept").apply { isDaemon = true }.start()
         monitor.execute {
             try {
@@ -136,15 +159,39 @@ class TorTransport(
         pinned.remove(partnerDeviceId)
     }
 
+    /** The onion service's inbox: a Unix socket bound in Tor's folder, which only this app (and its Tor) can reach. */
+    private fun openInbox() {
+        dir.mkdirs()
+        inboxPath.delete()
+        val socket = LocalSocket(LocalSocket.SOCKET_STREAM)
+        socket.bind(LocalSocketAddress(inboxPath.absolutePath, LocalSocketAddress.Namespace.FILESYSTEM))
+        binder = socket
+        server = LocalServerSocket(socket.fileDescriptor)
+    }
+
+    private fun connectTo(path: File): LocalSocket {
+        val socket = LocalSocket(LocalSocket.SOCKET_STREAM)
+        try {
+            socket.connect(LocalSocketAddress(path.absolutePath, LocalSocketAddress.Namespace.FILESYSTEM))
+            return socket
+        } catch (failed: IOException) {
+            runCatching { socket.close() }
+            throw failed
+        }
+    }
+
     private fun launch() {
         check(binary.canExecute()) { "tor executable missing" }
         dir.mkdirs()
+        // Left over from a Tor that didn't exit cleanly: Tor won't bind over them.
+        socksPath.delete()
+        controlPath.delete()
         val cookie = File(dir, "control.cookie")
         val args = listOf(
             binary.absolutePath,
             "--DataDirectory", dir.absolutePath,
-            "--SocksPort", "$LOOPBACK:$socksPort",
-            "--ControlPort", "$LOOPBACK:$controlPort",
+            "--SocksPort", "unix:${socksPath.absolutePath}",
+            "--ControlPort", "unix:${controlPath.absolutePath}",
             "--CookieAuthentication", "1",
             "--CookieAuthFile", cookie.absolutePath,
             // Tor exits by itself if the app's process dies, so it never lingers unattended.
@@ -154,15 +201,14 @@ class TorTransport(
         )
         process = ProcessBuilder(args).redirectErrorStream(true).redirectOutput(File("/dev/null")).start()
 
-        var socket: Socket? = null
+        var socket: LocalSocket? = null
         for (attempt in 0 until 100) {
             if (closed) return
             try {
                 if (!cookie.isFile) throw IOException("no cookie yet")
-                socket = Socket().apply { connect(InetSocketAddress(LOOPBACK, controlPort), 500) }
+                socket = connectTo(controlPath)
                 break
             } catch (notYet: IOException) {
-                socket?.close()
                 socket = null
                 Thread.sleep(200)
             }
@@ -177,7 +223,7 @@ class TorTransport(
         command("AUTHENTICATE " + cookieBytes.joinToString("") { "%02x".format(it) })
         cookieBytes.fill(0)
         command("SETEVENTS STATUS_CLIENT HS_DESC CIRC NETWORK_LIVENESS")
-        val answer = command("ADD_ONION ${savedOnionKey ?: "NEW:ED25519-V3"} Port=80,$LOOPBACK:${server.localPort}")
+        val answer = command("ADD_ONION ${savedOnionKey ?: "NEW:ED25519-V3"} Port=80,unix:${inboxPath.absolutePath}")
         val address = answer.firstNotNullOfOrNull { it.removePrefix("250-ServiceID=").takeIf { id -> id != it } }?.plus(".onion")
         check(address != null && ONION.matches(address)) { "tor gave no onion address" }
         if (savedOnionKey == null) {
@@ -255,10 +301,14 @@ class TorTransport(
     }
 
     /** An open connection to the partner's onion service, reused so a message needs no new circuit or stream. */
-    private class Link(val host: String, val socket: Socket) : Closeable {
-        val input = BufferedInputStream(socket.getInputStream())
-        val output: OutputStream = socket.getOutputStream()
+    private class Link(val host: String, val socket: LocalSocket) : Closeable {
+        val input = BufferedInputStream(socket.inputStream)
+        val output: OutputStream = socket.outputStream
+        @Volatile var closed = false
+            private set
+
         override fun close() {
+            closed = true
             runCatching { socket.close() }
         }
     }
@@ -304,7 +354,8 @@ class TorTransport(
         val link = connect(onionHost, timeoutMs)
         try {
             exchange(link, path, body)
-            if (link.socket.isClosed) throw IOException("partner refused the stream")
+            // (A LocalSocket can't say whether it's closed: the link keeps its own flag.)
+            if (link.closed) throw IOException("partner refused the stream")
             return Stream(link.socket, link.input, link.output)
         } catch (failed: IOException) {
             link.close()
@@ -313,14 +364,12 @@ class TorTransport(
     }
 
     private fun connect(onionHost: String, timeoutMs: Int): Link {
-        val socket = Socket()
+        val socket = connectTo(socksPath)
         try {
-            socket.connect(InetSocketAddress(LOOPBACK, socksPort), 5000)
             socket.soTimeout = timeoutMs
-            socket.tcpNoDelay = true
             return Link(onionHost, socket).also { socks(it.input, it.output, onionHost) }
         } catch (failed: IOException) {
-            socket.close()
+            runCatching { socket.close() }
             throw failed
         }
     }
@@ -346,7 +395,7 @@ class TorTransport(
     }
 
     private fun keep(link: Link) {
-        if (closed || link.socket.isClosed) return link.close()
+        if (closed || link.closed) return link.close()
         synchronized(links) { links.put(link.host, link) }?.close()
     }
 
@@ -363,20 +412,20 @@ class TorTransport(
      */
     fun fetch(host: String, path: String, maxBytes: Int, userAgent: String): ByteArray {
         if (!ready) throw IOException("tor not ready")
-        val raw = Socket()
+        val raw = connectTo(socksPath)
         try {
-            raw.connect(InetSocketAddress(LOOPBACK, socksPort), 5000)
             raw.soTimeout = FETCH_TIMEOUT_MS
-            socks(BufferedInputStream(raw.getInputStream()), raw.getOutputStream(), host, 443)
-            val tls = (SSLSocketFactory.getDefault() as SSLSocketFactory).createSocket(raw, host, 443, true) as SSLSocket
-            tls.sslParameters = tls.sslParameters.apply { endpointIdentificationAlgorithm = "HTTPS" }
-            tls.startHandshake()
+            val rawIn = BufferedInputStream(raw.inputStream)
+            socks(rawIn, raw.outputStream, host, 443)
+            // TLS by hand (TlsStreams): no SSLSocket can sit on a Unix socket. Same checks: a trusted chain for [host].
+            val tls = TlsStreams(host, 443, rawIn, raw.outputStream)
+            tls.handshake()
             // HTTP/1.0: the reply is the plain body, ending when the server closes the connection.
-            tls.outputStream.apply {
+            tls.output.apply {
                 write("GET $path HTTP/1.0\r\nHost: $host\r\nUser-Agent: $userAgent\r\nAccept: image/png\r\n\r\n".toByteArray(Charsets.US_ASCII))
                 flush()
             }
-            val input = BufferedInputStream(tls.inputStream)
+            val input = BufferedInputStream(tls.input)
             val status = line(input) ?: throw EOFException()
             if (!status.matches(Regex("HTTP/1\\.[01] 200 .*"))) throw IOException("fetch refused: ${status.take(16)}")
             val length = headers(input)["content-length"]?.toIntOrNull()
@@ -417,9 +466,10 @@ class TorTransport(
     }
 
     private fun acceptLoop() {
+        val listening = server ?: return
         while (!closed) {
             val socket = try {
-                server.accept()
+                listening.accept()
             } catch (stopped: IOException) {
                 return
             }
@@ -431,13 +481,12 @@ class TorTransport(
         }
     }
 
-    private fun serve(socket: Socket) {
+    private fun serve(socket: LocalSocket) {
         socket.use { client ->
             try {
                 client.soTimeout = FIRST_REQUEST_TIMEOUT_MS
-                client.tcpNoDelay = true
-                val input = BufferedInputStream(client.getInputStream())
-                val output = client.getOutputStream()
+                val input = BufferedInputStream(client.inputStream)
+                val output = client.outputStream
                 // Every request is authenticated on its own; the connection stays open only after one succeeds.
                 while (!closed) {
                     val first = line(input) ?: return
@@ -497,7 +546,11 @@ class TorTransport(
         closed = true
         bootstrap = 0
         onion = ""
-        runCatching { server.close() }
+        // A blocked accept() doesn't wake on close() alone: shut the listening socket down first.
+        binder?.let { b -> runCatching { Os.shutdown(b.fileDescriptor, OsConstants.SHUT_RDWR) } }
+        runCatching { server?.close() }
+        runCatching { binder?.close() }
+        inboxPath.delete()
         runCatching { control?.close() }
         process?.let { tor ->
             tor.destroy()
@@ -522,10 +575,7 @@ class TorTransport(
         // On an open connection the answer comes in a second or two, even on mobile data; 5 s means the circuit is gone.
         const val REUSED_TIMEOUT_MS = 5_000
         const val FETCH_TIMEOUT_MS = 30_000
-        const val LOOPBACK = "127.0.0.1"
         val ONION = Regex("[a-z2-7]{56}\\.onion")
-
-        fun freePort(): Int = ServerSocket(0, 1, InetAddress.getByName(LOOPBACK)).use { it.localPort }
 
         fun line(input: InputStream): String? {
             val out = ByteArrayOutputStream()

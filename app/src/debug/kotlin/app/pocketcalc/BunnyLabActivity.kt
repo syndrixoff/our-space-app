@@ -81,6 +81,8 @@ class BunnyLabActivity : ComponentActivity() {
         // --ei soak 600: for that many seconds, logs the 3D numbers once a minute (logcat, MochiSoak; numbers only).
         val soak = intent.getIntExtra("soak", 0)
         val batteryTest = intent.getBooleanExtra("battery", false)
+        // --ez tortest true: the Tor transport end to end on this phone (TorSelfTest.kt).
+        if (intent.getBooleanExtra("tortest", false) && savedInstanceState == null) TorSelfTest.run(applicationContext)
         val run = if (intent.getStringExtra("run") == "mochi3d") {
             Mochi3DRun(intent.getBooleanExtra("brain", false), intent.getBooleanExtra("talk", false), intent.getIntExtra("seconds", 60), auto = true, intent.getIntExtra("maxfps", 60))
         } else null
