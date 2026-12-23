@@ -106,6 +106,8 @@ private fun BunnyLab(mochi3dRun: Mochi3DRun? = null) {
     var in3d by remember { mutableStateOf(true) }
     var turn by remember { mutableFloatStateOf(0f) }
     var lastTouch by remember { mutableStateOf("none") }
+    // Moves at a quarter speed, to look at them closely.
+    var slowMotion by remember { mutableStateOf(false) }
     // The phone's tilt, faked for the emulator: sideways gravity, or null to use the real sensor.
     var labTilt by remember { mutableStateOf<Float?>(null) }
     LaunchedEffect(mochi3d) {
@@ -131,7 +133,7 @@ private fun BunnyLab(mochi3dRun: Mochi3DRun? = null) {
                 val nanos = withFrameNanos { it }
                 if (last >= 0) {
                     val dt = nanos - last
-                    motion.advance(dt / 1_000_000_000f)
+                    motion.advance(dt / 1_000_000_000f * if (slowMotion) 0.25f else 1f)
                     if (dt > worst) worst = dt
                     frames++
                 }
@@ -160,7 +162,7 @@ private fun BunnyLab(mochi3dRun: Mochi3DRun? = null) {
         val mode = when {
             !in3d -> "2D"
             mochi3d.failed != null -> "3D unavailable (${mochi3d.failed}), 2D"
-            mochi3d.ready -> "3D ${mochi3d.stats.fpsNow} fps"
+            mochi3d.ready -> "3D ${mochi3d.stats.fpsNow} fps, touch to frame ${"%.0f".format(mochi3d.reactionMs)} ms (slowest ${"%.0f".format(mochi3d.slowestReactionMs)})"
             else -> "3D starting"
         }
         Text("Bunny lab   $mode   $fps fps   slowest frame ${"%.1f".format(slowest)} ms", color = Ink, fontSize = 13.sp, modifier = Modifier.padding(8.dp))
@@ -265,6 +267,7 @@ private fun BunnyLab(mochi3dRun: Mochi3DRun? = null) {
 
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Buttons(listOf("Speed test" to { speedTest = true }, (if (in3d) "show 2D" else "show 3D") to { in3d = !in3d }, "face us" to { turn = 0f }, "3D test" to { testing3d = true }))
+            Buttons(listOf((if (slowMotion) "normal speed" else "slow motion") to { slowMotion = !slowMotion }))
             Label("Moves")
             Buttons(Anim.entries.map { it.id to { if (in3d) mochi3d.play(it, motion) else motion.play(it) } })
             Label("Rare moments")

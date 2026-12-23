@@ -336,7 +336,8 @@ class MochiActor(private val random: Random = Random.Default) {
     }
 
     /** A flick to one ear ([right] is the art's right: her left), as when a finger lands on it. */
-    fun flickEar(right: Boolean, amount: Float = 1f) {
+    fun flickEar(right: Boolean, strength: Float = 1f) {
+        val amount = strength * (0.8f + random.nextFloat() * 0.4f)
         physics.wake()
         val first = if (right) 3 else 0
         val sign = if (right) -1f else 1f
@@ -346,7 +347,8 @@ class MochiActor(private val random: Random = Random.Default) {
     }
 
     /** A poke: she squashes in, and everything soft on her jiggles. */
-    fun jiggle(amount: Float = 1f) {
+    fun jiggle(strength: Float = 1f) {
+        val amount = strength * (0.8f + random.nextFloat() * 0.4f)
         physics.wake()
         physics.body.bump(-0.9f * amount)
         for (b in physics.all) b.vx += (random.nextFloat() - 0.5f) * 3f * amount

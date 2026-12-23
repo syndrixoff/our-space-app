@@ -25,8 +25,8 @@ upgrade, no custom materials, no physics engine, no fur.
 | 2 Alive | done (emulator) | see git log |
 | 3 Physics | done (emulator) | see git log |
 | 4 Faces | done (emulator) | see git log |
-| 5 Reactions | in progress | |
-| 6 Her voice | | |
+| 5 Reactions | done (emulator) | see git log |
+| 6 Her voice | in progress | |
 | 7 Final check | | |
 | Ball (only if all works) | | |
 
@@ -97,6 +97,18 @@ Load to first frame 0.3-0.5 s. 3D adds ~100 MB PSS.
   sleepy 0.55 + droop, sad droop 1 + 0.7; 3D springs bounce 1.35 excited, 0.7 sleepy, 0.75 sad.
 - Effects over her face (ui/Mochi3DEffects.kt), placed from her head bone each frame: deeper blush (shy, loving,
   holding), beating heart eyes (loving), falling tears (sad), circling stars (dizzy).
+
+## Phase 5 notes
+
+- All 15 AI animation names work in 3D: clips for jump, wave, eat, sleep, dance (speed varied 0.9-1.1, sleep 0.6-0.8);
+  the other 10 built live from BunnyMotion's moves + physics + face shapes + effects. Spin is a real 3D turn.
+  A contact sheet of all 15 was checked on the emulator. Fixed: a live move now takes over from a running clip.
+- Touch (ui/PetTouch.kt, same code on Mochi's screen and in Bunny lab): head tap (pat), stroke, belly tickle (3 quick
+  back-and-forths), poke (belly/feet tap), ear touch (3D ear flick), hold to hug, pick up and drag, throw. Each touch
+  stops any clip and reacts on the next frame: touch to frame 22 ms, slowest 31 ms over 10 taps (emulator).
+- Every reaction varies: BunnyMotion's pace/size/mirror, clip speed, ear flick and jiggle strength (0.8-1.2).
+- Touch never waits for the AI (it's not connected to touches at all; phase 6 keeps it that way).
+- Bunny lab: slow motion (quarter speed) to look at moves closely.
 
 ## Still needs testing on the phone
 

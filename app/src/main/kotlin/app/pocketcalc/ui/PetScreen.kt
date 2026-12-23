@@ -189,6 +189,13 @@ fun PetScreen(onBack: () -> Unit) {
     // and whenever it can't run).
     val mochi3d = remember { Mochi3DState().also { it.actor.pose = motion.pose } }
     var in3d by remember { mutableStateOf(false) }
+    // Landed after a throw: she shakes it off.
+    LaunchedEffect(mochi3d) {
+        mochi3d.actor.onLanded = {
+            motion.showFace(BunnyFace.HAPPY, 800)
+            motion.play(Anim.WIGGLE)
+        }
+    }
     // Her unpredictability: idle activities, rare moments, when she talks.
     val whims = remember { PetWhims() }
     // Kinds of care either of you has ever given her: the first of each always gets a word.

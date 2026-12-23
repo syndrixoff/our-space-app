@@ -174,6 +174,8 @@ class Mochi3DState {
             BunnyActs.face(Move.of(anim))?.let { motion.showFace(it, (seconds * 1000).toInt()) }
             wake((seconds * 1000).toLong())
         } else {
+            // A move built live takes over from any clip she's in.
+            actor.stopClip()
             motion.play(anim)
             wake()
         }
@@ -183,7 +185,15 @@ class Mochi3DState {
     fun touched() {
         actor.stopClip()
         wake()
+        touchedAt = System.nanoTime()
     }
+
+    internal var touchedAt = 0L
+    /** From a finger landing to her next frame on screen, ms: the last one and the slowest so far. */
+    var reactionMs = -1f
+        internal set
+    var slowestReactionMs = 0f
+        internal set
 
     private val scene = FloatArray(3)
 
@@ -407,6 +417,11 @@ internal class Mochi3DView(context: Context, private val glb: ByteBuffer, privat
             stage.engine.flushAndWait()
             state.stats.firstFrameMs = SystemClock.elapsedRealtime() - born
             state.ready = true
+        }
+        if (drawn && state.touchedAt != 0L) {
+            state.reactionMs = (System.nanoTime() - state.touchedAt) / 1e6f
+            state.slowestReactionMs = maxOf(state.slowestReactionMs, state.reactionMs)
+            state.touchedAt = 0L
         }
         if (drawn) {
             lastDraw = frameTimeNanos
