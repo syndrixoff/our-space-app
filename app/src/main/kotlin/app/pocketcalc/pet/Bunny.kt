@@ -3,6 +3,7 @@ package app.pocketcalc.pet
 import android.content.Context
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
@@ -84,6 +85,9 @@ class Bunny private constructor(private val art: SvgArt) {
     private var face = BunnyFace.HAPPY
     private var previousFace = BunnyFace.HAPPY
     private var faceChangedAt = 0L
+
+    /** The head's outline: its largest shape. The blush is clipped to it. */
+    private val headOutline = art["head"].maxBy { it.path.getBounds().let { b -> b.width * b.height } }.path
 
     /** A damped spring for parts that should lag and settle: ears and scarf. Angles in degrees. */
     private class Spring(var angle: Float = 0f, var velocity: Float = 0f) {
@@ -189,8 +193,11 @@ class Bunny private constructor(private val art: SvgArt) {
                     head(input, headLag, nowMs) {
                         drawSvg(art["head"])
                         val glow = (input.blush * face.blush).coerceIn(0f, 2.2f)
-                        scale(1f + (glow - 1f).coerceAtLeast(0f) * 0.25f, pivot = Offset(400f, 506f)) {
-                            drawSvg(art["cheeks"], alpha = glow.coerceAtMost(1f))
+                        // A stronger glow grows the cheeks, but never past the face: they're clipped to the head.
+                        clipPath(headOutline) {
+                            scale(1f + (glow - 1f).coerceAtLeast(0f) * 0.25f, pivot = Offset(400f, 506f)) {
+                                drawSvg(art["cheeks"], alpha = glow.coerceAtMost(1f))
+                            }
                         }
                         // A new face arrives behind a quick blink: the old eyes close, the new ones open.
                         // (Cross-fading two pairs of eyes would leave both half see-through for a moment.)

@@ -25,7 +25,7 @@
 <g id="mouth_worried"><path d="M368 518 Q380 506 392 516 Q400 524 408 516 Q420 506 432 518" fill="none" stroke="#8A4A52" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/></g>
 
 <!-- surprised: round eyes, brows high, an O mouth -->
-<g id="eyes_surprised"><circle cx="296" cy="432" r="40" fill="url(#iris)"/><circle cx="284" cy="416" r="14" fill="#fff"/><circle cx="310" cy="450" r="6" fill="#fff" opacity=".9"/><circle cx="504" cy="432" r="40" fill="url(#iris)"/><circle cx="492" cy="416" r="14" fill="#fff"/><circle cx="518" cy="450" r="6" fill="#fff" opacity=".9"/></g>
+<g id="eyes_surprised"><ellipse cx="296" cy="430" rx="52" ry="66" fill="url(#iris)"/><ellipse cx="280" cy="406" rx="22" ry="26" fill="#fff"/><circle cx="315" cy="452" r="10.5" fill="#fff" opacity=".95"/><circle cx="275" cy="456" r="5" fill="#fff" opacity=".8"/><ellipse cx="504" cy="430" rx="52" ry="66" fill="url(#iris)"/><ellipse cx="488" cy="406" rx="22" ry="26" fill="#fff"/><circle cx="523" cy="452" r="10.5" fill="#fff" opacity=".95"/><circle cx="483" cy="456" r="5" fill="#fff" opacity=".8"/></g>
 <g id="brows_surprised"><path d="M268 324 Q292 306 318 316 M482 316 Q508 306 532 324" fill="none" stroke="#D9A496" stroke-width="8" stroke-linecap="round"/></g>
 <g id="mouth_surprised"><ellipse cx="400" cy="518" rx="17" ry="21" fill="#A53A55"/><ellipse cx="400" cy="530" rx="10" ry="7" fill="#FF8FA3"/></g>
 
@@ -50,9 +50,9 @@
 
 <!-- calm: content, eyes half closed by soft lids, a gentle closed smile -->
 <g id="eyes_calm"><ellipse cx="296" cy="440" rx="45" ry="46" fill="url(#iris)"/><circle cx="312" cy="458" r="7" fill="#fff" opacity=".9"/>
-<path d="M246 440 Q246 380 296 378 Q346 380 346 440 Q296 420 246 440Z" fill="url(#fur)"/><path d="M248 438 Q296 418 344 438" fill="none" stroke="#2B1530" stroke-width="9" stroke-linecap="round"/>
+<path d="M246 438 Q246 378 296 376 Q346 378 346 438 Q296 398 246 438Z" fill="url(#fur)"/><path d="M248 436 Q296 396 344 436" fill="none" stroke="#2B1530" stroke-width="9" stroke-linecap="round"/>
 <ellipse cx="504" cy="440" rx="45" ry="46" fill="url(#iris)"/><circle cx="520" cy="458" r="7" fill="#fff" opacity=".9"/>
-<path d="M454 440 Q454 380 504 378 Q554 380 554 440 Q504 420 454 440Z" fill="url(#fur)"/><path d="M456 438 Q504 418 552 438" fill="none" stroke="#2B1530" stroke-width="9" stroke-linecap="round"/></g>
+<path d="M454 438 Q454 378 504 376 Q554 378 554 438 Q504 398 454 438Z" fill="url(#fur)"/><path d="M456 436 Q504 396 552 436" fill="none" stroke="#2B1530" stroke-width="9" stroke-linecap="round"/></g>
 <g id="mouth_calm"><path d="M356 492 Q364 510 384 504 Q398 500 400 490 Q402 500 416 504 Q436 510 444 492" fill="none" stroke="#8A4A52" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/></g>
 
 <!-- hungry: big eyes looking up, a little open mouth and a drool drop -->
