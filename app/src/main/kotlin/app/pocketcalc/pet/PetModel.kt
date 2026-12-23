@@ -35,11 +35,11 @@ data class Sampling(val temperature: Float, val topP: Float, val topK: Int, val 
  * that its event is still the newest; a newer event marks itself newest and only then calls [cancel]. Whichever
  * order they run in, the stale reply is never generated, and a cancel is never lost to a reset.
  */
-class PetModel private constructor(private var handle: Long) {
+class PetModel private constructor(private var handle: Long, private val sampling: Sampling) : PetGenerator {
     private val lock = Any()
 
     /** The raw reply (JSON), or null if it failed or was cancelled. [prompt] is PetBrain.prompt()'s output. */
-    fun generate(prompt: String, grammar: String, sampling: Sampling, seed: Int): String? {
+    override fun generate(prompt: String, grammar: String, seed: Int): String? {
         val split = prompt.indexOf(USER_TURN)
         require(split > 0) { "not a pet prompt" }
         // The system part is the same every time, so llama.cpp keeps it in its cache and reads only the event.
@@ -55,10 +55,10 @@ class PetModel private constructor(private var handle: Long) {
     }
 
     /** Stops the reply in progress soon (it returns null), and any reply started before [resume]. */
-    fun cancel() = synchronized(lock) { if (handle != 0L) Llama.stop(handle, true) }
+    override fun cancel() = synchronized(lock) { if (handle != 0L) Llama.stop(handle, true) }
 
     /** Lets replies run again after [cancel]. Call on the generating thread, before checking the event is still current. */
-    fun resume() = synchronized(lock) { if (handle != 0L) Llama.stop(handle, false) }
+    override fun resume() = synchronized(lock) { if (handle != 0L) Llama.stop(handle, false) }
 
     /** Timing of the last [generate]. Call on the generating thread. */
     fun lastStats(): ReplyStats? = synchronized(lock) {
@@ -76,7 +76,7 @@ class PetModel private constructor(private var handle: Long) {
     companion object {
         /**
          * Threads llama.cpp uses. Temporary: the Snapdragon 695 has 2 fast cores. Open item: time 2, 4 and 6 on the
-         * phone (PetModelDeviceTest.timing, tools/time_pet_model.sh) and keep the fastest.
+         * phone (tools/pet_phone_tests.sh) and keep the fastest.
          */
         const val THREADS = 2
 
@@ -94,7 +94,7 @@ class PetModel private constructor(private var handle: Long) {
             }
             if (ready != true) return null
             val handle = Llama.load(file.path, sampling.contextSize, threads)
-            return if (handle == 0L) null else PetModel(handle)
+            return if (handle == 0L) null else PetModel(handle, sampling)
         }
     }
 }

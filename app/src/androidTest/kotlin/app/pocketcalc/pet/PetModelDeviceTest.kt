@@ -47,7 +47,7 @@ class PetModelDeviceTest {
         val grammar = PetRules.grammar(prompt.grammar, PetRules.allowed("hugged", time, 30, 70, 80, 40))
         repeat(2) { i ->
             t = SystemClock.elapsedRealtime()
-            val raw = model!!.generate(PetBrain.prompt(prompt.system, input), grammar, prompt.sampling, Random.nextInt())
+            val raw = model!!.generate(PetBrain.prompt(prompt.system, input), grammar, Random.nextInt())
             report("reply_${i}_ms", SystemClock.elapsedRealtime() - t)
             report("reply_$i", raw)
             assertNotNull("no reply", PetBrain.parse(raw ?: ""))
@@ -79,7 +79,7 @@ class PetModelDeviceTest {
         // The first reply after the screen opens also reads the system prompt; it isn't one of the five.
         val cases = CASES.map { it.build(prompt) }
         t = SystemClock.elapsedRealtime()
-        model!!.generate(cases[0].first, cases[0].second, prompt.sampling, Random.nextInt())
+        model!!.generate(cases[0].first, cases[0].second, Random.nextInt())
         report("warmup", "${SystemClock.elapsedRealtime() - t} ms, ${model.lastStats()?.promptTokens} prompt tokens")
 
         val totals = ArrayList<Long>()
@@ -87,7 +87,7 @@ class PetModelDeviceTest {
         val replySpeeds = ArrayList<Double>()
         cases.forEachIndexed { i, (text, grammar) ->
             t = SystemClock.elapsedRealtime()
-            val raw = model.generate(text, grammar, prompt.sampling, Random.nextInt())
+            val raw = model.generate(text, grammar, Random.nextInt())
             val ms = SystemClock.elapsedRealtime() - t
             val s = model.lastStats()!!
             assertTrue("system prompt wasn't cached", s.cached)
