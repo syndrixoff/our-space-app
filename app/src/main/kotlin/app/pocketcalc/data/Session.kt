@@ -9,6 +9,8 @@ import app.pocketcalc.crypto.Crypto
 import app.pocketcalc.location.ShareService
 import app.pocketcalc.chat.Messenger
 import app.pocketcalc.crypto.DeviceKey
+import app.pocketcalc.pet.PetKeeper
+import app.pocketcalc.pet.PetVault
 import java.io.File
 
 /**
@@ -23,6 +25,7 @@ object Session {
     @Volatile private var dataKey: ByteArray? = null
     @Volatile private var store: MessageStore? = null
     @Volatile private var messenger: Messenger? = null
+    @Volatile private var pet: PetKeeper? = null
 
     val isUnlocked: Boolean get() = dataKey != null
 
@@ -72,6 +75,26 @@ object Session {
     /** The chat if it is already running, without starting it. */
     fun running(): Messenger? = messenger
 
+    /**
+     * What the pet keeps about you (memory, nicknames, ratings), in the vault. Only while unlocked; throws if the
+     * vault is locked or can't be read. Slow the first time: call off the main thread.
+     */
+    @Synchronized
+    fun pet(context: Context): PetKeeper = pet ?: PetKeeper(PetInVault(context.applicationContext)).also { pet = it }
+
+    /** Drops the pet's memory and nicknames from RAM: on any lock, quick or full. */
+    @Synchronized
+    fun dropPet() {
+        pet = null
+    }
+
+    /** The vault's database, looked up on every call, so it throws once the vault locks. */
+    private class PetInVault(private val context: Context) : PetVault {
+        override fun read(key: String): String? = store(context).meta(key)
+        override fun write(key: String, value: String) = store(context).setMeta(key, value)
+        override fun delete(key: String) = store(context).deleteMeta(key)
+    }
+
     /** Full Lock: background delivery and Tor stop, the database closes and the key is wiped. */
     @Synchronized
     fun lockFully(context: Context) {
@@ -79,6 +102,7 @@ object Session {
         Calls.hangUp()
         ShareService.stop(context)
         DeliveryService.stop(context)
+        dropPet()
         messenger?.close()
         messenger = null
         store?.close()

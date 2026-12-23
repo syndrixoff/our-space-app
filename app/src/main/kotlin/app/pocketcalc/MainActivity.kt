@@ -294,6 +294,8 @@ class MainActivity : ComponentActivity() {
     private fun lock() {
         // Decrypted photos and voice messages leave memory with the screen that showed them.
         MediaCache.clear()
+        // So does what the pet knows about you; it's read from the vault again after unlock.
+        Session.dropPet()
         unlocked = false
         showingSettings = false
         tab = Tab.CHAT

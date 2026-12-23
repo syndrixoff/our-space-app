@@ -72,6 +72,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import app.pocketcalc.chat.Messenger
 import app.pocketcalc.data.Session
 import app.pocketcalc.pet.Anim
@@ -80,6 +81,8 @@ import app.pocketcalc.pet.Care
 import app.pocketcalc.pet.Eyes
 import app.pocketcalc.pet.Mood
 import app.pocketcalc.pet.Mouth
+import app.pocketcalc.pet.Names
+import app.pocketcalc.pet.PetKeeper
 import app.pocketcalc.pet.PetVoice
 import app.pocketcalc.pet.PetCue
 import app.pocketcalc.pet.PetLogic
@@ -159,6 +162,7 @@ fun PetScreen(onBack: () -> Unit) {
     var touchFaceUntil by remember { mutableLongStateOf(0L) }
     var lastTapAt by remember { mutableLongStateOf(0L) }
     var bubbleJob by remember { mutableStateOf<Job?>(null) }
+    var showingNames by remember { mutableStateOf(false) }
     val textMeasurer = rememberTextMeasurer()
     val view = LocalView.current
 
@@ -536,6 +540,7 @@ fun PetScreen(onBack: () -> Unit) {
 
         Column(Modifier.fillMaxSize().safeDrawingPadding()) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(12.dp)) {
+                Chip("Nicknames") { showingNames = true }
                 Spacer(Modifier.weight(1f))
                 if (state.streak > 0) Chip("\uD83D\uDD25 ${state.streak}") {}
             }
@@ -694,6 +699,68 @@ fun PetScreen(onBack: () -> Unit) {
                 }
                 Text("Tap, double-tap, hold or stroke me!", color = Color.Gray, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
             }
+        }
+        if (showingNames) PetNames(state.name) { showingNames = false }
+    }
+}
+
+/** What the pet calls you two, and "Forget everything". All of it lives in the vault, on this phone only. */
+@Composable
+private fun PetNames(petName: String, onClose: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var you by remember { mutableStateOf("") }
+    var partner by remember { mutableStateOf("") }
+    var loaded by remember { mutableStateOf(false) }
+    var confirming by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf<String?>(null) }
+
+    fun <T> inVault(work: (PetKeeper) -> T, then: (T) -> Unit) {
+        scope.launch {
+            runCatching { withContext(Dispatchers.IO) { work(Session.pet(context)) } }
+                .onSuccess(then)
+                .onFailure { problem = "Couldn't reach the vault. Lock and unlock, then try again." }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        inVault({ it.names }) { names ->
+            you = names.you.orEmpty()
+            partner = names.partner.orEmpty()
+            loaded = true
+        }
+    }
+    Dialog(onDismissRequest = onClose) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.clip(RoundedCornerShape(28.dp)).background(Palette.PlumHigh).border(1.dp, Palette.Stroke, RoundedCornerShape(28.dp)).padding(22.dp),
+        ) {
+            Text("What $petName calls you", color = Palette.Text, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+            Text("Optional. Kept in your vault on this phone only.", color = Palette.TextDim, fontSize = 14.sp)
+            if (loaded) {
+                app.pocketcalc.ui.theme.Field {
+                    PrivateTextField(value = you, onValueChange = { you = it.take(PetLogic.MAX_NAME) }, hint = "Your nickname", modifier = Modifier.fillMaxWidth())
+                }
+                app.pocketcalc.ui.theme.Field {
+                    PrivateTextField(value = partner, onValueChange = { partner = it.take(PetLogic.MAX_NAME) }, hint = "Your partner's nickname", modifier = Modifier.fillMaxWidth())
+                }
+                if (!confirming) {
+                    app.pocketcalc.ui.theme.PrimaryButton("Save", Modifier.fillMaxWidth()) { inVault({ it.names = Names(you, partner) }) { onClose() } }
+                    app.pocketcalc.ui.theme.SecondaryButton("Forget everything", Modifier.fillMaxWidth(), color = Palette.Rose) { confirming = true }
+                } else {
+                    Text(
+                        "$petName forgets what she's learned about you two, the words you taught her, your likes and dislikes, and these nicknames. " +
+                            "She stays your pet, with her level and everything you've done for her.",
+                        color = Palette.Text,
+                        fontSize = 15.sp,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        app.pocketcalc.ui.theme.SecondaryButton("Keep it", Modifier.weight(1f)) { confirming = false }
+                        app.pocketcalc.ui.theme.PrimaryButton("Forget", Modifier.weight(1f)) { inVault({ it.forgetEverything() }) { onClose() } }
+                    }
+                }
+            }
+            problem?.let { Text(it, color = Palette.Rose, fontSize = 14.sp) }
         }
     }
 }

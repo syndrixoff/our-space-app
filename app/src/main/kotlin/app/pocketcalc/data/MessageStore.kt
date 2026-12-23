@@ -80,8 +80,17 @@ class MessageStore private constructor(internal val db: SQLiteDatabase) {
         if (it.moveToFirst()) it.getString(0) else null
     }
 
-    private fun setMeta(key: String, value: String) {
+    /** A small value kept in the encrypted database, or null if none was saved. Throws if the database can't be read. */
+    fun meta(key: String): String? = db.rawQuery("SELECT value FROM meta WHERE key = ?", arrayOf(key)).use {
+        if (it.moveToFirst()) it.getString(0) else null
+    }
+
+    fun setMeta(key: String, value: String) {
         db.insertWithOnConflict("meta", null, ContentValues().apply { put("key", key); put("value", value) }, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun deleteMeta(key: String) {
+        db.delete("meta", "key = ?", arrayOf(key))
     }
 
     private fun query(sql: String, vararg args: String): List<StoredMessage> = db.rawQuery(sql, args).use { cursor ->
