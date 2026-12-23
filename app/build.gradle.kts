@@ -33,6 +33,23 @@ android {
         versionName = "0.1.0"
         // Phones are arm64; x86_64 is only for the emulator.
         ndk { abiFilters += packagedAbis }
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        externalNativeBuild {
+            cmake {
+                // The pet's model is built for phones (debug adds the emulator, below), and always as an optimized
+                // build: a debug llama.cpp is far too slow to judge anything by.
+                abiFilters("arm64-v8a")
+                arguments += "-DCMAKE_BUILD_TYPE=Release"
+            }
+        }
+    }
+
+    // llama.cpp for the pet's model: src/main/cpp.
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.31.6"
+        }
     }
 
     // The release key never lives in the repo: -PreleaseSigning=<path to a .properties file with
@@ -52,6 +69,8 @@ android {
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
+            // The pet's model on the emulator too, to check it works there. Its timings mean nothing for a phone.
+            externalNativeBuild { cmake { abiFilters("x86_64") } }
             // Only for checking UI on a device: build with -PallowScreenshots=true. Never on by default.
             buildConfigField("boolean", "ALLOW_SCREENSHOTS", (findProperty("allowScreenshots") == "true").toString())
         }
@@ -126,4 +145,9 @@ dependencies {
     testImplementation(libs.junit)
     // Android's org.json is a stub on the JVM; the real library lets the import parsers run in unit tests.
     testImplementation(libs.org.json)
+
+    // On-phone checks of the pet's model: timing, memory and sample replies.
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.junit)
+    androidTestImplementation(libs.junit)
 }

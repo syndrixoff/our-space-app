@@ -25,19 +25,19 @@ enum class PetCue(val id: String) {
 /** Who caused the cue. */
 enum class By(val id: String) { YOU("you"), PARTNER("partner"), NONE("none") }
 
-data class PetReply(val say: String, val mood: Mood, val anim: Anim, val emote: String)
+data class PetLine(val say: String, val mood: Mood, val anim: Anim, val emote: String)
 
 /**
  * Gives the pet its voice. [RuleBrain] is built in; an on-device language model can take its place
  * with the same input (state + one cue) and the same reply.
  */
-interface PetBrain {
-    fun react(state: PetState, cue: PetCue, by: By, hour: Int, recent: List<String>): PetReply
+interface PetVoice {
+    fun react(state: PetState, cue: PetCue, by: By, hour: Int, recent: List<String>): PetLine
 }
 
 /** Hand-written lines, picked to fit the cue, who did it and how the pet feels. Never repeats a recent line. */
-class RuleBrain(private val random: Random = Random.Default) : PetBrain {
-    override fun react(state: PetState, cue: PetCue, by: By, hour: Int, recent: List<String>): PetReply {
+class RuleBrain(private val random: Random = Random.Default) : PetVoice {
+    override fun react(state: PetState, cue: PetCue, by: By, hour: Int, recent: List<String>): PetLine {
         val mood = state.mood(hour)
         val (lines, reply) = when (cue) {
             PetCue.FED -> when {
@@ -72,7 +72,7 @@ class RuleBrain(private val random: Random = Random.Default) : PetBrain {
             PetCue.OPENED_APP -> opening(state, mood)
         }
         val fresh = lines.filterNot { it in recent }.ifEmpty { lines }
-        return PetReply(fresh[random.nextInt(fresh.size)], reply.first, reply.second, reply.third)
+        return PetLine(fresh[random.nextInt(fresh.size)], reply.first, reply.second, reply.third)
     }
 
     private fun opening(state: PetState, mood: Mood): Pair<List<String>, Triple<Mood, Anim, String>> = when (mood) {

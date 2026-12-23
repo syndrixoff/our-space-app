@@ -80,7 +80,7 @@ import app.pocketcalc.pet.Care
 import app.pocketcalc.pet.Eyes
 import app.pocketcalc.pet.Mood
 import app.pocketcalc.pet.Mouth
-import app.pocketcalc.pet.PetBrain
+import app.pocketcalc.pet.PetVoice
 import app.pocketcalc.pet.PetCue
 import app.pocketcalc.pet.PetLogic
 import app.pocketcalc.pet.PetState
@@ -123,7 +123,7 @@ fun PetScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val zone = remember { ZoneId.systemDefault() }
-    val brain: PetBrain = remember { RuleBrain() }
+    val brain: PetVoice = remember { RuleBrain() }
     val bunny = remember { runCatching { Bunny.load(context) }.getOrNull() }
     var messenger by remember { mutableStateOf<Messenger?>(null) }
     var pet by remember { mutableStateOf<PetState?>(null) }

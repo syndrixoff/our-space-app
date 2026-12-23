@@ -1,6 +1,7 @@
 .gradle/
 .kotlin/
 build/
+.cxx/
 local.properties
 .idea/
 *.iml
@@ -15,3 +16,6 @@ signing.properties
 *.apk
 *.aab
 .env
+
+# The pet model is ~400 MB and goes onto the phone over adb, never into git.
+*.gguf
