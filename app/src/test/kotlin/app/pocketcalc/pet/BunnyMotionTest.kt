@@ -218,8 +218,15 @@ class BunnyMotionTest {
             m.stroke(5f, 0.2f, 300f)
             m.run(0.3f)
         }
-        // The measuring itself costs a few bytes; 10 s of frames must cost nothing beyond that.
+        for (idle in Idle.entries) {
+            m.startIdle(idle)
+            m.run(0.3f)
+        }
+        // The measuring itself costs a few bytes; 10 s of frames must cost nothing beyond that: a move (varied, so
+        // mirrored or not) and then her idle activity.
         val empty = measure!!().let { start -> measure() - start }
+        m.startIdle(Idle.GROOM)
+        m.play(Anim.DANCE)
         val before = measure()
         for (i in 0 until 600) m.advance(1f / 60)
         val allocated = measure() - before - empty

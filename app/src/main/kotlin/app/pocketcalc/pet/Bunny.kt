@@ -114,6 +114,7 @@ class Bunny private constructor(private val art: SvgArt) {
 
                 withTransform({
                     translate(pose.shiftX, -pose.lift)
+                    rotate(pose.flip, pivot = Offset(400f, 520f))
                     rotate(pose.tilt, pivot = Offset(400f, 835f))
                     scale(pose.squashX * (1f - pose.inhale * 0.006f) * pose.spinX, pose.squashY * (1f + pose.inhale * 0.016f), pivot = Offset(400f, 835f))
                 }) {

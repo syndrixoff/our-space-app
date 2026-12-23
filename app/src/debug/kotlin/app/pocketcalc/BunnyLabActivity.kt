@@ -47,6 +47,8 @@ import app.pocketcalc.pet.BunnyFace
 import app.pocketcalc.pet.BunnyMotion
 import app.pocketcalc.pet.BunnyPart
 import app.pocketcalc.pet.BunnyTuning
+import app.pocketcalc.pet.Idle
+import app.pocketcalc.pet.Rare
 import kotlin.math.abs
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -180,6 +182,10 @@ private fun BunnyLab() {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Label("Moves")
             Buttons(Anim.entries.map { it.id to { motion.play(it) } })
+            Label("Rare moments")
+            Buttons(Rare.entries.map { it.name.lowercase() to { motion.play(it) } })
+            Label("Her own life (any touch pauses it for 8 s)")
+            Buttons(Idle.entries.map { it.name.lowercase() to { motion.startIdle(it) } } + ("none" to { motion.startIdle(null) }))
             Label("Moods")
             Buttons(BunnyFace.entries.map { it.name.lowercase() to { motion.mood = it } })
             Buttons(listOf("droop 0" to { motion.droop = 0f }, "droop 1" to { motion.droop = 1f }, "reset" to { motion.reset() }))

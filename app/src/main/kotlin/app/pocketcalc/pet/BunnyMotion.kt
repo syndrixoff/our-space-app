@@ -14,6 +14,8 @@ class BunnyPose {
     var shiftX = 0f
     /** Whole-body lean over the feet, degrees clockwise. */
     var tilt = 0f
+    /** A whole-body flip around her middle, degrees. */
+    var flip = 0f
     /** 1 facing us, -1 turned round (mirrored), in between while spinning. */
     var spinX = 1f
     var squashX = 1f
@@ -107,7 +109,9 @@ internal object Ch {
     const val EYES_SHUT = 17
     const val MOUTH_OPEN = 18
     const val BLUSH = 19
-    const val COUNT = 20
+    /** A whole-body flip around her middle, degrees (the rare backflip). */
+    const val FLIP = 20
+    const val COUNT = 21
 }
 
 /**
@@ -142,9 +146,20 @@ class BunnyMotion(private val random: Random = Random.Default) {
     private val acting = FloatArray(Ch.COUNT)
     private val from = FloatArray(Ch.COUNT)
     private val planned = FloatArray(Ch.COUNT)
-    private var act: Anim? = null
+    private var act: Move? = null
     private var actStart = 0f
     private var blendStart = -10f
+    // This play's small differences, so no move looks the same twice.
+    private var pace = 1f
+    private var size = 1f
+    private var delay = 0f
+    private var mirror = false
+    // Her own life between moves; a touch quiets it for a while.
+    private var idle: Idle? = null
+    private var idleStart = 0f
+    private var quietUntil = 0f
+    /** What the plan came from last tick: nothing, a move, or an idle activity. A change blends in. */
+    private var source = SOURCE_NONE
 
     private var time = 0f
     private var pending = 0f
@@ -171,14 +186,44 @@ class BunnyMotion(private val random: Random = Random.Default) {
     private var stroking = false
 
     /** The move playing now, or null when she's just being herself. */
-    val playing: Anim? get() = act
+    internal val playing: Move? get() = act
+
+    /** The idle activity she's in (paused while touched), or null. */
+    val idling: Idle? get() = idle
+
+    /** True while one of her rare moments plays: nothing ordinary should cut it short. */
+    val inRareMoment: Boolean get() = (act?.ordinal ?: -1) >= Anim.entries.size
 
     /** Starts a planned move, blending in from wherever she is: a move in progress is interrupted smoothly. */
-    fun play(anim: Anim) {
-        acting.copyInto(from)
-        act = anim
+    fun play(anim: Anim) = play(Move.of(anim))
+
+    /** Starts one of her rare moments, the same way. */
+    fun play(rare: Rare) = play(Move.of(rare))
+
+    internal fun play(move: Move) {
+        beginBlend()
+        act = move
         actStart = time
-        blendStart = time
+        source = SOURCE_ACT
+        // A little different every time: speed, size, a moment's hesitation, and which side she favours.
+        pace = 0.9f + random.nextFloat() * 0.22f
+        size = 0.88f + random.nextFloat() * 0.24f
+        delay = random.nextFloat() * 0.06f
+        mirror = random.nextBoolean()
+    }
+
+    /** Settles into [activity] when nothing else is going on, blending over from what she was doing. */
+    fun startIdle(activity: Idle?) {
+        if (activity == idle) return
+        idle = activity
+        idleStart = time
+        if (act == null) beginBlend()
+    }
+
+    /** Any touch pauses her own activity for a while; she picks it up again when left alone. */
+    private fun touched() {
+        lastTouch = time
+        quietUntil = time + IDLE_PAUSE
     }
 
     /** Shows [face] for a while, over her mood and any move's face. */
@@ -191,12 +236,12 @@ class BunnyMotion(private val random: Random = Random.Default) {
     fun lookAt(x: Float, y: Float) {
         lookTargetX = x.coerceIn(-1f, 1f)
         lookTargetY = y.coerceIn(-1f, 1f)
-        lastTouch = time
+        touched()
     }
 
     /** A tap. [side] is where on her, -1 (her right, our left) .. 1. A poke pushes her in and away from the finger. */
     fun poke(part: BunnyPart, side: Float) {
-        lastTouch = time
+        touched()
         squash.push(-BunnyTuning.POKE_SQUASH * if (part == BunnyPart.BELLY) 1f else 0.5f)
         sway.push(-side * BunnyTuning.POKE_SWAY)
         when (part) {
@@ -218,7 +263,7 @@ class BunnyMotion(private val random: Random = Random.Default) {
     /** A press held on her, 0..1 on the way to a hug; 0 when let go. She squeezes and blushes as it builds. */
     fun hold(progress: Float) {
         holding = progress.coerceIn(0f, 1f)
-        if (progress > 0f) lastTouch = time
+        if (progress > 0f) touched()
     }
 
     /**
@@ -226,7 +271,7 @@ class BunnyMotion(private val random: Random = Random.Default) {
      * [speed] how fast (SVG units/s). Slow, she leans into the hand; fast, she wobbles.
      */
     fun stroke(dx: Float, fingerX: Float, speed: Float) {
-        lastTouch = time
+        touched()
         if (speed > BunnyTuning.SWIPE_SPEED) {
             stroking = false
             val wobble = dx.coerceIn(-60f, 60f) * BunnyTuning.SWIPE_WOBBLE * speed / 100f
@@ -261,30 +306,37 @@ class BunnyMotion(private val random: Random = Random.Default) {
     private fun tick(dt: Float) {
         time += dt
 
-        // The plan: this move's values, blended in from where the last one left her.
+        // The plan: a move if one is playing (a little different every time), else her own idle activity unless a
+        // touch has quieted it, else rest. Whenever that changes, she blends over from wherever she was.
         planned.fill(0f)
+        var now = SOURCE_NONE
         val current = act
         if (current != null) {
-            val s = time - actStart
+            val s = (time - actStart - delay) * pace
             if (s >= BunnyActs.duration(current)) {
                 act = null
-                acting.copyInto(from)
-                blendStart = time
             } else {
-                BunnyActs.pose(current, s, planned)
+                if (s > 0f) BunnyActs.pose(current, s, planned)
+                vary(planned)
+                now = SOURCE_ACT
             }
         }
-        val w = smooth((time - blendStart) / BLEND)
-        for (i in 0 until Ch.COUNT) {
-            var d = planned[i] - from[i]
-            if (i == Ch.SPIN) d -= Math.round(d)   // a whole turn looks the same as none: blend the short way round
-            acting[i] = from[i] + d * w
+        val activity = idle
+        if (now == SOURCE_NONE && activity != null && time >= quietUntil) {
+            BunnyActs.pose(activity, time - idleStart, planned)
+            now = SOURCE_IDLE
         }
+        if (now != source) {
+            beginBlend()
+            source = now
+        }
+        val w = smooth((time - blendStart) / BLEND)
+        for (i in 0 until Ch.COUNT) acting[i] = from[i] + (planned[i] - from[i]) * w
 
         // How her body is really moving, swaying from a touch included: the soft parts feel its acceleration.
         val lift = acting[Ch.LIFT]
         val shift = acting[Ch.SHIFT]
-        val turn = acting[Ch.TILT] + sway.x
+        val turn = acting[Ch.TILT] + acting[Ch.FLIP] + sway.x
         val newLiftSpeed = (lift - lastLift) / dt
         val newShiftSpeed = (shift - lastShift) / dt
         val newTiltSpeed = (turn - lastTilt) / dt
@@ -347,6 +399,7 @@ class BunnyMotion(private val random: Random = Random.Default) {
         p.lift = acting[Ch.LIFT]
         p.shiftX = acting[Ch.SHIFT]
         p.tilt = acting[Ch.TILT] + sway.x
+        p.flip = acting[Ch.FLIP]
         p.spinX = cos(acting[Ch.SPIN] * 2 * PI).toFloat()
         p.squashY = 1f + squash.x
         p.squashX = 1f - squash.x * 0.55f
@@ -367,7 +420,7 @@ class BunnyMotion(private val random: Random = Random.Default) {
         p.blink = maxOf(blinking, acting[Ch.EYES_SHUT].coerceIn(0f, 1f))
         p.mouthOpen = acting[Ch.MOUTH_OPEN].coerceIn(0f, 1f)
         p.blush = 1f + acting[Ch.BLUSH] + holding * 1.1f
-        val face = act?.let { BunnyActs.face(it) }
+        val face = act?.let { BunnyActs.face(it) } ?: if (source == SOURCE_IDLE) idle?.let { BunnyActs.face(it) } else null
         p.face = touchFace?.takeIf { time < touchFaceUntil } ?: face ?: mood
         p.timeMs = (time * 1000).toLong()
     }
@@ -387,7 +440,40 @@ class BunnyMotion(private val random: Random = Random.Default) {
         holding = 0f
         stroking = false
         touchFace = null
+        source = SOURCE_NONE
+        quietUntil = 0f
         write()
+    }
+
+    /**
+     * Starts blending from where she is now. A whole turn or flip looks the same as none, so a spin or flip is started
+     * from its nearest equivalent (the blend then takes the short way round), and her physics' sense of turning moves
+     * with it, so nothing feels a jump.
+     */
+    private fun beginBlend() {
+        acting.copyInto(from)
+        from[Ch.SPIN] -= Math.round(from[Ch.SPIN])
+        val flips = Math.round(from[Ch.FLIP] / 360f) * 360f
+        from[Ch.FLIP] -= flips
+        lastTilt -= flips
+        blendStart = time
+    }
+
+    /** This play's size and side: mirrored, left and right swap and turns go the other way. */
+    private fun vary(p: FloatArray) {
+        if (mirror) {
+            swap(p, Ch.ARM_L, Ch.ARM_R)
+            swap(p, Ch.ARM_UP_L, Ch.ARM_UP_R)
+            swap(p, Ch.EAR_L, Ch.EAR_R)
+            for (i in MIRRORED) p[i] = -p[i]
+        }
+        for (i in SIZED) p[i] *= size
+    }
+
+    private fun swap(p: FloatArray, a: Int, b: Int) {
+        val t = p[a]
+        p[a] = p[b]
+        p[b] = t
     }
 
     // For tests: the soft parts as they are now.
@@ -406,6 +492,19 @@ class BunnyMotion(private val random: Random = Random.Default) {
         private const val MAX_FRAME = 0.1f
         /** How long a new move takes to take over from the last. */
         const val BLEND = 0.16f
+        /** How long a touch quiets her own activity. */
+        const val IDLE_PAUSE = 8f
+
+        private const val SOURCE_NONE = 0
+        private const val SOURCE_ACT = 1
+        private const val SOURCE_IDLE = 2
+        /** Channels a move's size scales (not turns, flips, or 0..1 amounts like a shut eye). */
+        private val SIZED = intArrayOf(
+            Ch.LIFT, Ch.SHIFT, Ch.TILT, Ch.SQUASH, Ch.HEAD_TILT, Ch.HEAD_NOD, Ch.HEAD_X, Ch.ARM_L, Ch.ARM_R,
+            Ch.EAR_L, Ch.EAR_R, Ch.TAIL, Ch.LOOK_X, Ch.LOOK_Y, Ch.BLUSH,
+        )
+        /** Channels that change sign in a mirrored move. */
+        private val MIRRORED = intArrayOf(Ch.SHIFT, Ch.TILT, Ch.SPIN, Ch.FLIP, Ch.HEAD_TILT, Ch.HEAD_X, Ch.LOOK_X)
 
         fun smooth(x: Float): Float {
             val t = x.coerceIn(0f, 1f)

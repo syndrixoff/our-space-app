@@ -88,6 +88,8 @@ import app.pocketcalc.pet.Mood
 import app.pocketcalc.pet.Mouth
 import app.pocketcalc.pet.Names
 import app.pocketcalc.pet.PetKeeper
+import app.pocketcalc.pet.PetWhims
+import app.pocketcalc.pet.Prompted
 import app.pocketcalc.pet.PetVoice
 import app.pocketcalc.pet.PetCue
 import app.pocketcalc.pet.PetLogic
@@ -141,6 +143,10 @@ fun PetScreen(onBack: () -> Unit) {
 
     // Her body: planned moves plus springs. The other pets borrow its pose too, through one reused Pose.
     val motion = remember { BunnyMotion() }
+    // Her unpredictability: idle activities, rare moments, when she talks.
+    val whims = remember { PetWhims() }
+    // Kinds of care either of you has ever given her: the first of each always gets a word.
+    val careSeen = remember { HashSet<Care>() }
     val petPose = remember { Pose() }
     // Her clock, bumped once a frame so only the pet redraws.
     var clock by remember { mutableLongStateOf(0L) }
@@ -193,13 +199,33 @@ fun PetScreen(onBack: () -> Unit) {
             showBubble(if (reply.emote.isEmpty()) reply.say else "${reply.say} ${reply.emote}", 3_500)
             recent.addLast(reply.say)
             while (recent.size > 3) recent.removeFirst()
-            react(reply.anim)
+            // A rare moment is worth seeing through: her reply doesn't cut it short.
+            if (!motion.inRareMoment) react(reply.anim)
+        }
+    }
+
+    /** She talks on about 1 in 3 touches; partner events, firsts, milestones and SOS always get a word. */
+    fun say(cue: PetCue, by: By, why: Prompted) {
+        if (whims.speaks(why)) speak(cue, by)
+    }
+
+    /** A touch that gives her care neither of you has given before is a first. */
+    fun touchReason(care: Care) = if (care in careSeen) Prompted.TOUCH else Prompted.FIRST
+
+    /** Any interaction may become one of her rare moments instead of the [usual] move (or none). */
+    fun move(usual: Anim?) {
+        val rare = whims.rareMoment()
+        when {
+            rare != null -> motion.play(rare)
+            usual != null -> react(usual)
         }
     }
 
     suspend fun reload() {
         val chat = messenger ?: return
         val events = withContext(Dispatchers.IO) { chat.petEvents() }
+        careSeen.clear()
+        events.mapTo(careSeen) { it.care }
         val before = pet
         pet = PetLogic.state(events, System.currentTimeMillis(), zone)
         canCare = withContext(Dispatchers.IO) { chat.status().canSend }
@@ -209,10 +235,10 @@ fun PetScreen(onBack: () -> Unit) {
             float("\u2B50", count = 5, rise = 0.8f, life = 1_600)
             float("\u2728", count = 4, rise = 0.6f, life = 1_400)
             react(Anim.DANCE)
-            speak(PetCue.LEVEL_UP, By.NONE)
+            say(PetCue.LEVEL_UP, By.NONE, Prompted.MILESTONE)
         }
         if (before != null && now != null && now.streak > before.streak && now.streak in listOf(3, 7, 14, 30, 50, 100, 365)) {
-            speak(PetCue.STREAK_MILESTONE, By.NONE)
+            say(PetCue.STREAK_MILESTONE, By.NONE, Prompted.MILESTONE)
         }
         loaded = true
     }
@@ -237,6 +263,7 @@ fun PetScreen(onBack: () -> Unit) {
             var lastZ = 0L
             var moodCheckedAt = -10_000L
             var sleepy = false
+            var nextIdleAt = 0L
             while (true) {
                 val nanos = withFrameNanos { it }
                 if (last >= 0) motion.advance((nanos - last) / 1_000_000_000f)
@@ -259,6 +286,14 @@ fun PetScreen(onBack: () -> Unit) {
                     lastZ = now
                     float("💤", rise = 0.3f, life = 2000)
                 }
+                // Her own life: an activity to suit the hour, her energy and her mood, changed every few minutes.
+                // Any touch quiets it for a while (BunnyMotion).
+                val state = pet
+                if (state != null && now >= nextIdleAt) {
+                    val hour = LocalTime.now().hour
+                    motion.startIdle(whims.idle(hour, state.energy, state.mood(hour)))
+                    nextIdleAt = now + whims.idleMillis()
+                }
             }
         }
     }
@@ -273,10 +308,10 @@ fun PetScreen(onBack: () -> Unit) {
         launch {
             chat.partnerPet.collect { event ->
                 when (event.care) {
-                    Care.FEED -> speak(PetCue.FED, By.PARTNER)
-                    Care.PLAY -> speak(PetCue.PLAYED, By.PARTNER)
-                    Care.HUG -> speak(PetCue.HUGGED, By.PARTNER)
-                    Care.PET -> speak(PetCue.PETTED, By.PARTNER)
+                    Care.FEED -> say(PetCue.FED, By.PARTNER, Prompted.PARTNER)
+                    Care.PLAY -> say(PetCue.PLAYED, By.PARTNER, Prompted.PARTNER)
+                    Care.HUG -> say(PetCue.HUGGED, By.PARTNER, Prompted.PARTNER)
+                    Care.PET -> say(PetCue.PETTED, By.PARTNER, Prompted.PARTNER)
                     else -> Unit
                 }
             }
@@ -338,9 +373,10 @@ fun PetScreen(onBack: () -> Unit) {
 
         fun hug() {
             buzz(HapticFeedbackConstants.LONG_PRESS)
-            react(Anim.HEART_EYES)
+            val why = touchReason(Care.HUG)
+            move(Anim.HEART_EYES)
             care(Care.HUG)
-            speak(PetCue.HUGGED, By.YOU)
+            say(PetCue.HUGGED, By.YOU, why)
         }
 
         // A tap reacts at once; a second tap right after turns it into a jump, without making the first one wait.
@@ -349,7 +385,7 @@ fun PetScreen(onBack: () -> Unit) {
                 lastTapAt = 0L
                 buzz(if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY)
                 showFace(BunnyFace.EXCITED, 900)
-                react(Anim.JUMP)
+                move(Anim.JUMP)
                 return
             }
             lastTapAt = clock
@@ -357,25 +393,28 @@ fun PetScreen(onBack: () -> Unit) {
                 BunnyPart.EAR_LEFT, BunnyPart.EAR_RIGHT -> {
                     // The ear already flicked when the finger landed.
                     showFace(BunnyFace.SURPRISED, 600)
-                    if (Random.nextInt(2) == 0) speak(PetCue.POKED, By.YOU)
+                    move(null)
+                    say(PetCue.POKED, By.YOU, Prompted.TOUCH)
                 }
                 BunnyPart.HEAD -> {
                     // A pat: eyes close happily; her head dipped into the hand as it landed. Pats count as petting, now and then.
                     showFace(BunnyFace.CALM, 1_100)
+                    move(null)
                     if (clock - lastPetSent > 30_000) {
                         lastPetSent = clock
+                        val why = touchReason(Care.PET)
                         care(Care.PET)
-                        speak(PetCue.PETTED, By.YOU)
+                        say(PetCue.PETTED, By.YOU, why)
                     }
                 }
                 BunnyPart.BELLY -> {
                     showFace(BunnyFace.PLAYFUL, 900)
-                    react(Anim.WIGGLE)
-                    if (Random.nextInt(2) == 0) speak(PetCue.TICKLED, By.YOU)
+                    move(Anim.WIGGLE)
+                    say(PetCue.TICKLED, By.YOU, Prompted.TOUCH)
                 }
                 BunnyPart.FEET -> {
                     showFace(BunnyFace.EXCITED, 700)
-                    react(Anim.BOUNCE)
+                    move(Anim.BOUNCE)
                 }
                 BunnyPart.NONE -> Unit
             }
@@ -395,9 +434,11 @@ fun PetScreen(onBack: () -> Unit) {
             // A proper stroke counts as petting: shared, at most twice a minute.
             if (stroked > 400f && clock - lastPetSent > 30_000) {
                 lastPetSent = clock
+                val why = touchReason(Care.PET)
                 care(Care.PET)
-                speak(PetCue.PETTED, By.YOU)
+                say(PetCue.PETTED, By.YOU, why)
             }
+            move(null)
             stroked = 0f
         }
 
@@ -533,18 +574,18 @@ fun PetScreen(onBack: () -> Unit) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Action("🍓", "Feed", canCare, Modifier.weight(1f)) {
                         float("🍓", rise = 0.15f, life = 700)
-                        react(Anim.EAT)
+                        move(Anim.EAT)
                         care(Care.FEED)
                         speak(PetCue.FED, By.YOU)
                     }
                     Action("🎾", "Play", canCare, Modifier.weight(1f)) {
                         float("🎾", rise = 0.6f, life = 900)
-                        react(Anim.JUMP)
+                        move(Anim.JUMP)
                         care(Care.PLAY)
                         speak(PetCue.PLAYED, By.YOU)
                     }
                     Action("🤗", "Hug", canCare, Modifier.weight(1f)) {
-                        react(Anim.HEART_EYES)
+                        move(Anim.HEART_EYES)
                         care(Care.HUG)
                         speak(PetCue.HUGGED, By.YOU)
                     }
@@ -577,7 +618,7 @@ private fun feel(motion: BunnyMotion, mood: Mood) {
 private fun Pose.follow(p: BunnyPose, species: Species) {
     squashX = p.squashX - p.inhale * 0.013f
     squashY = p.squashY + p.inhale * 0.022f
-    tilt = p.tilt
+    tilt = p.tilt + p.flip
     lift = p.lift / 420f
     lookX = p.lookX
     lookY = p.lookY
