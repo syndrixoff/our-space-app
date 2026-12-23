@@ -41,8 +41,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pocketcalc.pet.PetBrain
-import app.pocketcalc.pet.PetModel
-import app.pocketcalc.pet.PetModelFile
+import app.pocketcalc.pet.PetModelHost
 import app.pocketcalc.pet.PetPrompt
 import app.pocketcalc.pet.PetRules
 import app.pocketcalc.ui.Mochi3D
@@ -91,7 +90,8 @@ private class Bench(private val context: Context) {
     var line by mutableStateOf("Ready")
     var running by mutableStateOf(false)
     val results = mutableStateListOf<String>()
-    private var brain: PetModel? = null
+    /** This screen holds the shared brain open (PetModelHost) while a run wants it. */
+    private var holding = false
     @Volatile private var talking = false
     @Volatile var replies = 0
     private var talker: Thread? = null
@@ -113,21 +113,22 @@ private class Bench(private val context: Context) {
         val before = Memory.now()
         mochi.maxFps = r.maxFps
         log("run: brain=${r.brain} talk=${r.talk} ${r.seconds} s, cap ${r.maxFps} fps · battery ${batteryC()} °C\nbefore 3D: $before")
-        if (r.brain && brain == null) {
+        if (r.brain && !PetModelHost.loaded) {
             line = "Loading the AI brain"
             val t = SystemClock.elapsedRealtime()
-            brain = withContext(Dispatchers.IO) {
-                PetModelFile.ready(context)?.let { PetModel.load(context, it, PetPrompt.load(context).sampling) }
-            }
-            if (brain == null) {
+            if (!holding) PetModelHost.open(context)
+            holding = true
+            while (!PetModelHost.loaded && SystemClock.elapsedRealtime() - t < 120_000) delay(100)
+            if (!PetModelHost.loaded) {
                 log("AI brain: not on this phone or didn't load (push it with tools/push_pet_model.ps1 -Debug)")
                 running = false
                 return
             }
             log("AI brain loaded in ${SystemClock.elapsedRealtime() - t} ms · ${Memory.now()}")
-        } else if (!r.brain) {
-            brain?.close()
-            brain = null
+        } else if (!r.brain && PetModelHost.loaded) {
+            if (holding) PetModelHost.close()
+            holding = false
+            withContext(Dispatchers.IO) { PetModelHost.unloadNow() }
         }
 
         line = "Starting 3D"
@@ -166,7 +167,7 @@ private class Bench(private val context: Context) {
 
     /** The brain writes replies back to back on its own thread (not shown, not logged), as hard as it can work. */
     private fun startTalking() {
-        val model = brain ?: return
+        if (!PetModelHost.loaded) return
         val prompt = PetPrompt.load(context)
         val time = PetBrain.timeOfDay(15)
         val input = PetBrain.input("Mochi", "bunny", "kid", 35, 70, 80, 60, time, 5, "both", "Sunny", "Kiwi", "played", "you", listOf("opened_app", "fed"), null)
@@ -175,8 +176,8 @@ private class Bench(private val context: Context) {
         talking = true
         talker = Thread({
             while (talking) {
-                model.resume()
-                if (model.generate(text, grammar, Random.nextInt()) != null) replies++
+                PetModelHost.resume()
+                if (PetModelHost.generate(text, grammar, Random.nextInt()) != null) replies++
             }
         }, "mochi3d-talk").apply { isDaemon = true; start() }
     }
@@ -184,15 +185,16 @@ private class Bench(private val context: Context) {
     fun stopTalking() {
         if (!talking) return
         talking = false
-        brain?.cancel()
+        PetModelHost.cancel()
         talker?.join(10_000)
         talker = null
     }
 
     fun close() {
         stopTalking()
-        if (talker == null) brain?.close()
-        brain = null
+        // The brain stays loaded for the usual minute after this screen lets go, as on Mochi's screen.
+        if (holding) PetModelHost.close()
+        holding = false
     }
 }
 

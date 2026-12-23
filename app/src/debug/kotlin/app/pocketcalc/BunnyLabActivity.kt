@@ -9,8 +9,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
-import app.pocketcalc.ui.Pet3D
-import app.pocketcalc.ui.Pet3DState
+import app.pocketcalc.ui.Mochi3D
+import app.pocketcalc.ui.Mochi3DState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -88,16 +88,16 @@ private fun BunnyLab(mochi3dRun: Mochi3DRun? = null) {
         return
     }
     // So does the Filament Mochi's test (Mochi3DTest.kt).
-    var mochi3d by remember { mutableStateOf(mochi3dRun != null) }
-    if (mochi3d) {
-        Mochi3DTestScreen(mochi3dRun) { mochi3d = false }
+    var testing3d by remember { mutableStateOf(mochi3dRun != null) }
+    if (testing3d) {
+        Mochi3DTestScreen(mochi3dRun) { testing3d = false }
         return
     }
     val context = LocalContext.current
     val bunny = remember { Bunny.load(context) }
     val motion = remember { BunnyMotion() }
     // The 3D bunny (the one Mochi's screen uses), with a switch back to 2D and a turn to look her over.
-    val pet3d = remember { Pet3DState() }
+    val mochi3d = remember { Mochi3DState().also { it.actor.pose = motion.pose; it.allowSlow = true } }
     var in3d by remember { mutableStateOf(true) }
     var turn by remember { mutableFloatStateOf(0f) }
     var stage by remember { mutableStateOf(IntSize.Zero) }
@@ -124,8 +124,10 @@ private fun BunnyLab(mochi3dRun: Mochi3DRun? = null) {
                 last = nanos
                 clock = motion.pose.timeMs
                 if (in3d && stage.height > 0) {
-                    pet3d.turn = turn
-                    pet3d.submit(motion.pose, bunny, Offset(stage.width / 2f, stage.height * 0.95f), stage.height * 0.92f)
+                    mochi3d.actor.turn = turn
+                    mochi3d.groundX = stage.width / 2f
+                    mochi3d.groundY = stage.height * 0.95f
+                    mochi3d.height = stage.height * 0.92f * 0.88f
                 }
                 if (nanos - windowStart >= 1_000_000_000L) {
                     fps = frames
@@ -141,13 +143,13 @@ private fun BunnyLab(mochi3dRun: Mochi3DRun? = null) {
     Column(Modifier.fillMaxSize().background(Room).safeDrawingPadding()) {
         val mode = when {
             !in3d -> "2D"
-            pet3d.failed -> "3D unavailable, 2D"
-            pet3d.ready -> "3D"
+            mochi3d.failed != null -> "3D unavailable (${mochi3d.failed}), 2D"
+            mochi3d.ready -> "3D ${mochi3d.stats.fpsNow} fps"
             else -> "3D starting"
         }
         Text("Bunny lab   $mode   $fps fps   slowest frame ${"%.1f".format(slowest)} ms", color = Ink, fontSize = 13.sp, modifier = Modifier.padding(8.dp))
         Box(Modifier.fillMaxWidth().height(320.dp).onSizeChanged { stage = it }) {
-        if (in3d && !pet3d.failed) Pet3D(pet3d, Modifier.fillMaxSize())
+        if (in3d && mochi3d.failed == null) Mochi3D(mochi3d, Modifier.fillMaxSize())
         Canvas(
             Modifier
                 .fillMaxSize()
@@ -216,7 +218,7 @@ private fun BunnyLab(mochi3dRun: Mochi3DRun? = null) {
                 },
         ) {
             // Reading the clock redraws her every frame (in 2D, or until 3D is up).
-            if (clock >= 0L && !(in3d && pet3d.ready)) bunny.draw(this, motion.pose, Offset(size.width / 2f, size.height * 0.95f), size.height * 0.92f)
+            if (clock >= 0L && !(in3d && mochi3d.ready)) bunny.draw(this, motion.pose, Offset(size.width / 2f, size.height * 0.95f), size.height * 0.92f)
         }
         }
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 8.dp)) {
@@ -225,7 +227,7 @@ private fun BunnyLab(mochi3dRun: Mochi3DRun? = null) {
         }
 
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Buttons(listOf("Speed test" to { speedTest = true }, (if (in3d) "show 2D" else "show 3D") to { in3d = !in3d }, "face us" to { turn = 0f }, "Mochi 3D" to { mochi3d = true }))
+            Buttons(listOf("Speed test" to { speedTest = true }, (if (in3d) "show 2D" else "show 3D") to { in3d = !in3d }, "face us" to { turn = 0f }, "3D test" to { testing3d = true }))
             Label("Moves")
             Buttons(Anim.entries.map { it.id to { motion.play(it) } })
             Label("Rare moments")

@@ -4,13 +4,6 @@ import android.content.Context
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.requiredSize
-import androidx.compose.foundation.layout.wrapContentSize
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -62,11 +55,6 @@ internal fun PetFigure(species: Species?, modifier: Modifier, motion: BunnyMotio
         }
     }
     var frame by remember { mutableLongStateOf(0L) }
-    // Alive, a bunny is drawn in 3D (2D until that's up, or where it can't be).
-    val live3d = motion != null && (species == null || species == Species.BUNNY)
-    val pet3d = remember { Pet3DState() }
-    var box by remember { mutableStateOf(IntSize.Zero) }
-    val density = LocalDensity.current
     if (motion != null) {
         val lifecycle = LocalLifecycleOwner.current.lifecycle
         LaunchedEffect(motion, lifecycle) {
@@ -83,34 +71,19 @@ internal fun PetFigure(species: Species?, modifier: Modifier, motion: BunnyMotio
                     if (last >= 0) motion.advance(((now - last) / 1e9f).coerceAtMost(0.05f))
                     last = now
                     frame = now
-                    if (live3d && !pet3d.failed && box.height > 0) {
-                        // The 3D view reaches above and to the sides of her box, so a jump isn't cut off.
-                        val h = box.height.toFloat()
-                        pet3d.submit(motion.pose, bunny, Offset(box.width * REACH_X / 2f, h * REACH_Y - h + h * 835f / 900f), h)
-                    }
                 }
             }
         }
     }
     val resting = remember { BunnyPose() }
     val drawn = remember { Pose() }
-    Box(modifier.onSizeChanged { box = it }) {
-        if (live3d && !pet3d.failed && box.height > 0) {
-            with(density) {
-                Pet3D(
-                    pet3d,
-                    Modifier
-                        .wrapContentSize(Alignment.BottomCenter, unbounded = true)
-                        .requiredSize((box.width * REACH_X).toDp(), (box.height * REACH_Y).toDp()),
-                )
-            }
-        }
+    Box(modifier) {
         Spacer(Modifier.fillMaxSize().drawBehind {
             frame
             val pose = motion?.pose ?: resting
             val ground = Offset(size.width / 2f, size.height * 835f / 900f)
             if (species == null || species == Species.BUNNY) {
-                if (!(live3d && pet3d.ready)) bunny?.draw(this, pose, ground, size.height)
+                bunny?.draw(this, pose, ground, size.height)
             } else {
                 val unit = size.height / 3.1f
                 drawn.follow(pose, species)
@@ -119,7 +92,3 @@ internal fun PetFigure(species: Species?, modifier: Modifier, motion: BunnyMotio
         })
     }
 }
-
-/** How much wider and taller than her box the 3D view is, so jumps and turns aren't cut off at its edges. */
-private const val REACH_X = 1.6f
-private const val REACH_Y = 2.2f

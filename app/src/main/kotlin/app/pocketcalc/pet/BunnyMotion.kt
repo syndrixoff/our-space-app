@@ -242,6 +242,9 @@ class BunnyMotion(private val random: Random = Random.Default) {
             field = value
         }
 
+    /** True while she's moving in a way that needs smooth frames: a move, a touch just now, a hold, a fall. */
+    val busy: Boolean get() = act != null || time - lastTouch < 2f || holding > 0f || stroking || bodyLift > 1f
+
     /** True while one of her rare moments plays: nothing ordinary should cut it short. */
     val inRareMoment: Boolean get() = (act?.ordinal ?: -1) >= Anim.entries.size
 

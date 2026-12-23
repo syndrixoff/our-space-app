@@ -45,6 +45,11 @@ class PetKeeper(private val vault: PetVault, zone: ZoneId = ZoneId.systemDefault
         memory.log(type, if (event.byMe) "you" else "partner", event.at)
     }
 
+    /** Whether she's shown in 3D on her screen; 2D unless chosen. A display choice, kept by "Forget everything". */
+    var in3d: Boolean
+        @Synchronized get() = vault.read(VIEW_3D) == "1"
+        @Synchronized set(value) = if (value) vault.write(VIEW_3D, "1") else vault.delete(VIEW_3D)
+
     /** "Forget everything": what she learned about you, the words you taught her, your ratings and your nicknames. */
     @Synchronized
     fun forgetEverything() {
@@ -60,8 +65,9 @@ class PetKeeper(private val vault: PetVault, zone: ZoneId = ZoneId.systemDefault
         const val RATINGS = "pet_ratings"
         const val NICK_YOU = "pet_nick_you"
         const val NICK_PARTNER = "pet_nick_partner"
+        const val VIEW_3D = "pet_view_3d"
         /** Every key the pet writes. */
-        val KEYS = setOf(MEMORY, RATINGS, NICK_YOU, NICK_PARTNER)
+        val KEYS = setOf(MEMORY, RATINGS, NICK_YOU, NICK_PARTNER, VIEW_3D)
 
         /** Trimmed, no control characters, at most 20 characters; blank means none. */
         fun nickname(text: String?): String? = PetLogic.cleanName(text)

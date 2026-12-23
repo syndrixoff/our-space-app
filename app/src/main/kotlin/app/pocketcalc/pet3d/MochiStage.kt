@@ -19,15 +19,15 @@ import com.google.android.filament.gltfio.Gltfio
 import com.google.android.filament.gltfio.ResourceLoader
 import com.google.android.filament.gltfio.UbershaderProvider
 import java.nio.ByteBuffer
-import kotlin.math.max
 import kotlin.math.sqrt
 import kotlin.math.tan
 
 /**
- * Mochi in 3D (assets/pet/mochi.glb, made in Blender), drawn by Filament; gltfio plays her clips.
- * Main thread only: create it, draw and destroy it there. Transparent round her, so whatever is behind shows through.
+ * Mochi in 3D (assets/pet/mochi.glb, made in Blender), drawn by Filament; gltfio plays her clips and a [MochiActor]
+ * moves her bones and face on top. Main thread only: create it, draw and destroy it there. Transparent round her, so
+ * whatever is behind shows through.
  */
-internal class MochiStage(glb: ByteBuffer) {
+internal class MochiStage(glb: ByteBuffer) : MochiBody {
     val engine: Engine = Engine.Builder().backend(Engine.Backend.OPENGL).build()
     val renderer: Renderer = engine.createRenderer()
     private val scene = engine.createScene()
@@ -52,6 +52,29 @@ internal class MochiStage(glb: ByteBuffer) {
     // The file's bytes, kept until her textures are decoded from them.
     @Suppress("unused")
     private var source: ByteBuffer? = glb
+
+    // Her bones (TransformManager instances, 0 if missing) and face, found once she's loaded.
+    private val tm = engine.transformManager
+    private val bones = IntArray(MochiBone.COUNT)
+    private val locals = Array(MochiBone.COUNT) { FloatArray(16) }
+    private val worlds = Array(MochiBone.COUNT) { FloatArray(16) }
+    private var face = 0
+    private val shapes = IntArray(MochiShape.COUNT) { -1 }
+    private var weights = FloatArray(0)
+    private val scratch = FloatArray(Rig.SCRATCH)
+    private val changes = MochiChanges()
+
+    /** Her size in the scene (bind pose): her feet at [floor], [tall] from there to her ear tips. */
+    val floor: Float
+    val tall: Float
+
+    // The camera: straight on, placed so her feet land on the ground point and she's the asked height on screen.
+    private var eyeX = 0.0
+    private var eyeY = 0.0
+    private var eyeZ = 6.0
+    private var placedX = Float.NaN
+    private var placedY = Float.NaN
+    private var placedH = Float.NaN
 
     /** True once her textures are decoded and she's in the scene. Until then frames draw nothing. */
     var loaded = false
@@ -92,13 +115,15 @@ internal class MochiStage(glb: ByteBuffer) {
         grading = ColorGrading.Builder().toneMapper(ToneMapper.Agx()).build(engine)
         view.colorGrading = grading
 
+        val box = asset.boundingBox
+        floor = box.center[1] - box.halfExtent[1]
+        tall = box.halfExtent[1] * 2f
         resources.asyncBeginLoad(asset)
     }
 
     val clipCount: Int get() = animator?.animationCount ?: 0
     fun clipName(i: Int): String = animator?.getAnimationName(i) ?: ""
     fun clipSeconds(i: Int): Float = animator?.getAnimationDuration(i) ?: 0f
-    fun clip(name: String): Int = (0 until clipCount).firstOrNull { clipName(it) == name } ?: -1
 
     fun attach(surface: Surface, flags: Long) {
         detach()
@@ -115,31 +140,46 @@ internal class MochiStage(glb: ByteBuffer) {
         width = w
         height = h
         view.viewport = Viewport(0, 0, w, h)
-        frame()
+        placedH = Float.NaN
     }
 
-    /** Fits her (bind pose) to 90% of the view, feet near the bottom edge, seen from the front. */
-    private fun frame() {
-        if (width <= 0 || height <= 0) return
+    /** Puts her feet at ([groundX], [groundY]) px in the view, [heightPx] tall from feet to ear tips. */
+    fun place(groundX: Float, groundY: Float, heightPx: Float) {
+        if (width <= 0 || height <= 0 || heightPx <= 0f) return
+        if (groundX == placedX && groundY == placedY && heightPx == placedH) return
+        placedX = groundX
+        placedY = groundY
+        placedH = heightPx
+        val t = tan(Math.toRadians(FOV / 2))
         val aspect = width.toDouble() / height
-        val box = asset.boundingBox
-        val c = box.center
-        val e = box.halfExtent
-        val fov = 28.0
-        val t = tan(Math.toRadians(fov / 2))
-        val reach = max(e[1] / 0.9, e[0] / 0.9 / aspect)
-        val distance = reach / t + e[2]
-        camera.setProjection(fov, aspect, 0.05, distance + e[2] * 4 + 10, Camera.Fov.VERTICAL)
-        camera.lookAt(c[0].toDouble(), c[1].toDouble(), c[2] + distance, c[0].toDouble(), c[1].toDouble(), c[2].toDouble(), 0.0, 1.0, 0.0)
+        // Far enough that her height spans heightPx; then shifted so her feet sit on the ground point.
+        val distance = tall * (height / 2.0) / (heightPx * t)
+        eyeX = -(groundX - width / 2.0) * distance * t * aspect / (width / 2.0)
+        eyeY = floor + (groundY - height / 2.0) * distance * t / (height / 2.0)
+        eyeZ = distance
+        camera.setProjection(FOV, aspect, distance * 0.05, distance * 4, Camera.Fov.VERTICAL)
+        camera.lookAt(eyeX, eyeY, eyeZ, eyeX, eyeY, 0.0, 0.0, 1.0, 0.0)
     }
 
-    /** Poses her from [clip] at [seconds] (looping). Does nothing until she has loaded. */
-    fun pose(clip: Int, seconds: Float) {
-        val animator = animator ?: return
-        if (clip !in 0 until animator.animationCount) return
-        val length = animator.getAnimationDuration(clip)
-        animator.applyAnimation(clip, if (length > 0f) seconds % length else 0f)
-        animator.updateBoneMatrices()
+    /** Where the scene point ([x], [y], [z]) shows in the view, px, into [out] (2). */
+    fun toScreen(x: Float, y: Float, z: Float, out: FloatArray): FloatArray {
+        val depth = (eyeZ - z).coerceAtLeast(1e-3)
+        val t = tan(Math.toRadians(FOV / 2))
+        val aspect = width.toDouble() / height.coerceAtLeast(1)
+        out[0] = (width / 2.0 + (x - eyeX) / (depth * t * aspect) * (width / 2.0)).toFloat()
+        out[1] = (height / 2.0 - (y - eyeY) / (depth * t) * (height / 2.0)).toFloat()
+        return out
+    }
+
+    /** The scene point under ([px], [py]) at depth [z] (her middle is about 0), into [out] (3). */
+    fun toScene(px: Float, py: Float, z: Float, out: FloatArray): FloatArray {
+        val depth = eyeZ - z
+        val t = tan(Math.toRadians(FOV / 2))
+        val aspect = width.toDouble() / height.coerceAtLeast(1)
+        out[0] = (eyeX + (px - width / 2.0) / (width / 2.0) * depth * t * aspect).toFloat()
+        out[1] = (eyeY - (py - height / 2.0) / (height / 2.0) * depth * t).toFloat()
+        out[2] = z
+        return out
     }
 
     /** Carries on decoding her textures (on Filament's worker threads). True on the frame she has just loaded. */
@@ -148,11 +188,84 @@ internal class MochiStage(glb: ByteBuffer) {
         resources.asyncUpdateLoad()
         if (resources.asyncGetLoadProgress() < 1f) return false
         animator = asset.instance.animator
+        for (bone in MochiBone.entries) {
+            val entity = asset.getFirstEntityByName(bone.node)
+            bones[bone.ordinal] = if (entity != 0 && tm.hasComponent(entity)) tm.getInstance(entity) else 0
+        }
+        val faceEntity = asset.getFirstEntityByName("Mochi_Face")
+        val rm = engine.renderableManager
+        if (faceEntity != 0 && rm.hasComponent(faceEntity)) {
+            face = rm.getInstance(faceEntity)
+            val names = asset.getMorphTargetNames(faceEntity)
+            weights = FloatArray(names.size)
+            for (s in MochiShape.entries) shapes[s.ordinal] = names.indexOf(s.target)
+        }
         scene.addEntities(asset.entities)
         asset.releaseSourceData()
         source = null
         loaded = true
         return true
+    }
+
+    override fun world(bone: MochiBone): FloatArray = worlds[bone.ordinal]
+
+    override fun has(bone: MochiBone): Boolean = bones[bone.ordinal] != 0
+
+    /**
+     * Poses her for this frame, in the actor's order: the clip, then live movement on top, then physics, then the
+     * bones are updated. [seconds] is the real time since the last frame.
+     */
+    fun animate(actor: MochiActor, seconds: Float) {
+        val animator = animator ?: return
+        if (actor.clipNames.isEmpty()) actor.bindClips(List(animator.animationCount) { animator.getAnimationName(it) }, FloatArray(animator.animationCount) { animator.getAnimationDuration(it) })
+        actor.advance(seconds)
+        if (actor.clip in 0 until animator.animationCount) {
+            animator.applyAnimation(actor.clip, actor.clipTime)
+            if (actor.fade < 1f && actor.fromClip in 0 until animator.animationCount) {
+                animator.applyCrossFade(actor.fromClip, actor.fromTime, 1f - actor.fade)
+            }
+        }
+        readBones()
+        changes.clear()
+        actor.live(this, changes)
+        apply(changes)
+        readBones()
+        changes.clear()
+        actor.physics(this, changes)
+        apply(changes)
+        if (face != 0) {
+            weights.fill(0f)
+            for (s in MochiShape.entries) {
+                val i = shapes[s.ordinal]
+                if (i >= 0) weights[i] = actor.weights[s.ordinal]
+            }
+            engine.renderableManager.setMorphWeights(face, weights, 0)
+        }
+        animator.updateBoneMatrices()
+    }
+
+    private fun readBones() {
+        for (i in bones.indices) {
+            if (bones[i] == 0) continue
+            tm.getTransform(bones[i], locals[i])
+            tm.getWorldTransform(bones[i], worlds[i])
+        }
+    }
+
+    /** Puts [c] on the bones, parents first. Each change is about the bone's own origin, in scene axes. */
+    private fun apply(c: MochiChanges) {
+        for (i in bones.indices) {
+            if (bones[i] == 0 || !c.changed[i]) continue
+            val local = locals[i]
+            Rig.applyInScene(local, worlds[i], c.turns[i], scratch)
+            if (i == MochiBone.ROOT.ordinal) {
+                // The root's parent (Mochi_Rig) sits at the scene origin unturned: an offset in the scene is one here.
+                local[12] += c.offset[0]
+                local[13] += c.offset[1]
+                local[14] += c.offset[2]
+            }
+            tm.setTransform(bones[i], local)
+        }
     }
 
     /** One frame. False if there was nothing to draw it on, or Filament skipped it because the GPU is behind. */
@@ -196,6 +309,8 @@ internal class MochiStage(glb: ByteBuffer) {
     }
 
     companion object {
+        /** Vertical field of view, degrees: narrow, so she isn't distorted. */
+        private const val FOV = 28.0
         private var libraries: Boolean? = null
 
         /** Loads Filament's native libraries once. False if they won't load here (she's drawn in 2D then). */

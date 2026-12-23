@@ -156,6 +156,11 @@ import kotlinx.coroutines.withContext
 private val Card = Palette.Glass
 private const val DOUBLE_TAP_MS = 320L
 private const val HUG_MS = 450L
+/** Her screen's frame pacing: 60 a second while something's happening, 30 while she's idle (a little slack each). */
+private const val BUSY_FRAME_NS = 14_700_000L
+private const val IDLE_FRAME_NS = 31_000_000L
+/** The 3D Mochi's height (feet to ear tips) as a share of the 2D art's height, so the two match. */
+private const val MOCHI_3D_HEIGHT = 0.88f
 
 /** A floating emoji (heart, Zzz, food…) in pet-area pixels, measured once when it's made. */
 private class Floater(val text: TextLayoutResult, val from: Offset, val to: Offset, val born: Long, val life: Long)
@@ -181,8 +186,10 @@ fun PetScreen(onBack: () -> Unit) {
 
     // Her body: planned moves plus springs. The other pets borrow its pose too, through one reused Pose.
     val motion = remember { BunnyMotion() }
-    // The bunny in 3D (made in Blender), moved by the same pose; drawn in 2D until it's up, or if it can't be.
-    val pet3d = remember { Pet3DState() }
+    // The bunny in 3D (mochi.glb), acting from the same pose, when chosen in the menu (2D otherwise, until 3D is up,
+    // and whenever it can't run).
+    val mochi3d = remember { Mochi3DState().also { it.actor.pose = motion.pose } }
+    var in3d by remember { mutableStateOf(false) }
     // Her unpredictability: idle activities, rare moments, when she talks.
     val whims = remember { PetWhims() }
     // Kinds of care either of you has ever given her: the first of each always gets a word.
@@ -383,11 +390,18 @@ fun PetScreen(onBack: () -> Unit) {
                 } else {
                     withFrameNanos { it }
                 }
+                // At most 60 frames a second while something's happening, 30 while she's just being herself.
+                val busy = motion.busy || toys.ballOut || toys.carrotFlying || floaters.isNotEmpty()
+                if (busy) mochi3d.wake(300)
+                if (last >= 0 && nanos - last < if (busy) BUSY_FRAME_NS else IDLE_FRAME_NS) continue
                 if (last >= 0) {
                     val dt = (nanos - last) / 1_000_000_000f
                     motion.advance(dt)
                     toys.step(dt.coerceAtMost(0.05f))
-                    if (pet?.species == Species.BUNNY) pet3d.submit(motion.pose, bunny, ground(area.width.toFloat()), petHeight())
+                    val g = ground(area.width.toFloat())
+                    mochi3d.groundX = g.x
+                    mochi3d.groundY = g.y
+                    mochi3d.height = petHeight() * MOCHI_3D_HEIGHT
                 }
                 last = nanos
                 val now = motion.pose.timeMs
@@ -425,6 +439,7 @@ fun PetScreen(onBack: () -> Unit) {
         messenger = chat
         reload()
         reloadNames()
+        in3d = runCatching { withContext(Dispatchers.IO) { Session.pet(context).in3d } }.getOrDefault(false)
         speak(PetCue.OPENED_APP, By.YOU)
         // Changes from either phone, and a gentle refresh for time passing.
         launch { chat.pet.collect { reload() } }
@@ -459,6 +474,7 @@ fun PetScreen(onBack: () -> Unit) {
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
                         val point = event.changes.firstOrNull()?.position ?: continue
+                        mochi3d.wake()
                         val g = ground(size.width.toFloat())
                         val cy = g.y - petHeight() * 0.62f
                         motion.lookAt((point.x - g.x) / (size.width / 2f), (point.y - cy) / (size.height / 2f))
@@ -589,9 +605,9 @@ fun PetScreen(onBack: () -> Unit) {
         // the header, her bubble, the room with her in it, the meters, the buttons, the link.
         val furniture = rememberRise(2)
         Spacer(Modifier.fillMaxSize().room(colors, { panelTop }, { furniture.value }, toys))
-        if (state.species == Species.BUNNY && !pet3d.failed) {
-            Pet3D(
-                pet3d,
+        if (state.species == Species.BUNNY && in3d && mochi3d.failed == null) {
+            Mochi3D(
+                mochi3d,
                 Modifier.fillMaxSize().graphicsLayer {
                     val p = furniture.value
                     translationY = (1f - p) * 34.dp.toPx()
@@ -676,8 +692,8 @@ fun PetScreen(onBack: () -> Unit) {
             }
             val rig = bunny
             if (state.species == Species.BUNNY && rig != null) {
-                // Drawn in 3D once that's up; in 2D until then (or on phones without it).
-                if (!pet3d.ready) rig.draw(this, motion.pose, g, h)
+                // Drawn in 3D once that's up, when chosen; in 2D otherwise, until then, and where 3D can't run.
+                if (!(in3d && mochi3d.ready)) rig.draw(this, motion.pose, g, h)
             } else {
                 val unit = h / 3.1f
                 petPose.follow(motion.pose, state.species)
@@ -728,6 +744,19 @@ fun PetScreen(onBack: () -> Unit) {
                             showingMenu = false
                             showingNames = true
                         })
+                        if (state.species == Species.BUNNY) {
+                            val label = when {
+                                !in3d -> "Show her in 3D"
+                                mochi3d.failed != null -> "Show her in 2D (3D: ${mochi3d.failed})"
+                                else -> "Show her in 2D"
+                            }
+                            DropdownMenuItem(text = { Text(label, color = Palette.Text, fontWeight = FontWeight.Bold) }, onClick = {
+                                showingMenu = false
+                                val choice = !in3d
+                                in3d = choice
+                                scope.launch { runCatching { withContext(Dispatchers.IO) { Session.pet(context).in3d = choice } } }
+                            })
+                        }
                         if (notes.keepsakes.isNotEmpty()) {
                             DropdownMenuItem(text = { Text("Keepsakes (${notes.keepsakes.size})", color = Palette.Text, fontWeight = FontWeight.Bold) }, onClick = {
                                 showingMenu = false
