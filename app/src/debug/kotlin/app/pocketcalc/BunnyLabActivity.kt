@@ -9,7 +9,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
+import app.pocketcalc.pet3d.MochiTuning
+import app.pocketcalc.pet3d.SpringTuning
 import app.pocketcalc.ui.Mochi3D
+import app.pocketcalc.ui.PetTouch
+import app.pocketcalc.ui.petTouches
 import app.pocketcalc.ui.Mochi3DState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -100,6 +104,15 @@ private fun BunnyLab(mochi3dRun: Mochi3DRun? = null) {
     val mochi3d = remember { Mochi3DState().also { it.actor.pose = motion.pose; it.allowSlow = true } }
     var in3d by remember { mutableStateOf(true) }
     var turn by remember { mutableFloatStateOf(0f) }
+    var lastTouch by remember { mutableStateOf("none") }
+    // The phone's tilt, faked for the emulator: sideways gravity, or null to use the real sensor.
+    var labTilt by remember { mutableStateOf<Float?>(null) }
+    LaunchedEffect(mochi3d) {
+        mochi3d.actor.onLanded = {
+            motion.showFace(BunnyFace.HAPPY, 800)
+            motion.play(Anim.WIGGLE)
+        }
+    }
     var stage by remember { mutableStateOf(IntSize.Zero) }
     var clock by remember { mutableLongStateOf(0L) }
     var fps by remember { mutableIntStateOf(0) }
@@ -124,6 +137,8 @@ private fun BunnyLab(mochi3dRun: Mochi3DRun? = null) {
                 last = nanos
                 clock = motion.pose.timeMs
                 if (in3d && stage.height > 0) {
+                    mochi3d.tiltFromSensor = labTilt == null
+                    labTilt?.let { mochi3d.actor.physics.tilt(it, -1f) }
                     mochi3d.actor.turn = turn
                     mochi3d.groundX = stage.width / 2f
                     mochi3d.groundY = stage.height * 0.95f
@@ -153,72 +168,86 @@ private fun BunnyLab(mochi3dRun: Mochi3DRun? = null) {
         Canvas(
             Modifier
                 .fillMaxSize()
-                .pointerInput(Unit) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown()
-                        val ground = Offset(size.width / 2f, size.height * 0.95f)
-                        val height = size.height * 0.92f
-                        val svg = height / 900f
-                        fun side(x: Float) = ((x - ground.x) / (260f * svg)).coerceIn(-1f, 1f)
-                        val part = bunny.hit(down.position, ground, height)
-                        if (part != BunnyPart.NONE) {
-                            mochi3d.touched()
-                            motion.poke(part, side(down.position.x))
-                        }
-                        var travelled = 0f
-                        var stroking = false
-                        var hugged = false
-                        var released = false
-                        var lastMove = down.uptimeMillis
-                        while (!released) {
-                            val event = withTimeoutOrNull(16L) { awaitPointerEvent() }
-                            val change = event?.changes?.firstOrNull { it.id == down.id }
-                            if (event != null && (change == null || !change.pressed)) {
-                                released = true
-                            } else if (change != null) {
-                                val delta = change.position - change.previousPosition
-                                travelled += abs(delta.x) + abs(delta.y)
-                                motion.lookAt((change.position.x - ground.x) / (size.width / 2f), (change.position.y - size.height * 0.4f) / (size.height / 2f))
-                                if (travelled > viewConfiguration.touchSlop && !hugged) {
-                                    change.consume()
-                                    stroking = true
-                                    motion.hold(0f)
-                                    val speed = (abs(delta.x) + abs(delta.y)) / svg / ((change.uptimeMillis - lastMove).coerceAtLeast(1L) / 1000f)
-                                    motion.stroke(delta.x / svg, side(change.position.x), speed)
-                                    motion.showFace(BunnyFace.CALM, 400)
-                                    lastMove = change.uptimeMillis
+                .pointerInput(in3d) {
+                    // The same touches as on Mochi's screen (PetTouch.kt).
+                    fun ground() = Offset(size.width / 2f, size.height * 0.95f)
+                    fun height() = size.height * 0.92f
+                    fun side(x: Float) = ((x - ground().x) / (260f * height() / 900f)).coerceIn(-1f, 1f)
+                    petTouches(
+                        hit = { bunny.hit(it, ground(), height()) },
+                        touch = object : PetTouch {
+                            override fun landed(part: BunnyPart, at: Offset) {
+                                mochi3d.touched()
+                                motion.poke(part, side(at.x))
+                                when (part) {
+                                    BunnyPart.EAR_LEFT -> mochi3d.actor.flickEar(right = false)
+                                    BunnyPart.EAR_RIGHT -> mochi3d.actor.flickEar(right = true)
+                                    else -> mochi3d.actor.jiggle(0.6f)
+                                }
+                                lastTouch = "landed on ${part.name.lowercase()}"
+                            }
+
+                            override fun holding(progress: Float) = motion.hold(progress)
+
+                            override fun hugged() {
+                                motion.play(Anim.HEART_EYES)
+                                lastTouch = "hug"
+                            }
+
+                            override fun stroked(delta: Offset, at: Offset, millis: Long) {
+                                val svg = height() / 900f
+                                val speed = (abs(delta.x) + abs(delta.y)) / svg / (millis / 1000f)
+                                motion.stroke(delta.x / svg, side(at.x), speed)
+                                motion.showFace(BunnyFace.CALM, 400)
+                                lastTouch = "stroke"
+                            }
+
+                            override fun strokeEnded() = motion.strokeEnd()
+
+                            override fun tickled() {
+                                motion.showFace(BunnyFace.PLAYFUL, 1_200)
+                                motion.play(Anim.WIGGLE)
+                                mochi3d.actor.jiggle(0.8f)
+                                lastTouch = "tickle"
+                            }
+
+                            override fun tapped(part: BunnyPart) {
+                                lastTouch = "tap on ${part.name.lowercase()}"
+                                when (part) {
+                                    BunnyPart.EAR_LEFT, BunnyPart.EAR_RIGHT -> motion.showFace(BunnyFace.SURPRISED, 600)
+                                    BunnyPart.HEAD -> motion.showFace(BunnyFace.CALM, 1_100)
+                                    BunnyPart.BELLY -> {
+                                        motion.showFace(BunnyFace.PLAYFUL, 900)
+                                        motion.play(Anim.WIGGLE)
+                                    }
+                                    BunnyPart.FEET -> {
+                                        motion.showFace(BunnyFace.EXCITED, 700)
+                                        motion.play(Anim.BOUNCE)
+                                    }
+                                    BunnyPart.NONE -> Unit
                                 }
                             }
-                            if (!released && !stroking && !hugged && part != BunnyPart.NONE) {
-                                val held = SystemClock.uptimeMillis() - down.uptimeMillis
-                                motion.hold((held / 450f).coerceAtMost(1f))
-                                if (held >= 450) {
-                                    hugged = true
-                                    motion.hold(0f)
-                                    motion.play(Anim.HEART_EYES)
-                                }
+
+                            override fun pick(at: Offset): Boolean {
+                                if (!(in3d && mochi3d.ready) || !mochi3d.grab(at.x, at.y)) return false
+                                motion.showFace(BunnyFace.SURPRISED, 60_000)
+                                lastTouch = "picked up"
+                                return true
                             }
-                        }
-                        motion.hold(0f)
-                        motion.lookDone()
-                        if (stroking) {
-                            motion.strokeEnd()
-                        } else if (!hugged) {
-                            when (part) {
-                                BunnyPart.EAR_LEFT, BunnyPart.EAR_RIGHT -> motion.showFace(BunnyFace.SURPRISED, 600)
-                                BunnyPart.HEAD -> motion.showFace(BunnyFace.CALM, 1_100)
-                                BunnyPart.BELLY -> {
-                                    motion.showFace(BunnyFace.PLAYFUL, 900)
-                                    motion.play(Anim.WIGGLE)
-                                }
-                                BunnyPart.FEET -> {
-                                    motion.showFace(BunnyFace.EXCITED, 700)
-                                    motion.play(Anim.BOUNCE)
-                                }
-                                BunnyPart.NONE -> Unit
+
+                            override fun carried(at: Offset) = mochi3d.drag(at.x, at.y)
+
+                            override fun dropped() {
+                                motion.showFace(BunnyFace.SURPRISED, 900)
+                                mochi3d.release()
+                                lastTouch = "thrown"
                             }
-                        }
-                    }
+
+                            override fun pointing(at: Offset?) {
+                                if (at == null) motion.lookDone() else motion.lookAt((at.x - ground().x) / (size.width / 2f), (at.y - size.height * 0.4f) / (size.height / 2f))
+                            }
+                        },
+                    )
                 },
         ) {
             // Reading the clock redraws her every frame (in 2D, or until 3D is up).
@@ -248,7 +277,25 @@ private fun BunnyLab(mochi3dRun: Mochi3DRun? = null) {
                     "reset" to { motion.reset() },
                 ),
             )
-            Label("Springs (stiffness, damping)")
+            Label("3D physics: ${mochi3d.actor.physics.body.state.name.lowercase()}${if (mochi3d.actor.physics.dizzy > 0f) ", dizzy" else ""}${if (mochi3d.actor.physics.asleep) ", springs asleep" else ""} · last touch: $lastTouch")
+            Text("Pick her up: hold her a moment, then move (or flick her). Let go to drop or throw.", color = Ink, fontSize = 12.sp)
+            Buttons(
+                listOf(
+                    "drop" to { mochi3d.toss(0f, 1.3f, 0f, 0f) },
+                    "throw left" to { mochi3d.toss(0.3f, 0.9f, -7f, 6f) },
+                    "throw right" to { mochi3d.toss(-0.3f, 0.9f, 7f, 6f) },
+                    "shake (dizzy)" to { mochi3d.actor.physics.shaken(); mochi3d.wake(3_000) },
+                    "tilt left" to { labTilt = -0.5f },
+                    "tilt right" to { labTilt = 0.5f },
+                    "level" to { labTilt = null },
+                    "poke" to { mochi3d.actor.jiggle(1f); mochi3d.wake() },
+                ),
+            )
+            Label("3D springs (Hz, damping) and gravity")
+            for (spring in MochiTuning.all) TuningSliders(spring)
+            GravitySlider()
+            Buttons(listOf("defaults" to { MochiTuning.reset() }))
+            Label("2D springs (stiffness, damping)")
             for (spring in BunnyTuning.all) SpringSliders(spring)
         }
     }
@@ -271,6 +318,22 @@ private fun Buttons(items: List<Pair<String, () -> Unit>>) {
             repeat(4 - row.size) { androidx.compose.foundation.layout.Spacer(Modifier.weight(1f)) }
         }
     }
+}
+
+@Composable
+private fun TuningSliders(spring: SpringTuning) {
+    var hz by remember(spring.hz) { mutableFloatStateOf(spring.hz) }
+    var damping by remember(spring.damping) { mutableFloatStateOf(spring.damping) }
+    Text("${spring.name}: ${"%.1f".format(hz)} Hz (default ${spring.defaultHz}), damping ${"%.2f".format(damping)} (default ${spring.defaultDamping})", color = Ink, fontSize = 12.sp)
+    Slider(value = hz, onValueChange = { hz = it; spring.hz = it }, valueRange = 0.5f..10f)
+    Slider(value = damping, onValueChange = { damping = it; spring.damping = it }, valueRange = 0.05f..1f)
+}
+
+@Composable
+private fun GravitySlider() {
+    var g by remember(MochiTuning.gravity) { mutableFloatStateOf(MochiTuning.gravity) }
+    Text("gravity: ${"%.0f".format(g)} (default ${MochiTuning.DEFAULT_GRAVITY.toInt()})", color = Ink, fontSize = 12.sp)
+    Slider(value = g, onValueChange = { g = it; MochiTuning.gravity = it }, valueRange = 0f..60f)
 }
 
 @Composable

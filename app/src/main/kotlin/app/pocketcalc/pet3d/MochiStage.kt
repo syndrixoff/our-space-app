@@ -63,6 +63,7 @@ internal class MochiStage(glb: ByteBuffer) : MochiBody {
     private var weights = FloatArray(0)
     private val scratch = FloatArray(Rig.SCRATCH)
     private val changes = MochiChanges()
+    private val edge = FloatArray(3)
 
     /** Her size in the scene (bind pose): her feet at [floor], [tall] from there to her ear tips. */
     val floor: Float
@@ -231,6 +232,16 @@ internal class MochiStage(glb: ByteBuffer) : MochiBody {
         apply(changes)
         readBones()
         changes.clear()
+        // The room she has to fly in: the view's edges at her depth.
+        if (width > 0 && height > 0) {
+            val body = actor.physics.body
+            toScene(0f, placedY, 0f, edge)
+            body.left = edge[0]
+            toScene(width.toFloat(), placedY, 0f, edge)
+            body.right = edge[0]
+            toScene(placedX, 0f, 0f, edge)
+            body.top = edge[1] - floor
+        }
         actor.physics(this, changes)
         apply(changes)
         if (face != 0) {

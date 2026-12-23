@@ -155,7 +155,6 @@ import kotlinx.coroutines.withContext
 
 private val Card = Palette.Glass
 private const val DOUBLE_TAP_MS = 320L
-private const val HUG_MS = 450L
 /** Her screen's frame pacing: 60 a second while something's happening, 30 while she's idle (a little slack each). */
 private const val BUSY_FRAME_NS = 14_700_000L
 private const val IDLE_FRAME_NS = 31_000_000L
@@ -538,7 +537,7 @@ fun PetScreen(onBack: () -> Unit) {
             }
         }
 
-        fun tapped(part: BunnyPart) {
+        fun tappedOn(part: BunnyPart) {
             // Something hidden for you: any tap or tickle gets it.
             if (notes.forMe != null) {
                 reveal()
@@ -592,7 +591,7 @@ fun PetScreen(onBack: () -> Unit) {
             showFace(BunnyFace.CALM, 400)
         }
 
-        fun strokeEnded() {
+        fun strokeDone() {
             motion.strokeEnd()
             // A proper stroke counts as petting: shared, at most twice a minute.
             if (stroked > 400f && clock - lastPetSent > 30_000) {
@@ -631,62 +630,64 @@ fun PetScreen(onBack: () -> Unit) {
                     translationY = (1f - p) * 34.dp.toPx()
                     alpha = p.coerceIn(0f, 1f)
                 }
-                .pointerInput(state.species, state.stage) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown()
-                        val ground = ground(size.width.toFloat())
-                        val height = petHeight()
-                        val rig = bunny?.takeIf { state.species == Species.BUNNY }
-                        // The other pets react to a touch anywhere on them the way the bunny's belly does.
-                        val part = rig?.hit(down.position, ground, height) ?: if (onPet(down.position, ground, height)) BunnyPart.BELLY else BunnyPart.NONE
-                        if (part != BunnyPart.NONE) {
-                            // Whatever she was doing gives way to the touch at once.
-                            mochi3d.touched()
-                            buzz(HapticFeedbackConstants.KEYBOARD_TAP)
-                            // The instant a finger lands she's pushed in, away from it (an ear flicks).
-                            motion.poke(part, side(down.position.x, ground, height))
-                        }
-                        var travelled = 0f
-                        var hugged = false
-                        var released = false
-                        var stroking = false
-                        var lastMove = down.uptimeMillis
-                        while (!released) {
-                            val event = withTimeoutOrNull(16L) { awaitPointerEvent() }
-                            if (event != null) {
-                                val change = event.changes.firstOrNull { it.id == down.id }
-                                if (change == null || !change.pressed) {
-                                    released = true
-                                } else if (part != BunnyPart.NONE) {
-                                    val delta = change.position - change.previousPosition
-                                    travelled += abs(delta.x) + abs(delta.y)
-                                    if (travelled > viewConfiguration.touchSlop && !hugged) {
-                                        change.consume()
-                                        stroking = true
-                                        motion.hold(0f)
-                                        stroke(delta, change.position, change.uptimeMillis - lastMove, ground, height)
-                                        lastMove = change.uptimeMillis
-                                    }
+                .pointerInput(state.species, state.stage, in3d) {
+                    // Every touch on her, the same way Bunny lab tries them (PetTouch.kt).
+                    petTouches(
+                        hit = { at ->
+                            val ground = ground(size.width.toFloat())
+                            val height = petHeight()
+                            val rig = bunny?.takeIf { state.species == Species.BUNNY }
+                            // The other pets react to a touch anywhere on them the way the bunny's belly does.
+                            rig?.hit(at, ground, height) ?: if (onPet(at, ground, height)) BunnyPart.BELLY else BunnyPart.NONE
+                        },
+                        touch = object : PetTouch {
+                            override fun landed(part: BunnyPart, at: Offset) {
+                                // Whatever she was doing gives way to the touch at once.
+                                mochi3d.touched()
+                                buzz(HapticFeedbackConstants.KEYBOARD_TAP)
+                                // The instant a finger lands she's pushed in, away from it (an ear flicks).
+                                motion.poke(part, side(at.x, ground(size.width.toFloat()), petHeight()))
+                                when (part) {
+                                    BunnyPart.EAR_LEFT -> mochi3d.actor.flickEar(right = false)
+                                    BunnyPart.EAR_RIGHT -> mochi3d.actor.flickEar(right = true)
+                                    else -> mochi3d.actor.jiggle(0.6f)
                                 }
                             }
-                            // Holding builds up: a slow squeeze and a blush, then the hug.
-                            if (!released && !hugged && !stroking && part != BunnyPart.NONE) {
-                                val held = SystemClock.uptimeMillis() - down.uptimeMillis
-                                motion.hold((held / HUG_MS.toFloat()).coerceAtMost(1f))
-                                if (held >= HUG_MS) {
-                                    hugged = true
-                                    motion.hold(0f)
-                                    hug()
-                                }
+
+                            override fun holding(progress: Float) = motion.hold(progress)
+
+                            override fun hugged() = hug()
+
+                            override fun stroked(delta: Offset, at: Offset, millis: Long) =
+                                stroke(delta, at, millis, ground(size.width.toFloat()), petHeight())
+
+                            override fun strokeEnded() = strokeDone()
+
+                            override fun tickled() {
+                                showFace(BunnyFace.PLAYFUL, 1_200)
+                                move(Anim.WIGGLE)
+                                mochi3d.actor.jiggle(0.8f)
+                                say(PetCue.TICKLED, By.YOU, Prompted.TOUCH)
                             }
-                        }
-                        // Let go: the squeeze springs back like jelly.
-                        motion.hold(0f)
-                        when {
-                            stroking -> strokeEnded()
-                            !hugged && part != BunnyPart.NONE -> tapped(part)
-                        }
-                    }
+
+                            override fun tapped(part: BunnyPart) = tappedOn(part)
+
+                            // Only in 3D can she be picked up and thrown.
+                            override fun pick(at: Offset): Boolean {
+                                if (!(in3d && mochi3d.ready) || motion.still) return false
+                                if (!mochi3d.grab(at.x, at.y)) return false
+                                showFace(BunnyFace.SURPRISED, 60_000)
+                                return true
+                            }
+
+                            override fun carried(at: Offset) = mochi3d.drag(at.x, at.y)
+
+                            override fun dropped() {
+                                showFace(BunnyFace.SURPRISED, 900)
+                                mochi3d.release()
+                            }
+                        },
+                    )
                 },
         ) {
             val now = clock

@@ -3,7 +3,10 @@ package app.pocketcalc.pet3d
 import app.pocketcalc.pet.Anim
 import app.pocketcalc.pet.BunnyFace
 import app.pocketcalc.pet.BunnyPose
+import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.exp
+import kotlin.math.sin
 import kotlin.random.Random
 
 /** Her bones as the stage has them this frame: scene transforms (4 x 4, column-major), read only. */
@@ -92,8 +95,8 @@ class MochiActor(private val random: Random = Random.Default) {
     private val faceTarget = FloatArray(MochiShape.COUNT)
     private var seconds = 0f
 
-    /** True while she's doing something that needs smooth motion (a clip that isn't Idle, a fade). */
-    val busy: Boolean get() = fade < 1f || (clip != idleClip && clip >= 0)
+    /** True while she's doing something that needs smooth motion (a clip that isn't Idle, a fade, physics). */
+    val busy: Boolean get() = fade < 1f || (clip != idleClip && clip >= 0) || physicsBusy
 
     /** The clip playing now, by name, if it isn't Idle. */
     val playing: String? get() = clipNames.getOrNull(clip)?.takeIf { clip != idleClip }
@@ -106,6 +109,7 @@ class MochiActor(private val random: Random = Random.Default) {
         clipTime = 0f
         looping = true
         unit = tall / ART_HEIGHT
+        tallScene = tall
     }
 
     /**
@@ -273,8 +277,168 @@ class MochiActor(private val random: Random = Random.Default) {
         weights[s.ordinal] = maxOf(weights[s.ordinal], w)
     }
 
+    /** Her springs and her body's flights (MochiPhysics): stepped at 60 Hz whatever the frame rate. */
+    val physics = MochiPhysics()
+    private val anchorX = FloatArray(MochiBone.COUNT)
+    private val anchorY = FloatArray(MochiBone.COUNT)
+    private val anchorZ = FloatArray(MochiBone.COUNT)
+    private val speedX = FloatArray(MochiBone.COUNT)
+    private val speedY = FloatArray(MochiBone.COUNT)
+    private val speedZ = FloatArray(MochiBone.COUNT)
+    private val pushX = FloatArray(MochiBone.COUNT)
+    private val pushZ = FloatArray(MochiBone.COUNT)
+    private var tracked = false
+    private val bodyTurn = FloatArray(9)
+    private val r = FloatArray(9)
+    private val s9 = FloatArray(9)
+    private val v3 = FloatArray(3)
+    private var rootY = 0f
+    private var rootSpeed = 0f
+    private var dangle = 0f
+    private var time = 0f
+    private var tallScene = 1.6f
+    /** How springy her soft parts are from her mood: below 1 floppier (sad, sleepy), above 1 bouncier (excited). */
+    var bounce = 1f
+    /** Called once each time she lands from a throw or a drop (she shakes it off). */
+    var onLanded: (() -> Unit)? = null
+
+    /** True while her body or soft parts are moving enough to need smooth frames. */
+    val physicsBusy: Boolean get() = physics.body.active || physics.dizzy > 0f || physics.all.any { abs(it.vx) + abs(it.vz) > 0.6f }
+
+    /** Picks her up at the scene point ([x], [y]) (the finger), [heightUp] above her feet. */
+    fun grab(x: Float, y: Float, heightUp: Float) {
+        stopClip()
+        physics.wake()
+        physics.body.grab(heightUp, x, y)
+    }
+
+    fun drag(x: Float, y: Float) = physics.body.drag(x, y)
+
+    fun release() {
+        physics.wake()
+        physics.body.release()
+    }
+
+    /** A flick to one ear ([right] is the art's right: her left), as when a finger lands on it. */
+    fun flickEar(right: Boolean, amount: Float = 1f) {
+        physics.wake()
+        val first = if (right) 3 else 0
+        val sign = if (right) -1f else 1f
+        physics.ears[first].vz += sign * 6f * amount
+        physics.ears[first + 1].vz += sign * 4f * amount
+        physics.ears[first].vx -= 3f * amount
+    }
+
+    /** A poke: she squashes in, and everything soft on her jiggles. */
+    fun jiggle(amount: Float = 1f) {
+        physics.wake()
+        physics.body.bump(-0.9f * amount)
+        for (b in physics.all) b.vx += (random.nextFloat() - 0.5f) * 3f * amount
+    }
+
     /** Her soft parts' physics, after the live movement. */
-    fun physics(body: MochiBody, out: MochiChanges) = Unit
+    fun physics(body: MochiBody, out: MochiChanges) {
+        val dt = seconds
+        time += dt
+        val g = MochiTuning.gravity
+        // The body frame: her hips' turn in the scene (upright she's unturned), so limits turn with her.
+        Rig.rotationOf(bodyTurn, body.world(MochiBone.HIPS))
+
+        // How fast each soft bone's root moves now, and how its speed changed: what the springs feel.
+        var moving = false
+        for (b in physics.all) {
+            val i = b.bone.ordinal
+            if (!body.has(b.bone)) continue
+            val w = body.world(b.bone)
+            pushX[i] = 0f
+            pushZ[i] = 0f
+            if (tracked && dt > 0f) {
+                val vx = (w[12] - anchorX[i]) / dt
+                val vy = (w[13] - anchorY[i]) / dt
+                val vz = (w[14] - anchorZ[i]) / dt
+                val ax = ((vx - speedX[i]) / dt).coerceIn(-MAX_ANCHOR, MAX_ANCHOR)
+                val ay = ((vy - speedY[i]) / dt).coerceIn(-MAX_ANCHOR, MAX_ANCHOR)
+                val az = ((vz - speedZ[i]) / dt).coerceIn(-MAX_ANCHOR, MAX_ANCHOR)
+                speedX[i] = vx; speedY[i] = vy; speedZ[i] = vz
+                if (abs(ax) + abs(ay) + abs(az) > WAKE_ACCEL) moving = true
+                // The push: her motion left behind (inertia), and gravity once the phone tilts away from upright.
+                val fx = -ax + g * physics.gravityPushX()
+                val fy = -ay + g * physics.gravityPushY()
+                val fz = -az
+                // Turning push = bone direction x push, then into her body's axes.
+                val dx = w[4]; val dy = w[5]; val dz = w[6]
+                val n = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz).takeIf { it > 1e-6f } ?: 1f
+                v3[0] = (dy * fz - dz * fy) / n
+                v3[1] = (dz * fx - dx * fz) / n
+                v3[2] = (dx * fy - dy * fx) / n
+                Rig.unturn(v3, bodyTurn, v3)
+                pushX[i] = v3[0] * INERTIA
+                pushZ[i] = v3[2] * INERTIA
+            }
+            anchorX[i] = w[12]; anchorY[i] = w[13]; anchorZ[i] = w[14]
+        }
+        if (dt > 0f) tracked = true
+
+        // A clip's own jump: stretched on the way up and down, squashed on landing. (Its gravity is its own.)
+        val root = body.world(MochiBone.ROOT)
+        if (dt > 0f) {
+            val speed = (root[13] - rootY) / dt
+            if (playing != null) {
+                if (rootSpeed < -1f && speed > -0.3f && root[13] < 0.08f) physics.body.bump(rootSpeed * 0.09f)
+                physics.body.stretchTarget = if (root[13] > 0.03f) (abs(speed) * 0.02f).coerceAtMost(0.1f) else 0f
+            } else {
+                physics.body.stretchTarget = 0f
+            }
+            rootSpeed = speed
+        }
+        rootY = root[13]
+
+        val b = physics.body
+        b.tall = tallScene
+        physics.settle(dt, moving)
+        val steps = if (physics.asleep) 0 else physics.steps(dt)
+        val held = b.state == MochiBodyPhysics.State.HELD
+        val loose = (if (held) 0.4f else 1f) * bounce
+        repeat(steps) {
+            for (bone in physics.all) {
+                val i = bone.bone.ordinal
+                bone.step(MochiPhysics.STEP, pushX[i], pushZ[i], loose)
+            }
+            b.step(MochiPhysics.STEP, g)
+        }
+        if (b.landed()) onLanded?.invoke()
+
+        // The soft bones' swings, turned with her body: bodyTurn x swing x bodyTurn^T, in scene axes.
+        for (bone in physics.all) {
+            if (bone.x == 0f && bone.z == 0f) continue
+            Rig.rotationVector(r, bone.x, 0f, bone.z)
+            Rig.mul3(s9, bodyTurn, r)
+            for (c in 0 until 3) for (row in 0 until 3) {
+                r[c * 3 + row] = s9[row] * bodyTurn[c] + s9[3 + row] * bodyTurn[c + 3] + s9[6 + row] * bodyTurn[c + 6]
+            }
+            out.multiply(bone.bone, r)
+        }
+
+        // Her whole body: squashed or stretched with the same volume, tumbled about her feet, carried off and home.
+        if (b.squash != 0f) out.squash(MochiBone.ROOT, 1f + b.squash)
+        if (b.roll != 0f) out.turn(MochiBone.ROOT, 0f, 0f, 1f, Math.toDegrees(b.roll.toDouble()).toFloat())
+        out.offset[0] += b.x
+        out.offset[1] += b.y
+        // Held up, her legs and arms dangle.
+        dangle += ((if (held) 1f else 0f) - dangle) * (1f - exp(-dt / 0.08f))
+        if (dangle > 0.01f) {
+            out.turn(MochiBone.LEG_R, 1f, 0f, 0f, 65f * dangle + sin(time * 7f) * 6f * dangle)
+            out.turn(MochiBone.LEG_L, 1f, 0f, 0f, 65f * dangle + sin(time * 7f + 1.3f) * 6f * dangle)
+            out.turn(MochiBone.ARM_R, 0f, 0f, 1f, -25f * dangle)
+            out.turn(MochiBone.ARM_L, 0f, 0f, 1f, 25f * dangle)
+        }
+        // Dizzy: her head goes round and round.
+        if (physics.dizzy > 0f) {
+            val d = (physics.dizzy / 0.5f).coerceAtMost(1f)
+            out.turn(MochiBone.HEAD, 0f, 0f, 1f, sin(time * 6f) * 11f * d)
+            out.turn(MochiBone.HEAD, 1f, 0f, 0f, cos(time * 6f) * 7f * d)
+        }
+    }
 
     companion object {
         /** How long a new clip takes to take over. */
@@ -287,6 +451,11 @@ class MochiActor(private val random: Random = Random.Default) {
         const val ART_HEIGHT = 795f
         /** Squash and stretch never more than this. */
         const val MAX_SQUASH = 0.2f
+        /** How strongly her motion swings her soft parts. */
+        private const val INERTIA = 1.6f
+        /** Root accelerations above this (scene units/s^2) wake sleeping springs. */
+        private const val WAKE_ACCEL = 0.8f
+        private const val MAX_ANCHOR = 400f
         /** The moves the model has its own clip for. */
         val CLIPS = mapOf(Anim.JUMP to "Jump", Anim.WAVE to "Wave", Anim.EAT to "Eat", Anim.SLEEP to "Sleep", Anim.DANCE to "Dance")
     }

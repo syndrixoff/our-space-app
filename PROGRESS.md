@@ -23,8 +23,8 @@ upgrade, no custom materials, no physics engine, no fur.
 | Step 1: Filament shows mochi.glb | done | 4513487 |
 | 1 Solid base | done (emulator) | see git log |
 | 2 Alive | done (emulator) | see git log |
-| 3 Physics | in progress | |
-| 4 Faces | | |
+| 3 Physics | done (emulator) | see git log |
+| 4 Faces | in progress | |
 | 5 Reactions | | |
 | 6 Her voice | | |
 | 7 Final check | | |
@@ -72,6 +72,25 @@ Load to first frame 0.3-0.5 s. 3D adds ~100 MB PSS.
   shift, ear twitch, head tilt, look round) every 2.5-6 s, never the same twice; move blend 0.2 s.
 - Face shapes ease over ~0.2 s (MochiFaces table, tuned in phase 4).
 
+## Phase 3 notes
+
+- pet3d/MochiPhysics.kt, plain Kotlin, fixed 60 Hz steps (max 8 per frame; gaps > 0.25 s skipped), speeds clamped,
+  NaN resets. SoftBone springs on ear1-3.R, ear1-4.L (tips floppier, whip from the segment above), tail, scarf1-2;
+  limits per bone in her body's axes (turn with her). Ears 3 Hz/0.35, scarf 2 Hz/0.3, tail 5 Hz/0.4, squash 4 Hz/0.3.
+- Driven by each bone root's acceleration (inertia) and the phone's tilt (accelerometer, only while shown).
+  3 jolts > 14 m/s² within 1 s = dizzy 3 s (head circles).
+- Body: squash/stretch (same volume, max 20%; clip jumps squash on landing, no extra gravity on the Jump clip),
+  picked up (hold 0.3 s then move, a fast flick, or move after a hug) she hangs and swings (max 63°), legs and
+  arms dangle, surprised face; let go she flies, bounces off floor/edges/ceiling, lands upright, shakes it off
+  (wiggle), hops home. Springs sleep after 0.5 s of stillness.
+- Touches shared by Mochi's screen and Bunny lab: ui/PetTouch.kt (tap, stroke, belly tickle, hold-to-hug, carry,
+  throw). Bunny lab: drop/throw/shake/tilt/poke buttons, sliders for Hz, damping, gravity.
+- 220 unit tests pass (MochiPhysicsTest: settle, overshoot, limits, 15 fps = 60 fps, stiffest settings stable at
+  15 fps, NaN, pauses, throw ends upright at home, hanging, sleep, dizzy, rig maths).
+- Emulator: drag/throw/land/hop home seen. Tilt and dizzy only unit-tested (the emulator's sensor doesn't move).
+
 ## Still needs testing on the phone
+
+- Phase 3: real tilt and shake; does hold-then-move feel right for picking her up.
 
 - Phase 1: worst pause with the brain talking (was 101 ms); 60/30 pacing feel; memory freed when hidden.

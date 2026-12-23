@@ -2,6 +2,10 @@ package app.pocketcalc.ui
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.os.SystemClock
 import android.util.Log
 import android.view.Choreographer
@@ -175,6 +179,48 @@ class Mochi3DState {
         wake()
     }
 
+    private val scene = FloatArray(3)
+
+    /**
+     * Picks her up if ([px], [py]) (view px) is on her: she hangs from the finger. False if the finger missed her or
+     * 3D isn't up.
+     */
+    fun grab(px: Float, py: Float): Boolean {
+        val stage = view?.stage?.takeIf { it.loaded } ?: return false
+        stage.toScene(px, py, 0.1f, scene)
+        val body = actor.physics.body
+        val up = scene[1] - stage.floor - body.y
+        if (kotlin.math.abs(scene[0] - body.x) > stage.tall * 0.4f || up < 0f || up > stage.tall) return false
+        actor.grab(scene[0], scene[1] - stage.floor, up)
+        wake(3_000)
+        return true
+    }
+
+    /** The finger holding her moved to ([px], [py]). */
+    fun drag(px: Float, py: Float) {
+        val stage = view?.stage?.takeIf { it.loaded } ?: return
+        stage.toScene(px, py, 0.1f, scene)
+        actor.drag(scene[0], scene[1] - stage.floor)
+        wake(3_000)
+    }
+
+    /** The phone's tilt leans her ears and scarf (off in Bunny lab while it fakes a tilt). */
+    var tiltFromSensor = true
+
+    /** Throws her from ([x], [y]) scene units off her spot at ([vx], [vy]) per second (Bunny lab). */
+    fun toss(x: Float, y: Float, vx: Float, vy: Float) {
+        actor.stopClip()
+        actor.physics.wake()
+        actor.physics.body.fling(x, y, vx, vy)
+        wake(4_000)
+    }
+
+    /** Let go: she flies with the finger's speed, lands, shakes it off and hops home. */
+    fun release() {
+        actor.release()
+        wake(4_000)
+    }
+
     /** Where the scene point shows on the view, px (into [out], 2); false while 3D isn't up. */
     fun toScreen(x: Float, y: Float, z: Float, out: FloatArray): Boolean = view?.stage?.takeIf { it.loaded }?.toScreen(x, y, z, out) != null
 }
@@ -214,9 +260,15 @@ fun Mochi3D(state: Mochi3DState, modifier: Modifier = Modifier) {
  */
 @SuppressLint("ViewConstructor")
 internal class Mochi3DView(context: Context, private val glb: ByteBuffer, private val state: Mochi3DState) :
-    TextureView(context), UiHelper.RendererCallback, Choreographer.FrameCallback, DefaultLifecycleObserver {
+    TextureView(context), UiHelper.RendererCallback, Choreographer.FrameCallback, DefaultLifecycleObserver, SensorEventListener {
     private val ui = UiHelper(UiHelper.ContextErrorPolicy.DONT_CHECK)
     private val displayHelper = DisplayHelper(context)
+    // The phone's tilt leans her ears and scarf; a hard shake makes her dizzy. Listened to only while she's shown.
+    private val sensors = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+    private val accelerometer = sensors?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+    private val calm = FloatArray(3)
+    private var jolts = 0
+    private var firstJolt = 0L
     internal var stage: MochiStage? = null
         private set
     private var surface: Surface? = null
@@ -245,6 +297,7 @@ internal class Mochi3DView(context: Context, private val glb: ByteBuffer, privat
         running = true
         lastFrame = 0L
         Choreographer.getInstance().postFrameCallback(this)
+        accelerometer?.let { sensors?.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
     }
 
     override fun onStop(owner: LifecycleOwner) {
@@ -274,7 +327,31 @@ internal class Mochi3DView(context: Context, private val glb: ByteBuffer, privat
     private fun stop() {
         running = false
         Choreographer.getInstance().removeFrameCallback(this)
+        sensors?.unregisterListener(this)
     }
+
+    override fun onSensorChanged(event: SensorEvent) {
+        val v = event.values
+        // Gravity, smoothed out of the readings; what's left over is the phone being moved.
+        for (i in 0 until 3) calm[i] += (v[i] - calm[i]) * 0.1f
+        val jerk = kotlin.math.sqrt((v[0] - calm[0]) * (v[0] - calm[0]) + (v[1] - calm[1]) * (v[1] - calm[1]) + (v[2] - calm[2]) * (v[2] - calm[2]))
+        // The readings push up against gravity: gravity itself points the other way, in the screen's plane.
+        if (state.tiltFromSensor) state.actor.physics.tilt(-calm[0], -calm[1])
+        if (jerk > SHAKE) {
+            val now = SystemClock.uptimeMillis()
+            if (now - firstJolt > 1_000) {
+                firstJolt = now
+                jolts = 0
+            }
+            if (++jolts >= 3) {
+                jolts = 0
+                state.actor.physics.shaken()
+                state.wake(3_000)
+            }
+        }
+    }
+
+    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
 
     private fun free() {
         state.ready = false
@@ -363,5 +440,7 @@ internal class Mochi3DView(context: Context, private val glb: ByteBuffer, privat
 
     private companion object {
         const val TAG = "Mochi3D"
+        /** m/s² of jolt, three within a second, to make her dizzy. */
+        const val SHAKE = 14f
     }
 }
