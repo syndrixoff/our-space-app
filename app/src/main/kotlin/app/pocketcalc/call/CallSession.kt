@@ -15,11 +15,17 @@ import kotlin.concurrent.thread
  * AES-GCM under the call's own key, which only travelled inside Signal: Tor alone already encrypts
  * end to end, this makes the call as private as the chat even if the Tor layer were ever broken.
  * The nonce is the direction plus a counter, so frames can't be replayed, reordered or reflected.
+ *
+ * With [direct] allowed, the phones also try a direct path ([DirectPath]): their addresses go over this stream, and if
+ * one answers, the audio goes straight between the phones (about 0.1 s instead of Tor's 0.5-2 s), back over Tor
+ * whenever the direct path goes quiet. The Tor stream stays open all call long, as the fallback.
  */
 class CallSession(
     private val stream: TorTransport.Stream,
     key: ByteArray,
     caller: Boolean,
+    direct: Boolean = false,
+    private val onPath: (Boolean) -> Unit = {},
     private val onRtt: (Int) -> Unit,
 ) {
     private val key = SecretKeySpec(key.copyOf(), "AES")
@@ -31,6 +37,8 @@ class CallSession(
     private val input = DataInputStream(stream.input)
     private val audio = CallAudio(::queueAudio)
     @Volatile private var closed = false
+    private val path: DirectPath? = if (direct) runCatching { DirectPath(key, caller) }.getOrNull() else null
+    @Volatile private var wasDirect = false
 
     // A Tor cell carries ~500 bytes but a 20 ms voice packet is ~40: one cell per packet would waste most of
     // every cell and flood the circuit until audio piles up in Tor's queues (seconds of delay). Packets
@@ -58,6 +66,22 @@ class CallSession(
                 Thread.sleep(PING_MS)
             }
         }
+        path?.let { direct ->
+            thread(name = "call-direct", isDaemon = true) { direct.receive(::onDirect) }
+            // Pings keep the direct path's firewall holes open and say when it's gone quiet.
+            thread(name = "call-direct-ping", isDaemon = true) {
+                while (!closed) {
+                    direct.send(PING, ByteBuffer.allocate(8).putLong(System.nanoTime()).array())
+                    val healthy = direct.healthy
+                    if (healthy != wasDirect) {
+                        wasDirect = healthy
+                        onPath(healthy)
+                    }
+                    Thread.sleep(DIRECT_PING_MS)
+                }
+            }
+            send(CANDIDATES, DirectPath.encode(direct.candidates()))
+        }
         try {
             while (!closed) {
                 val (type, body) = receive()
@@ -67,7 +91,12 @@ class CallSession(
                     PONG -> if (body.size == 8) {
                         val rtt = ((System.nanoTime() - ByteBuffer.wrap(body).long) / 1_000_000).toInt()
                         perBundle = if (rtt > SLOW_RTT_MS) MAX_BUNDLE else BUNDLE
-                        onRtt(rtt)
+                        if (path?.healthy != true) onRtt(rtt)
+                    }
+                    // Their addresses: try to reach them directly (a phone without direct calls never sends these).
+                    CANDIDATES -> path?.let { direct ->
+                        val theirs = DirectPath.decode(body)
+                        if (theirs.isNotEmpty()) thread(name = "call-punch", isDaemon = true) { direct.punch(theirs, PUNCH_MS) }
                     }
                     BYE -> break
                 }
@@ -85,9 +114,21 @@ class CallSession(
         closed = true
         audio.stop()
         stream.close()
+        path?.close()
+    }
+
+    /** A packet on the direct path. */
+    private fun onDirect(type: Byte, body: ByteArray) {
+        when (type) {
+            AUDIO -> audio.play(body)
+            PING -> path?.send(PONG, body)
+            PONG -> if (body.size == 8) onRtt(((System.nanoTime() - ByteBuffer.wrap(body).long) / 1_000_000).toInt())
+        }
     }
 
     private fun queueAudio(packet: ByteArray) {
+        // Direct: each 20 ms packet goes on its own at once, no bundling (a datagram costs little).
+        if (path?.healthy == true && path.send(AUDIO, packet)) return
         val ready = synchronized(bundle) {
             bundle += packet
             if (bundle.size < perBundle) return
@@ -157,6 +198,11 @@ class CallSession(
         const val PING: Byte = 2
         const val PONG: Byte = 3
         const val BYE: Byte = 4
+        /** This phone's direct addresses (Tor stream only). */
+        const val CANDIDATES: Byte = 5
+        /** How long the phones try to reach each other directly. */
+        const val PUNCH_MS = 8_000L
+        const val DIRECT_PING_MS = 250L
         const val MAX_FRAME = 4096
         const val PING_MS = 1_000L
         // Pings flow every second; 10 s of nothing means the other phone is gone.

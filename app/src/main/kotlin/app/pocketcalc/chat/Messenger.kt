@@ -414,6 +414,14 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
         }, "sos-backup").apply { isDaemon = true }.start()
     }
 
+    /**
+     * Direct calls: voice straight between the phones when the networks allow it (fast; the partner's phone learns this
+     * phone's address), else over Tor. On unless turned off. Kept in the vault.
+     */
+    fun directCalls(): Boolean = meta(DIRECT_CALLS) != "0"
+
+    fun setDirectCalls(on: Boolean) = setMeta(DIRECT_CALLS, if (on) null else "0")
+
     /** Your partner's number for an SOS by SMS when Tor is slow; null if none. Kept in the vault. */
     fun sosNumber(): String? = meta(SOS_NUMBER)
 
@@ -1220,7 +1228,8 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
         private const val CALL_SLOT = "call"
         private const val CALL_OFFER_TTL_MS = 60_000L
         // Opening the call's stream may need a new Tor circuit.
-        private const val CALL_CONNECT_TIMEOUT_MS = 30_000
+        // Reaching the caller's phone can take a while over a cold Tor connection; ringing lasts a minute anyway.
+        private const val CALL_CONNECT_TIMEOUT_MS = 60_000
         private const val SOS_TEXT = "\uD83C\uDD98 SOS: I need you now."
         private const val VOICE_TEXT = "Voice message"
         // A touch still buzzes if Tor took a while to bring it (a slow first connection can take minutes).
@@ -1229,6 +1238,7 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
         /** An SOS not delivered over Tor by then also goes by SMS (if there's a number). */
         private const val SOS_SMS_AFTER_MS = 15_000L
         private const val SOS_NUMBER = "sos_sms_number"
+        private const val DIRECT_CALLS = "direct_calls"
         private const val EMERGENCY = "112"
         /** After an SOS, the location stays shared for an hour. */
         const val SOS_SHARE_MS = 60 * 60_000L

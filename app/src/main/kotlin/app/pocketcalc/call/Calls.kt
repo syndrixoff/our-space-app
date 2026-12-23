@@ -17,7 +17,8 @@ sealed interface CallState {
     data object Calling : CallState
     data object Ringing : CallState
     data object Connecting : CallState
-    data class Active(val since: Long, val muted: Boolean = false, val speaker: Boolean = false, val rttMs: Int = 0) : CallState
+    /** [direct]: the voice goes straight between the phones (fast), not over Tor. */
+    data class Active(val since: Long, val muted: Boolean = false, val speaker: Boolean = false, val rttMs: Int = 0, val direct: Boolean = false) : CallState
     data class Ended(val reason: String) : CallState
 }
 
@@ -142,7 +143,11 @@ object Calls {
     }
 
     private fun run(callId: String, callKey: ByteArray, stream: TorTransport.Stream, caller: Boolean) {
-        val call = CallSession(stream, callKey, caller) { rtt ->
+        val direct = runCatching { Session.running()?.directCalls() }.getOrNull() ?: true
+        val call = CallSession(
+            stream, callKey, caller, direct,
+            onPath = { on -> (_state.value as? CallState.Active)?.let { _state.value = it.copy(direct = on) } },
+        ) { rtt ->
             (_state.value as? CallState.Active)?.let { _state.value = it.copy(rttMs = rtt) }
         }
         synchronized(this) {

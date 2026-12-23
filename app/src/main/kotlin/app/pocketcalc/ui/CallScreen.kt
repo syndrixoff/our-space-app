@@ -118,7 +118,7 @@ fun CallScreen(state: CallState, onAccept: () -> Unit) {
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(top = 6.dp),
             )
-            if (state is CallState.Active && state.rttMs > 0) DelayChip(state.rttMs)
+            if (state is CallState.Active && state.rttMs > 0) DelayChip(state.rttMs, state.direct)
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 14.dp)) {
                 Icon(AppIcons.Lock, null, tint = Palette.TextFaint, modifier = Modifier.size(14.dp))
                 Text("  End-to-end encrypted over Tor", color = Palette.TextFaint, fontSize = 13.sp)
@@ -158,7 +158,7 @@ fun CallScreen(state: CallState, onAccept: () -> Unit) {
 
 /** How far behind real time your partner's voice is: green is easy talking, amber needs a little patience. */
 @Composable
-private fun DelayChip(rttMs: Int) {
+private fun DelayChip(rttMs: Int, direct: Boolean) {
     val seconds = (rttMs / 2 + 80) / 1000f
     val color = when {
         seconds < 0.8f -> Palette.Mint
@@ -175,7 +175,7 @@ private fun DelayChip(rttMs: Int) {
             .padding(horizontal = 12.dp, vertical = 5.dp),
     ) {
         Box(Modifier.size(8.dp).clip(CircleShape).background(color))
-        Text("  Delay about %.1f s".format(seconds), color = Palette.TextDim, fontSize = 13.sp)
+        Text("  Delay about %.1f s".format(seconds) + if (direct) " · direct" else " · via Tor", color = Palette.TextDim, fontSize = 13.sp)
     }
 }
 
