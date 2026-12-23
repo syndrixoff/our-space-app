@@ -216,7 +216,7 @@ fun PetScreen(onBack: () -> Unit) {
         }
     }
 
-    /** She talks on about 1 in 3 touches; partner events, firsts, milestones and SOS always get a word. */
+    /** She talks on about 1 in 3 touches and care buttons; partner events, firsts, milestones and SOS always get a word. */
     fun say(cue: PetCue, by: By, why: Prompted) {
         if (whims.speaks(why)) speak(cue, by)
     }
@@ -646,20 +646,23 @@ fun PetScreen(onBack: () -> Unit) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Action("🍓", "Feed", canCare, Modifier.weight(1f)) {
                         float("🍓", rise = 0.15f, life = 700)
+                        val why = touchReason(Care.FEED)
                         move(Anim.EAT)
                         care(Care.FEED)
-                        speak(PetCue.FED, By.YOU)
+                        say(PetCue.FED, By.YOU, why)
                     }
                     Action("🎾", "Play", canCare, Modifier.weight(1f)) {
                         float("🎾", rise = 0.6f, life = 900)
+                        val why = touchReason(Care.PLAY)
                         move(Anim.JUMP)
                         care(Care.PLAY)
-                        speak(PetCue.PLAYED, By.YOU)
+                        say(PetCue.PLAYED, By.YOU, why)
                     }
                     Action("🤗", "Hug", canCare, Modifier.weight(1f)) {
+                        val why = touchReason(Care.HUG)
                         move(Anim.HEART_EYES)
                         care(Care.HUG)
-                        speak(PetCue.HUGGED, By.YOU)
+                        say(PetCue.HUGGED, By.YOU, why)
                     }
                 }
                 Text("Tap, double-tap, hold or stroke me!", color = Color.Gray, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
