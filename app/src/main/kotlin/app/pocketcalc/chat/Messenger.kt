@@ -1,10 +1,10 @@
 package app.pocketcalc.chat
 
+import app.pocketcalc.location.SosSms
 import android.content.ContentValues
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
-import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Base64
 import android.util.Log
@@ -65,6 +65,10 @@ data class ChatStatus(
     val pending: Int,
     val partnerOnline: Boolean = false,
     val partnerTyping: Boolean = false,
+    /** When this phone last reached the partner's (or heard from it), ms; 0 if never since the app started. */
+    val lastContact: Long = 0L,
+    /** When the oldest message still waiting was written, ms; 0 if nothing waits. */
+    val waitingSince: Long = 0L,
 ) {
     val canSend: Boolean get() = partner != null && partner.verified && !partner.identityChanged
 }
@@ -99,6 +103,8 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
     @Volatile private var seenUid: String? = null
     @Volatile private var partnerActive = false
     @Volatile private var partnerHeardAt = 0L
+    /** Last time anything got through to or from the partner's phone (shown when messages wait). */
+    @Volatile private var lastContactAt = 0L
     @Volatile private var partnerTypingUntil = 0L
     private val signals = Executors.newSingleThreadExecutor()
     private val signalPending = AtomicBoolean(false)
@@ -399,6 +405,35 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
         }
         changed()
         flushSoon(0)
+        _sosBackup.value = null
+        // Not arrived over Tor in a few seconds (their phone asleep, Tor slow): an SMS too, if there's a number.
+        // Its own thread: the outbox's may be busy trying to reach them for a while.
+        Thread({
+            Thread.sleep(SOS_SMS_AFTER_MS)
+            runCatching { sosBackup(id, lat, lon, accuracy) }
+        }, "sos-backup").apply { isDaemon = true }.start()
+    }
+
+    /** Your partner's number for an SOS by SMS when Tor is slow; null if none. Kept in the vault. */
+    fun sosNumber(): String? = meta(SOS_NUMBER)
+
+    fun setSosNumber(number: String?) = setMeta(SOS_NUMBER, SosSms.clean(number))
+
+    private val _sosBackup = MutableStateFlow<String?>(null)
+    /** What happened to the last SOS's SMS backup, for the map; null until there's something to say. */
+    val sosBackup: StateFlow<String?> = _sosBackup
+
+    private fun sosBackup(id: String, lat: Double?, lon: Double?, accuracy: Float?) {
+        if (closed) return
+        val delivered = db.rawQuery("SELECT status FROM messages WHERE uid = ?", arrayOf(id)).use { it.moveToFirst() && it.getString(0) == "delivered" }
+        if (delivered) return
+        val number = sosNumber()
+        _sosBackup.value = when {
+            number == null -> "Your SOS hasn't arrived yet and there's no number for an SMS backup. In danger, call $EMERGENCY."
+            SosSms.send(context, number, lat, lon, accuracy) -> "Your SOS hasn't arrived over the internet yet: it was also sent by SMS."
+            else -> "Your SOS hasn't arrived yet and the SMS backup couldn't be sent. In danger, call $EMERGENCY."
+        }
+        if (BuildConfig.DEBUG) Log.i(TAG, "SOS not delivered after ${SOS_SMS_AFTER_MS / 1000} s: SMS backup ${if (number == null) "has no number" else "tried"}")
     }
 
     /** Stores a position from the partner unless a newer one is already there (envelopes can arrive out of order). */
@@ -502,12 +537,15 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
     fun status(): ChatStatus {
         val transport = tor
         val pending = db.rawQuery("SELECT COUNT(*) FROM outbox", arrayOf<String>()).use { if (it.moveToFirst()) it.getInt(0) else 0 }
+        val waitingSince = if (pending == 0) 0L else db.rawQuery("SELECT MIN(created_at) FROM outbox", arrayOf<String>()).use { if (it.moveToFirst()) it.getLong(0) else 0L }
         val now = SystemClock.elapsedRealtime()
         val sharing = LiveSignals.enabled(context)
         return ChatStatus(
             partner(), transport?.bootstrap ?: 0, transport?.ready == true, pending,
             partnerOnline = sharing && partnerActive && now - partnerHeardAt < ONLINE_FOR_MS,
             partnerTyping = sharing && now < partnerTypingUntil,
+            lastContact = lastContactAt,
+            waitingSince = waitingSince,
         )
     }
 
@@ -946,7 +984,12 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
         val transport = tor ?: return
         val partner = partner() ?: return
         if (!transport.ready) return flushSoon(NOT_READY_RETRY_SECONDS)
-        val waiting = db.rawQuery("SELECT envelope_id, message_uid, ciphertext, created_at FROM outbox ORDER BY created_at", arrayOf<String>()).use { c ->
+        // An SOS goes before anything else waiting; then oldest first.
+        val waiting = db.rawQuery(
+            "SELECT envelope_id, message_uid, ciphertext, created_at FROM outbox ORDER BY " +
+                "CASE WHEN message_uid IN (SELECT uid FROM messages WHERE from_me = 1 AND body = ?) THEN 0 ELSE 1 END, created_at",
+            arrayOf(SOS_TEXT),
+        ).use { c ->
             buildList { while (c.moveToNext()) add(Outgoing(c.getString(0), c.getString(1), c.getBlob(2), c.getLong(3))) }
         }
         for ((envelopeId, messageId, ciphertext, createdAt) in waiting) {
@@ -962,6 +1005,7 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
                 return flushSoon(RETRY_STEPS[minOf(failures, RETRY_STEPS.size) - 1])
             }
             failures = 0
+            lastContactAt = System.currentTimeMillis()
             if (BuildConfig.DEBUG) Log.d(TAG, "delivered ${System.currentTimeMillis() - createdAt} ms after send")
             db.beginTransaction()
             try {
@@ -979,6 +1023,7 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
     // Receiving
 
     override fun onRequest(sender: String, path: String, body: ByteArray): ByteArray? = synchronized(this) {
+        lastContactAt = System.currentTimeMillis()
         // Long enough to store the message and send the delivery receipt, even in deep sleep.
         Wake.lease(context, 20_000L)
         if (path == PeerAuth.PAIR_PATH) return pairingRequest(sender, body)
@@ -1126,13 +1171,14 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
         val partner = partner() ?: return
         if (!transport.ready) return
         runCatching { transport.post(partner.onion, PeerAuth.PING_PATH, liveBody(), PING_TIMEOUT_MS) }
+            .onSuccess { lastContactAt = System.currentTimeMillis() }
     }
 
-    /** Keeps the connection warm only while the screen is on: no pings while the phone sleeps or saves battery. */
-    private fun pingWhileAwake() {
-        val power = context.getSystemService(PowerManager::class.java)
-        if (power.isInteractive && !power.isPowerSaveMode) ping()
-    }
+    /**
+     * Keeps the connection to the partner warm, always (screen off and battery saver too): over a warm connection a
+     * message arrives in a second or two, over a new one Tor takes 20-60 s. A ping is a few hundred bytes.
+     */
+    private fun keepWarm() = ping()
 
     override fun onReady() {
         changed()
@@ -1141,7 +1187,7 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
         runCatching { pinger.execute(::ping) }
         if (!pinging) {
             pinging = true
-            runCatching { pinger.scheduleWithFixedDelay(::pingWhileAwake, PING_MINUTES, PING_MINUTES, TimeUnit.MINUTES) }
+            runCatching { pinger.scheduleWithFixedDelay(::keepWarm, PING_SECONDS, PING_SECONDS, TimeUnit.SECONDS) }
         }
     }
 
@@ -1177,20 +1223,26 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
         private const val CALL_CONNECT_TIMEOUT_MS = 30_000
         private const val SOS_TEXT = "\uD83C\uDD98 SOS: I need you now."
         private const val VOICE_TEXT = "Voice message"
-        private const val TOUCH_FRESH_MS = 2 * 60_000L
+        // A touch still buzzes if Tor took a while to bring it (a slow first connection can take minutes).
+        private const val TOUCH_FRESH_MS = 10 * 60_000L
         private const val PHOTO_TEXT = "Photo"
+        /** An SOS not delivered over Tor by then also goes by SMS (if there's a number). */
+        private const val SOS_SMS_AFTER_MS = 15_000L
+        private const val SOS_NUMBER = "sos_sms_number"
+        private const val EMERGENCY = "112"
         /** After an SOS, the location stays shared for an hour. */
         const val SOS_SHARE_MS = 60 * 60_000L
         // Retries start fast and back off; the partner's "I'm online" ping also triggers an immediate retry.
         private val RETRY_STEPS = longArrayOf(1, 2, 4, 8, 15, 30)
         private const val NOT_READY_RETRY_SECONDS = 2L
-        private const val PING_MINUTES = 2L
+        /** Well inside the partner's idle timeout (TorTransport), so the connection never goes cold. */
+        private const val PING_SECONDS = 75L
         // An unreachable partner shouldn't tie up the pinger for long; they ping us when they're back.
         private const val PING_TIMEOUT_MS = 30_000
         // "typing…" is refreshed every 3 s while typing and fades 6 s after the last refresh.
         private const val TYPING_REFRESH_MS = 3_000L
         private const val TYPING_SHOW_MS = 6_000L
-        // "online" lasts a little longer than the 2-minute ping that refreshes it.
+        // "online" lasts through two missed pings (they come every 75 s).
         private const val ONLINE_FOR_MS = 150_000L
         private val PING_BODY = "{}".encodeToByteArray()
         private val PONG = """{"online":true}""".encodeToByteArray()

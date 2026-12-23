@@ -414,11 +414,12 @@ fun ChatScreen(
 
     // Thinking of you: a heartbeat on your partner's phone, hearts thrown up from the button on yours.
     fun sendTouch(from: Offset) {
+        // Every tap throws hearts; only one touch every few seconds goes to your partner (it buzzes their phone).
+        view.thump()
+        fountain.burst(from, count = 6)
         val now = SystemClock.elapsedRealtime()
         if (now - lastTouch <= TOUCH_GAP_MS) return
         lastTouch = now
-        view.thump()
-        fountain.burst(from, count = 6)
         messenger?.let { chat -> scope.launch(Dispatchers.IO) { runCatching { chat.share(Kinds.TOUCH, org.json.JSONObject()) } } }
     }
 
@@ -643,13 +644,22 @@ private fun subtitle(status: ChatStatus?): String {
         partner.identityChanged -> "Their security key changed"
         !partner.verified -> "Confirm your safety number"
         status.online && status.partnerTyping -> TYPING
-        status.online && status.partnerOnline -> ONLINE
+        status.online && status.partnerOnline && status.pending == 0 -> ONLINE
+        // Something has waited a while: say so plainly, and when their phone was last reachable.
+        status.online && status.pending > 0 && System.currentTimeMillis() - status.waitingSince > WAITING_MS -> {
+            val last = if (status.lastContact == 0L) "not reached yet since you opened the app"
+            else "last reached at " + Instant.ofEpochMilli(status.lastContact).atZone(ZoneId.systemDefault()).toLocalTime().format(HOUR_MINUTE)
+            "Their phone isn't reachable right now ($last). Messages go the moment it is."
+        }
         status.online -> if (status.pending > 0) "End-to-end encrypted · sending…" else "End-to-end encrypted"
         else -> "Connecting securely… ${status.torProgress}%"
     }
 }
 
 private const val TYPING = "typing…"
+/** Waiting this long, the header says their phone isn't reachable instead of "sending…". */
+private const val WAITING_MS = 20_000L
+private val HOUR_MINUTE = java.time.format.DateTimeFormatter.ofPattern("HH:mm")
 private const val ONLINE = "Online, just the two of you"
 
 /** The plum header with its hand-drawn edge: your partner's name in brush lettering, how they are, call and settings. */

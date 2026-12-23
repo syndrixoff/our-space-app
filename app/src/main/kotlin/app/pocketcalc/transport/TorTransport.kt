@@ -571,9 +571,10 @@ class TorTransport(
         const val MAX_INBOUND = 8
         // A new connection gets 15 s to authenticate; an authenticated one stays open while the partner pings.
         const val FIRST_REQUEST_TIMEOUT_MS = 15_000
-        const val IDLE_TIMEOUT_MS = 5 * 60_000
-        // On an open connection the answer comes in a second or two, even on mobile data; 5 s means the circuit is gone.
-        const val REUSED_TIMEOUT_MS = 5_000
+        const val IDLE_TIMEOUT_MS = 15 * 60_000
+        // On an open connection the answer comes in a second or two, even on mobile data; 10 s means the circuit is
+        // gone. Giving up sooner on one that's only slow would cost far more: a new connection takes 20-60 s.
+        const val REUSED_TIMEOUT_MS = 10_000
         const val FETCH_TIMEOUT_MS = 30_000
         val ONION = Regex("[a-z2-7]{56}\\.onion")
 

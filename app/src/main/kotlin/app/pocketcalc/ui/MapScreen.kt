@@ -1,5 +1,8 @@
 package app.pocketcalc.ui
 
+import app.pocketcalc.location.SosSms
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.AlertDialog
 import app.pocketcalc.pet.PetCue
 import app.pocketcalc.pet.SosCalm
 import android.Manifest
@@ -150,6 +153,13 @@ fun MapScreen(onBack: () -> Unit, beforeDialog: () -> Unit, afterDialog: () -> U
     // Which of the three you picked, while it lasts (the service only knows when it ends).
     var picked by remember { mutableStateOf<Long?>(null) }
     var note by remember { mutableStateOf<String?>(null) }
+    // The SOS's SMS backup: your partner's number (in the vault), and the dialog to set it.
+    var smsNumber by remember { mutableStateOf<String?>(null) }
+    var editingNumber by remember { mutableStateOf(false) }
+    val smsPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        afterDialog()
+        if (!granted) note = "SMS is off for this app, so an SOS can't also go by SMS."
+    }
     var centred by remember { mutableStateOf(false) }
     var mapSize by remember { mutableStateOf(IntSize.Zero) }
     // Somewhere neutral until a real position arrives.
@@ -177,6 +187,8 @@ fun MapScreen(onBack: () -> Unit, beforeDialog: () -> Unit, afterDialog: () -> U
     LaunchedEffect(Unit) {
         val chat = withContext(Dispatchers.IO) { Session.messenger(context) }
         messenger = chat
+        smsNumber = withContext(Dispatchers.IO) { runCatching { chat.sosNumber() }.getOrNull() }
+        launch { chat.sosBackup.collect { said -> if (said != null) note = said } }
         tiles = withContext(Dispatchers.IO) { Tiles(Session.store(context).db, chat) }
         partnerName = withContext(Dispatchers.IO) { runCatching { chat.partnerName() }.getOrNull()?.takeIf { it.isNotBlank() } }
         // At once when the partner's position changes, and every 15 s for "x min ago" and the end of sharing.
@@ -364,9 +376,61 @@ fun MapScreen(onBack: () -> Unit, beforeDialog: () -> Unit, afterDialog: () -> U
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.offset(y = (-5).dp),
                 )
+                Text(
+                    smsNumber?.let { "If the internet is slow, SOS also goes by SMS to $it. Change" } ?: "Add an SMS backup for SOS (when the internet is slow)",
+                    color = Palette.Text,
+                    fontSize = 14.sp,
+                    lineHeight = 19.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.offset(y = (-8).dp).clickable { editingNumber = true },
+                )
             }
         }
     }
+    if (editingNumber) {
+        SosNumberDialog(smsNumber, onDismiss = { editingNumber = false }) { typed ->
+            editingNumber = false
+            val chat = messenger ?: return@SosNumberDialog
+            scope.launch {
+                withContext(Dispatchers.IO) { runCatching { chat.setSosNumber(typed) } }
+                smsNumber = withContext(Dispatchers.IO) { runCatching { chat.sosNumber() }.getOrNull() }
+                if (typed != null && smsNumber == null) note = "That doesn't look like a phone number."
+                if (smsNumber != null && !SosSms.allowed(context)) {
+                    beforeDialog()
+                    smsPermission.launch(Manifest.permission.SEND_SMS)
+                }
+            }
+        }
+    }
+}
+
+/** Your partner's phone number for the SOS's SMS backup: saved, changed, or removed (null). */
+@Composable
+private fun SosNumberDialog(current: String?, onDismiss: () -> Unit, onSave: (String?) -> Unit) {
+    var typed by remember { mutableStateOf(current.orEmpty()) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Palette.PlumHigh,
+        title = { Text("SMS backup for SOS", color = Palette.Text, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "If your SOS hasn't arrived over the internet within 15 seconds, it also goes as a plain SMS with your " +
+                        "location to this number. Your phone company can read that SMS.",
+                    color = Palette.TextDim,
+                    fontSize = 14.sp,
+                )
+                PrivateTextField(typed, { typed = it }, Modifier.fillMaxWidth(), hint = "Partner's phone number, e.g. +91 98765 43210")
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSave(typed.ifBlank { null }) }) { Text("Save", color = Palette.Mint) } },
+        dismissButton = {
+            Row {
+                if (current != null) TextButton(onClick = { onSave(null) }) { Text("Remove", color = Palette.Danger) }
+                TextButton(onClick = onDismiss) { Text("Cancel", color = Palette.Text) }
+            }
+        },
+    )
 }
 
 /**
