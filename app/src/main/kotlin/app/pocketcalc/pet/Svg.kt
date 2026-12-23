@@ -155,14 +155,16 @@ class SvgArt private constructor(val groups: Map<String, List<SvgShape>>) {
     }
 }
 
-/** Draws shapes in SVG coordinates (the caller's transform maps them onto the screen). */
+/** Draws shapes in SVG coordinates (the caller's transform maps them onto the screen). Allocates nothing: it runs every frame. */
 fun DrawScope.drawSvg(shapes: List<SvgShape>, alpha: Float = 1f) {
     if (alpha <= 0.001f) return
-    for (shape in shapes) {
-        val draw = {
-            shape.fill?.let { drawPath(shape.path, it, alpha = shape.alpha * alpha) }
-            if (shape.stroke != null && shape.strokeStyle != null) drawPath(shape.path, shape.stroke, alpha = shape.alpha * alpha, style = shape.strokeStyle)
-        }
-        if (shape.rotation != 0f) rotate(shape.rotation, shape.pivot) { draw() } else draw()
+    for (i in shapes.indices) {
+        val shape = shapes[i]
+        if (shape.rotation != 0f) rotate(shape.rotation, shape.pivot) { paint(shape, alpha) } else paint(shape, alpha)
     }
+}
+
+private fun DrawScope.paint(shape: SvgShape, alpha: Float) {
+    shape.fill?.let { drawPath(shape.path, it, alpha = shape.alpha * alpha) }
+    if (shape.stroke != null && shape.strokeStyle != null) drawPath(shape.path, shape.stroke, alpha = shape.alpha * alpha, style = shape.strokeStyle)
 }

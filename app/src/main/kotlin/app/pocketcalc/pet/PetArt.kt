@@ -15,21 +15,24 @@ enum class Eyes { OPEN, HAPPY, CLOSED, SAD, HEART, SURPRISED }
 
 enum class Mouth { SMILE, CAT, OPEN, O, FLAT }
 
-/** One frame of the pet: everything the animation moves. Lengths are in pet units (the head is about 1 wide). */
+/**
+ * One frame of the pet: everything the animation moves. Lengths are in pet units (the head is about 1 wide).
+ * Mutable, so the screen can rewrite one instance every frame instead of allocating.
+ */
 data class Pose(
-    val squashX: Float = 1f,
-    val squashY: Float = 1f,
-    val tilt: Float = 0f,
-    val lift: Float = 0f,
-    val lookX: Float = 0f,
-    val lookY: Float = 0f,
-    val blink: Float = 0f,
-    val eyes: Eyes = Eyes.OPEN,
-    val mouth: Mouth = Mouth.SMILE,
-    val blush: Float = 0.45f,
-    val arm: Float = 0f,
-    val tail: Float = 0f,
-    val earDroop: Float = 0f,
+    var squashX: Float = 1f,
+    var squashY: Float = 1f,
+    var tilt: Float = 0f,
+    var lift: Float = 0f,
+    var lookX: Float = 0f,
+    var lookY: Float = 0f,
+    var blink: Float = 0f,
+    var eyes: Eyes = Eyes.OPEN,
+    var mouth: Mouth = Mouth.SMILE,
+    var blush: Float = 0.45f,
+    var arm: Float = 0f,
+    var tail: Float = 0f,
+    var earDroop: Float = 0f,
 )
 
 private class Look(

@@ -8,9 +8,7 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
-import kotlin.math.PI
 import kotlin.math.sin
-import kotlin.random.Random
 
 /**
  * The bunny's faces: which eyes, brows and mouth to draw from the artwork, how strongly the cheeks
@@ -49,53 +47,38 @@ enum class BunnyFace(val eyes: List<String>, val brows: String?, val mouth: Stri
 /** Where a touch landed on the bunny, so each part can react its own way. */
 enum class BunnyPart { EAR_LEFT, EAR_RIGHT, HEAD, BELLY, FEET, NONE }
 
-/** What the screen wants this frame. Lengths in SVG units (the canvas is 800 × 900). */
-data class BunnyInput(
-    val squashX: Float = 1f,
-    val squashY: Float = 1f,
-    val lift: Float = 0f,
-    val tilt: Float = 0f,
-    val lookX: Float = 0f,
-    val lookY: Float = 0f,
-    val blink: Float = 0f,
-    val face: BunnyFace = BunnyFace.HAPPY,
-    val blush: Float = 1f,
-    val wave: Float = 0f,
-    /** 0 = perky ears, 1 = drooping (sad, sleepy). */
-    val droop: Float = 0f,
-    /** Breathing and idle speed: below 1 is drowsy, above 1 is bouncy. */
-    val energy: Float = 1f,
-)
-
 /**
- * The bunny from the artist's SVGs, rigged. Each group moves on its own: the body breathes and
- * squashes from the feet; the head bobs a beat behind; the ears are springs, so they swing when the
- * head moves, settle, droop when sad and twitch now and then; the scarf sways after the body; the
- * tail wiggles; the eyes follow the finger and blink. Faces cross-fade instead of popping.
+ * The bunny from the artist's SVGs, each group drawn as its own layer and moved live by a [BunnyPose] (from
+ * BunnyMotion): the body leans, squashes and turns over its feet; the head nods and leans on its neck, a beat behind
+ * the breath; each ear, the tail and the scarf swing on their own pivots; the arms swing from the shoulders and can
+ * reach up to her face; the eyes follow and blink; faces cross-fade instead of popping. Nothing is allocated while
+ * drawing.
  */
 class Bunny private constructor(private val art: SvgArt) {
-    private var lastMs = -1L
-    private var breath = 0.0
-    private var earLeft = Spring()
-    private var earRight = Spring()
-    private var scarf = Spring()
-    private var lastTilt = 0f
-    private var lastLift = 0f
-    private var nextTwitch = 2_000L
     private var face = BunnyFace.HAPPY
     private var previousFace = BunnyFace.HAPPY
     private var faceChangedAt = 0L
 
-    /** The head's outline: its largest shape. The blush is clipped to it. */
-    private val headOutline = art["head"].maxBy { it.path.getBounds().let { b -> b.width * b.height } }.path
-
-    /** A damped spring for parts that should lag and settle: ears and scarf. Angles in degrees. */
-    private class Spring(var angle: Float = 0f, var velocity: Float = 0f) {
-        fun step(target: Float, dt: Float, stiffness: Float = 110f, damping: Float = 9f) {
-            velocity += (stiffness * (target - angle) - damping * velocity) * dt
-            angle += velocity * dt
-        }
+    // Every layer, looked up once.
+    private val shadow = art["shadow"]
+    private val tail = art["tail"]
+    private val earLeft = art["ear_left"]
+    private val earRight = art["ear_right"]
+    private val body = art["body"]
+    private val feet = art["feet"]
+    private val scarf = art["scarf"]
+    private val armLeft = art["arm_left"]
+    private val armRight = art["arm_right"]
+    private val head = art["head"]
+    private val cheeks = art["cheeks"]
+    private val nose = art["nose"]
+    private val chewClosed = art["mouth_chew_closed"]
+    private val faceParts = BunnyFace.entries.associateWith { f ->
+        Triple(f.eyes.map { art[it] }, f.brows?.let { art[it] }, art[f.mouth])
     }
+
+    /** The head's outline: its largest shape. The blush is clipped to it. */
+    private val headOutline = head.maxBy { it.path.getBounds().let { b -> b.width * b.height } }.path
 
     /** Which part of the bunny is under [point], drawn as by [draw] with the same [ground] and [height]. */
     fun hit(point: Offset, ground: Offset, height: Float): BunnyPart {
@@ -111,133 +94,99 @@ class Bunny private constructor(private val art: SvgArt) {
         }
     }
 
-    /** A quick flick: the touched ear springs away, or both ears perk up. */
-    fun flick(part: BunnyPart) {
-        when (part) {
-            BunnyPart.EAR_LEFT -> earLeft.velocity -= 560f
-            BunnyPart.EAR_RIGHT -> earRight.velocity += 560f
-            else -> {
-                earLeft.velocity -= 150f
-                earRight.velocity += 150f
-            }
-        }
-    }
-
-    /** Stroking sideways swishes the ears and scarf after the hand. */
-    fun swish(dx: Float) {
-        earLeft.velocity -= dx * 7f
-        earRight.velocity -= dx * 7f
-        scarf.velocity -= dx * 4f
-    }
-
-    /** Draws with the ground under the feet at [ground]; [height] is the bunny's height on screen in pixels. */
-    fun draw(scope: DrawScope, nowMs: Long, input: BunnyInput, ground: Offset, height: Float) {
-        val dt = if (lastMs < 0) 0.016f else ((nowMs - lastMs) / 1000f).coerceIn(0f, 0.05f)
-        lastMs = nowMs
-        if (input.face != face) {
+    /** Draws [pose] with the ground under the feet at [ground]; [height] is the bunny's height on screen in pixels. */
+    fun draw(scope: DrawScope, pose: BunnyPose, ground: Offset, height: Float) {
+        val now = pose.timeMs
+        if (pose.face != face) {
             previousFace = face
-            face = input.face
-            faceChangedAt = nowMs
+            face = pose.face
+            faceChangedAt = now
         }
-
-        // Breathing: slower when drowsy, quicker when excited.
-        breath += dt * 2 * PI / (2.6 / input.energy.coerceIn(0.5f, 2f))
-        val inhale = sin(breath).toFloat()
-        val headLag = sin(breath - 0.7).toFloat()
-
-        // The ears and scarf feel how fast the body tilts and jumps, so they swing and settle.
-        val tiltSpeed = if (dt > 0) (input.tilt - lastTilt) / dt else 0f
-        val liftSpeed = if (dt > 0) (input.lift - lastLift) / dt else 0f
-        lastTilt = input.tilt
-        lastLift = input.lift
-        if (nowMs > nextTwitch) {
-            nextTwitch = nowMs + 2_000 + Random.nextLong(3_500)
-            // A quick flick of one ear.
-            if (Random.nextBoolean()) earLeft.velocity -= 260f else earRight.velocity += 260f
-        }
-        val droop = input.droop * 34f
-        earLeft.velocity += (-tiltSpeed * 0.9f + liftSpeed * 0.18f) * dt * 10f
-        earRight.velocity += (-tiltSpeed * 0.9f - liftSpeed * 0.18f) * dt * 10f
-        earLeft.step(-droop + headLag * 1.5f, dt)
-        earRight.step(droop - headLag * 1.5f, dt)
-        scarf.velocity += -tiltSpeed * 0.6f * dt * 10f
-        scarf.step(-input.tilt * 0.4f, dt, stiffness = 70f, damping = 7f)
-
         val s = height / 900f
         with(scope) {
             withTransform({
                 translate(ground.x - 400f * s, ground.y - 835f * s)
                 scale(s, s, pivot = Offset.Zero)
             }) {
-                // The shadow stays on the ground and shrinks as the bunny jumps.
-                val shadow = (1f - input.lift / 260f).coerceIn(0.55f, 1f)
-                scale(shadow, shadow, pivot = Offset(400f, 835f)) { drawSvg(art["shadow"]) }
+                // The shadow stays on the ground and shrinks as she jumps.
+                val shrink = (1f - pose.lift / 260f).coerceIn(0.55f, 1f)
+                scale(shrink * pose.spinX.coerceAtLeast(0.6f), shrink, pivot = Offset(400f, 835f)) { drawSvg(shadow) }
 
                 withTransform({
-                    translate(0f, -input.lift)
-                    scale(input.squashX * (1f - inhale * 0.006f), input.squashY * (1f + inhale * 0.016f), pivot = Offset(400f, 835f))
-                    rotate(input.tilt, pivot = Offset(400f, 700f))
+                    translate(pose.shiftX, -pose.lift)
+                    rotate(pose.tilt, pivot = Offset(400f, 835f))
+                    scale(pose.squashX * (1f - pose.inhale * 0.006f) * pose.spinX, pose.squashY * (1f + pose.inhale * 0.016f), pivot = Offset(400f, 835f))
                 }) {
-                    val tail = sin(nowMs / 160.0).toFloat() * 6f * input.energy.coerceIn(0.4f, 1.6f)
-                    rotate(tail, pivot = Offset(530f, 762f)) { drawSvg(art["tail"]) }
-
-                    head(input, headLag, nowMs) {
-                        rotate(earLeft.angle, pivot = Offset(322f, 262f)) { drawSvg(art["ear_left"]) }
-                        rotate(earRight.angle, pivot = Offset(478f, 262f)) { drawSvg(art["ear_right"]) }
+                    rotate(pose.tail, pivot = Offset(530f, 762f)) { drawSvg(tail) }
+                    head(pose) {
+                        rotate(-pose.earLeft, pivot = Offset(322f, 262f)) { drawSvg(earLeft) }
+                        rotate(pose.earRight, pivot = Offset(478f, 262f)) { drawSvg(earRight) }
                     }
-                    drawSvg(art["body"])
-                    drawSvg(art["feet"])
-                    rotate(scarf.angle, pivot = Offset(400f, 600f)) { drawSvg(art["scarf"]) }
-                    rotate(-inhale * 2f, pivot = Offset(300f, 648f)) { drawSvg(art["arm_left"]) }
-                    rotate(inhale * 2f - input.wave, pivot = Offset(500f, 648f)) { drawSvg(art["arm_right"]) }
-                    head(input, headLag, nowMs) {
-                        drawSvg(art["head"])
-                        val glow = (input.blush * face.blush).coerceIn(0f, 2.2f)
+                    drawSvg(body)
+                    drawSvg(feet)
+                    rotate(pose.scarf, pivot = Offset(400f, 600f)) { drawSvg(scarf) }
+                    head(pose) {
+                        drawSvg(head)
+                        val glow = (pose.blush * face.blush).coerceIn(0f, 2.2f)
                         // A stronger glow grows the cheeks, but never past the face: they're clipped to the head.
                         clipPath(headOutline) {
                             scale(1f + (glow - 1f).coerceAtLeast(0f) * 0.25f, pivot = Offset(400f, 506f)) {
-                                drawSvg(art["cheeks"], alpha = glow.coerceAtMost(1f))
+                                drawSvg(cheeks, alpha = glow.coerceAtMost(1f))
                             }
                         }
                         // A new face arrives behind a quick blink: the old eyes close, the new ones open.
                         // (Cross-fading two pairs of eyes would leave both half see-through for a moment.)
                         // Brows and mouth simply fade across.
-                        val change = ((nowMs - faceChangedAt) / FADE_MS).coerceIn(0f, 1f)
-                        if (change < 0.5f) eyes(previousFace, input, change * 2f) else eyes(face, input, (1f - change) * 2f)
-                        if (change < 1f) features(previousFace, input, nowMs, 1f - change)
-                        features(face, input, nowMs, change)
-                        translate(input.lookX * 3f, input.lookY * 2f) { drawSvg(art["nose"]) }
+                        val change = ((now - faceChangedAt) / FADE_MS).coerceIn(0f, 1f)
+                        if (change < 0.5f) eyes(previousFace, pose, change * 2f) else eyes(face, pose, (1f - change) * 2f)
+                        if (change < 1f) features(previousFace, pose, 1f - change)
+                        features(face, pose, change)
+                        translate(pose.lookX * 3f, pose.lookY * 2f) { drawSvg(nose) }
                     }
+                    // Arms last: at rest they're clear of the head, and raised they go in front of her face.
+                    arm(armLeft, pose.armLeft, pose.armUpLeft, 300f, 1f)
+                    arm(armRight, -pose.armRight, pose.armUpRight, 500f, -1f)
                 }
             }
         }
     }
 
-    /** The head's own motion: a bob a beat behind the breathing, and a nod with the body's tilt. */
-    private inline fun DrawScope.head(input: BunnyInput, lag: Float, nowMs: Long, draw: DrawScope.() -> Unit) {
+    /** One arm swinging from its shoulder at ([shoulderX], 648); [up] lifts the paw toward her face. */
+    private fun DrawScope.arm(shapes: List<SvgShape>, angle: Float, up: Float, shoulderX: Float, inward: Float) {
+        translate(inward * 14f * up, -245f * up) {
+            rotate(angle - inward * 18f * up, pivot = Offset(shoulderX, 648f)) { drawSvg(shapes) }
+        }
+    }
+
+    /** The head's own motion: its nod, lean and sideways move, a bob a beat behind the breathing, following the eyes. */
+    private inline fun DrawScope.head(pose: BunnyPose, draw: DrawScope.() -> Unit) {
         withTransform({
-            translate(input.lookX * 4f, lag * 3.5f + input.droop * 10f)
-            rotate(input.tilt * 0.5f + input.lookX * 2.5f + sin(nowMs / 1900.0).toFloat() * 1.2f, pivot = Offset(400f, 575f))
+            translate(pose.headX + pose.lookX * 4f, pose.headNod + pose.headBob * 3.5f)
+            rotate(pose.headTilt + pose.lookX * 2.5f + sin(pose.timeMs / 1900.0).toFloat() * 1.2f, pivot = Offset(400f, 575f))
         }) { draw() }
     }
 
     /** The eyes, following the look; [closing] (0 open … 1 shut) squeezes them for a blink or a face change. */
-    private fun DrawScope.eyes(face: BunnyFace, input: BunnyInput, closing: Float) {
-        val blink = maxOf(if (face.blinks) input.blink else 0f, closing)
-        translate(input.lookX * 9f, input.lookY * 7f) {
+    private fun DrawScope.eyes(face: BunnyFace, pose: BunnyPose, closing: Float) {
+        val blink = maxOf(if (face.blinks) pose.blink else 0f, closing)
+        val eyes = faceParts.getValue(face).first
+        translate(pose.lookX * 9f, pose.lookY * 7f) {
             scale(1f, 1f - blink * 0.92f, pivot = Offset(400f, 430f)) {
-                for (eyes in face.eyes) drawSvg(art[eyes])
+                for (i in eyes.indices) drawSvg(eyes[i])
             }
         }
     }
 
-    /** Brows and mouth, at [alpha] while one face fades into the next. */
-    private fun DrawScope.features(face: BunnyFace, input: BunnyInput, nowMs: Long, alpha: Float) {
+    /** Brows and mouth, at [alpha] while one face fades into the next. A yawn opens the mouth wide. */
+    private fun DrawScope.features(face: BunnyFace, pose: BunnyPose, alpha: Float) {
         if (alpha <= 0.01f) return
-        face.brows?.let { translate(input.lookX * 5f, input.lookY * 4f) { drawSvg(art[it], alpha) } }
+        val parts = faceParts.getValue(face)
+        parts.second?.let { translate(pose.lookX * 5f, pose.lookY * 4f) { drawSvg(it, alpha) } }
         // Chewing alternates two mouths.
-        val mouth = if (face == BunnyFace.EATING && (nowMs / 170) % 2 == 1L) "mouth_chew_closed" else face.mouth
-        translate(input.lookX * 3f, input.lookY * 2f) { drawSvg(art[mouth], alpha) }
+        val mouth = if (face == BunnyFace.EATING && (pose.timeMs / 170) % 2 == 1L) chewClosed else parts.third
+        translate(pose.lookX * 3f, pose.lookY * 2f) {
+            scale(1f + pose.mouthOpen * 0.3f, 1f + pose.mouthOpen * 1.4f, pivot = Offset(400f, 500f)) { drawSvg(mouth, alpha) }
+        }
     }
 
     companion object {

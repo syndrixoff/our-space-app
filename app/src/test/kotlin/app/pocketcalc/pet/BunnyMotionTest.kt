@@ -1,0 +1,228 @@
+package app.pocketcalc.pet
+
+import kotlin.math.abs
+import kotlin.random.Random
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+
+class BunnyMotionTest {
+    private fun motion() = BunnyMotion(Random(7))
+
+    /** Runs [seconds] at [fps], calling [each] after every frame. */
+    private fun BunnyMotion.run(seconds: Float, fps: Int = 60, each: () -> Unit = {}) {
+        repeat((seconds * fps).toInt()) {
+            advance(1f / fps)
+            each()
+        }
+    }
+
+    private fun near(expected: Float, actual: Float, within: Float, what: String) =
+        assertTrue("$what: $actual, expected about $expected", abs(actual - expected) <= within)
+
+    @Test
+    fun everyMoveEndsBackAtRest() {
+        for (anim in Anim.entries) {
+            val m = motion()
+            m.run(0.5f)
+            m.play(anim)
+            m.run(BunnyActs.duration(anim) + 2.5f)
+            assertEquals("$anim should be over", null, m.playing)
+            for (channel in 0 until Ch.COUNT) near(0f, m.actingValue(channel), 0.001f, "$anim channel $channel")
+            val p = m.pose
+            near(0f, p.lift, 0.01f, "$anim lift")
+            near(1f, p.spinX, 0.001f, "$anim facing us")
+            near(0f, m.squashAmount, 0.01f, "$anim squash")
+            near(0f, m.swayAngle, 0.3f, "$anim sway")
+            near(0f, m.headAngle, 0.3f, "$anim head")
+        }
+    }
+
+    @Test
+    fun aJumpMakesTheEarsLagThenSettle() {
+        val m = motion()
+        m.run(1f)
+        val rest = m.earLeftAngle
+        var most = 0f
+        m.play(Anim.JUMP)
+        m.run(BunnyActs.duration(Anim.JUMP)) { most = maxOf(most, abs(m.earLeftAngle - rest)) }
+        assertTrue("the ears should swing well past the plan (${most}°)", most > 12f)
+        m.run(2f)
+        assertTrue("and settle again (${m.earLeftAngle}°)", abs(m.earLeftAngle) < 3f)
+    }
+
+    @Test
+    fun theLandingSquashesHerAndSheSpringsBack() {
+        val m = motion()
+        m.play(Anim.JUMP)
+        var flattest = 0f
+        var tallest = 0f
+        m.run(BunnyActs.duration(Anim.JUMP)) {
+            flattest = minOf(flattest, m.squashAmount)
+            tallest = maxOf(tallest, m.squashAmount)
+        }
+        assertTrue("squashed on take-off and landing ($flattest)", flattest < -0.08f)
+        assertTrue("stretched in the air ($tallest)", tallest > 0.04f)
+        assertTrue("never past the limits", flattest >= BunnyTuning.squash.min && tallest <= BunnyTuning.squash.max)
+    }
+
+    @Test
+    fun physicsRunsAtTheSameRateWhateverTheFrameRate() {
+        val at60 = motion()
+        val at30 = motion()
+        val at144 = motion()
+        for (m in listOf(at60, at30, at144)) m.play(Anim.DANCE)
+        at60.run(1.5f, fps = 60)
+        at30.run(1.5f, fps = 30)
+        at144.run(1.5f, fps = 144)
+        for (other in listOf(at30, at144)) {
+            near(at60.pose.timeMs.toFloat(), other.pose.timeMs.toFloat(), 17f, "clock")
+            near(at60.pose.tilt, other.pose.tilt, 1.5f, "tilt")
+            near(at60.earLeftAngle, other.earLeftAngle, 4f, "ear")
+        }
+    }
+
+    @Test
+    fun aLongPauseIsNotOneHugeStep() {
+        val m = motion()
+        m.play(Anim.JUMP)
+        m.advance(10f)   // e.g. back from the background
+        assertTrue("catches up at most 0.1 s (${m.pose.timeMs} ms)", m.pose.timeMs <= 110)
+    }
+
+    @Test
+    fun nothingFliesOffOrStretchesBadly() {
+        val m = motion()
+        repeat(200) {
+            m.poke(BunnyPart.EAR_LEFT, -1f)
+            m.poke(BunnyPart.BELLY, 1f)
+            m.stroke(60f, 1f, 20_000f)
+            m.play(Anim.entries[it % Anim.entries.size])
+            m.advance(1f / 60)
+            val t = BunnyTuning
+            assertTrue(m.earLeftAngle in t.ears.min..t.ears.max)
+            assertTrue(m.squashAmount in t.squash.min..t.squash.max)
+            assertTrue(m.swayAngle in t.sway.min..t.sway.max)
+            assertTrue(m.headAngle in t.head.min..t.head.max)
+            assertTrue(m.pose.squashY in 0.7f..1.3f)
+        }
+    }
+
+    @Test
+    fun aPokePushesHerInAndAwayFromTheFinger() {
+        val m = motion()
+        m.run(0.5f)
+        m.poke(BunnyPart.BELLY, side = -1f)   // our left
+        var squashed = 0f
+        var lean = 0f
+        m.run(0.15f) {
+            squashed = minOf(squashed, m.squashAmount)
+            lean = maxOf(lean, m.swayAngle)
+        }
+        assertTrue("pushed in ($squashed)", squashed < -0.03f)
+        assertTrue("leaning away, to our right ($lean°)", lean > 1.5f)
+        m.run(2f)
+        near(0f, m.squashAmount, 0.01f, "springs back")
+    }
+
+    @Test
+    fun aSlowStrokePullsHerTowardTheFinger() {
+        val m = motion()
+        m.run(0.5f)
+        repeat(60) {
+            m.stroke(dx = 4f, fingerX = 1f, speed = 400f)
+            m.advance(1f / 60)
+        }
+        assertTrue("leaning toward the finger (${m.swayAngle}°)", m.swayAngle > 5f)
+        assertTrue("head too (${m.headAngle}°)", m.headAngle > 7f)
+        m.strokeEnd()
+        m.run(2.5f)
+        near(0f, m.swayAngle, 0.5f, "straightens up after")
+    }
+
+    @Test
+    fun aFastSwipeMakesHerWobble() {
+        val m = motion()
+        m.run(0.5f)
+        m.stroke(dx = 50f, fingerX = 0.5f, speed = 6_000f)
+        var crossings = 0
+        var last = 0f
+        m.run(1.2f) {
+            if (last != 0f && (last > 0f) != (m.swayAngle > 0f)) crossings++
+            last = m.swayAngle
+        }
+        assertTrue("a wobble swings back and forth ($crossings crossings)", crossings >= 2)
+        m.run(2f)
+        near(0f, m.swayAngle, 0.5f, "and settles")
+    }
+
+    @Test
+    fun aNewMoveTakesOverWithoutASnap() {
+        for ((first, second) in listOf(Anim.JUMP to Anim.HIDE, Anim.SPIN to Anim.WAVE, Anim.DANCE to Anim.CRY, Anim.YAWN to Anim.JUMP)) {
+            val m = motion()
+            m.play(first)
+            m.run(BunnyActs.duration(first) * 0.45f)
+            var lift = m.actingValue(Ch.LIFT)
+            var tilt = m.actingValue(Ch.TILT)
+            var spin = m.pose.spinX
+            m.play(second)
+            repeat(40) {
+                m.advance(BunnyMotion.STEP)
+                assertTrue("$first→$second lift jumped", abs(m.actingValue(Ch.LIFT) - lift) < 12f)
+                assertTrue("$first→$second tilt jumped", abs(m.actingValue(Ch.TILT) - tilt) < 2f)
+                assertTrue("$first→$second spin jumped", abs(m.pose.spinX - spin) < 0.25f)
+                lift = m.actingValue(Ch.LIFT)
+                tilt = m.actingValue(Ch.TILT)
+                spin = m.pose.spinX
+            }
+        }
+    }
+
+    @Test
+    fun movesUseTheArmsAndHeadNotJustTheWholeBody() {
+        for (anim in listOf(Anim.WAVE, Anim.DANCE, Anim.EAT, Anim.YAWN, Anim.CRY, Anim.HIDE)) {
+            val m = motion()
+            m.play(anim)
+            var arms = 0f
+            var head = 0f
+            m.run(BunnyActs.duration(anim)) {
+                arms = maxOf(arms, abs(m.pose.armLeft), abs(m.pose.armRight), m.pose.armUpLeft * 100, m.pose.armUpRight * 100)
+                head = maxOf(head, abs(m.pose.headNod), abs(m.pose.headTilt), abs(m.pose.headX))
+            }
+            assertTrue("$anim arms ($arms)", arms > 15f)
+            assertTrue("$anim head ($head)", head > 4f)
+        }
+    }
+
+    /** Bytes this thread has allocated so far, from the JVM running the tests (android.jar hides the API, so by reflection). */
+    private val allocatedBytes: (() -> Long)? = runCatching {
+        val bean = Class.forName("java.lang.management.ManagementFactory").getMethod("getThreadMXBean").invoke(null)!!
+        val api = Class.forName("com.sun.management.ThreadMXBean")
+        check(api.isInstance(bean) && api.getMethod("isThreadAllocatedMemorySupported").invoke(bean) == true)
+        api.getMethod("setThreadAllocatedMemoryEnabled", Boolean::class.javaPrimitiveType).invoke(bean, true)
+        val bytes = api.getMethod("getThreadAllocatedBytes", Long::class.javaPrimitiveType)
+        val f: () -> Long = { bytes.invoke(bean, Thread.currentThread().id) as Long }
+        f
+    }.getOrNull()
+
+    @Test
+    fun aFrameAllocatesNothing() {
+        val measure = allocatedBytes
+        assumeTrue("needs a JVM that counts allocations", measure != null)
+        val m = motion()
+        // Warm up: every move, every touch, so classes are loaded and code paths are hot.
+        for (anim in Anim.entries) {
+            m.play(anim)
+            m.poke(BunnyPart.HEAD, 0.3f)
+            m.stroke(5f, 0.2f, 300f)
+            m.run(0.3f)
+        }
+        // The measuring itself costs a few bytes; 10 s of frames must cost nothing beyond that.
+        val empty = measure!!().let { start -> measure() - start }
+        val before = measure()
+        for (i in 0 until 600) m.advance(1f / 60)
+        val allocated = measure() - before - empty
+        assertTrue("10 s of frames allocated $allocated bytes", allocated < 256)
+    }
+}

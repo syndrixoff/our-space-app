@@ -72,6 +72,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.runtime.withFrameNanos
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.window.Dialog
 import app.pocketcalc.chat.Messenger
 import app.pocketcalc.data.Session
@@ -92,7 +97,8 @@ import app.pocketcalc.pet.RuleBrain
 import app.pocketcalc.pet.Species
 import app.pocketcalc.pet.Bunny
 import app.pocketcalc.pet.BunnyFace
-import app.pocketcalc.pet.BunnyInput
+import app.pocketcalc.pet.BunnyMotion
+import app.pocketcalc.pet.BunnyPose
 import app.pocketcalc.pet.drawPet
 import java.time.LocalTime
 import java.time.ZoneId
@@ -111,8 +117,8 @@ private val Card = Palette.Glass
 private const val DOUBLE_TAP_MS = 320L
 private const val HUG_MS = 450L
 
-/** A floating emoji (heart, Zzz, food…) in pet-area pixels. */
-private class Floater(val emoji: String, val from: Offset, val to: Offset, val born: Long, val life: Long, val size: Float)
+/** A floating emoji (heart, Zzz, food…) in pet-area pixels, measured once when it's made. */
+private class Floater(val text: TextLayoutResult, val from: Offset, val to: Offset, val born: Long, val life: Long)
 
 /**
  * The pet you raise together. Everything it does is drawn live, so it can react the instant you
@@ -133,111 +139,40 @@ fun PetScreen(onBack: () -> Unit) {
     var loaded by remember { mutableStateOf(false) }
     var canCare by remember { mutableStateOf(false) }
 
-    // Animation state.
-    val squash = remember { Animatable(1f) }
-    val lift = remember { Animatable(0f) }
-    val tilt = remember { Animatable(0f) }
-    val arm = remember { Animatable(0f) }
+    // Her body: planned moves plus springs. The other pets borrow its pose too, through one reused Pose.
+    val motion = remember { BunnyMotion() }
+    val petPose = remember { Pose() }
+    // Her clock, bumped once a frame so only the pet redraws.
     var clock by remember { mutableLongStateOf(0L) }
-    var face by remember { mutableStateOf<Pair<Eyes, Mouth>?>(null) }
-    var faceUntil by remember { mutableLongStateOf(0L) }
-    var blush by remember { mutableStateOf(0.45f) }
-    var lookTarget by remember { mutableStateOf(Offset.Zero) }
-    var look by remember { mutableStateOf(Offset.Zero) }
-    var lastTouch by remember { mutableLongStateOf(0L) }
-    var nextBlink by remember { mutableLongStateOf(2_000L) }
-    var chewing by remember { mutableLongStateOf(0L) }
-    val floaters = remember { mutableStateListOf<Floater>() }
+    val floaters = remember { ArrayList<Floater>() }
     var bubble by remember { mutableStateOf<String?>(null) }
     val recent = remember { ArrayDeque<String>() }
     var area by remember { mutableStateOf(IntSize.Zero) }
     var stroked by remember { mutableStateOf(0f) }
     var lastPetSent by remember { mutableLongStateOf(0L) }
-    // Touch: how far a held press has squeezed the pet, how far a stroke leans it, and a face the touch asked for.
-    var holdSquash by remember { mutableFloatStateOf(0f) }
-    var pressing by remember { mutableStateOf(false) }
-    var stroking by remember { mutableStateOf(false) }
-    var lean by remember { mutableFloatStateOf(0f) }
-    var touchFace by remember { mutableStateOf<BunnyFace?>(null) }
-    var touchFaceUntil by remember { mutableLongStateOf(0L) }
     var lastTapAt by remember { mutableLongStateOf(0L) }
     var bubbleJob by remember { mutableStateOf<Job?>(null) }
     var showingNames by remember { mutableStateOf(false) }
     val textMeasurer = rememberTextMeasurer()
     val view = LocalView.current
-
-    fun express(eyes: Eyes, mouth: Mouth, millis: Long) {
-        face = eyes to mouth
-        faceUntil = clock + millis
-    }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
 
     fun float(emoji: String, count: Int = 1, rise: Float = 0.5f, life: Long = 1400) {
         val w = area.width.toFloat()
         val h = area.height.toFloat()
         repeat(count) {
             val start = Offset(w / 2 + (Random.nextFloat() - 0.5f) * w * 0.3f, h * 0.45f)
-            floaters += Floater(emoji, start, start + Offset((Random.nextFloat() - 0.5f) * w * 0.3f, -h * rise), clock + it * 120L, life, 26f + Random.nextFloat() * 10f)
+            val text = textMeasurer.measure(emoji, TextStyle(fontSize = (26f + Random.nextFloat() * 10f).sp))
+            floaters += Floater(text, start, start + Offset((Random.nextFloat() - 0.5f) * w * 0.3f, -h * rise), clock + it * 120L, life)
         }
     }
 
     fun react(anim: Anim) {
-        scope.launch {
-            when (anim) {
-                Anim.JUMP, Anim.BOUNCE -> {
-                    lift.animateTo(if (anim == Anim.JUMP) 0.35f else 0.15f, tween(200, easing = FastOutSlowInEasing))
-                    lift.animateTo(0f, tween(220))
-                    squash.snapTo(0.86f)
-                    squash.animateTo(1f, spring(dampingRatio = 0.3f, stiffness = 420f))
-                }
-                Anim.SPIN, Anim.DANCE -> {
-                    repeat(if (anim == Anim.DANCE) 3 else 1) {
-                        tilt.animateTo(14f, tween(140))
-                        tilt.animateTo(-14f, tween(180))
-                    }
-                    tilt.animateTo(0f, spring(dampingRatio = 0.35f, stiffness = 300f))
-                }
-                Anim.WIGGLE -> {
-                    squash.snapTo(0.82f)
-                    squash.animateTo(1f, spring(dampingRatio = 0.25f, stiffness = 500f))
-                }
-                Anim.NUZZLE, Anim.HEART_EYES, Anim.BLUSH -> {
-                    blush = 1f
-                    express(if (anim == Anim.HEART_EYES) Eyes.HEART else Eyes.HAPPY, Mouth.CAT, 1600)
-                    float("💕", count = 5)
-                    tilt.animateTo(10f, tween(160))
-                    tilt.animateTo(0f, spring(dampingRatio = 0.3f, stiffness = 250f))
-                    delay(1400)
-                    blush = 0.45f
-                }
-                Anim.WAVE -> {
-                    repeat(2) {
-                        arm.animateTo(70f, tween(180))
-                        arm.animateTo(20f, tween(180))
-                    }
-                    arm.animateTo(0f, tween(200))
-                }
-                Anim.EAT -> {
-                    chewing = clock + 1400
-                    express(Eyes.HAPPY, Mouth.OPEN, 1400)
-                }
-                Anim.YAWN, Anim.SLEEP -> {
-                    express(Eyes.CLOSED, Mouth.O, 1500)
-                    float("💤", count = 2, rise = 0.35f, life = 1800)
-                }
-                Anim.CRY -> express(Eyes.SAD, Mouth.FLAT, 1600)
-                Anim.HIDE -> {
-                    squash.animateTo(0.8f, tween(200))
-                    delay(500)
-                    squash.animateTo(1f, spring(dampingRatio = 0.4f, stiffness = 300f))
-                }
-                Anim.LOOK_AROUND -> {
-                    lookTarget = Offset(-1f, 0f)
-                    delay(500)
-                    lookTarget = Offset(1f, 0f)
-                    delay(500)
-                    lookTarget = Offset.Zero
-                }
-            }
+        motion.play(anim)
+        when (anim) {
+            Anim.NUZZLE, Anim.HEART_EYES, Anim.BLUSH -> float("💕", count = 5)
+            Anim.YAWN, Anim.SLEEP -> float("💤", count = 2, rise = 0.35f, life = 1800)
+            else -> Unit
         }
     }
 
@@ -294,32 +229,36 @@ fun PetScreen(onBack: () -> Unit) {
         }
     }
 
-    // Every frame: eyes ease toward where they look (the finger, or a wander), blinks, floaters fade, Zzz while sleepy.
-    LaunchedEffect(Unit) {
-        var lastWander = 0L
-        var lastZ = 0L
-        var sleepy = false
-        var moodCheckedAt = 0L
-        while (true) {
-            clock = withFrameMillis { it }
-            if (clock - lastTouch > 3_000 && clock - lastWander > 4_000) {
-                lastWander = clock
-                lookTarget = Offset(Random.nextFloat() * 1.4f - 0.7f, Random.nextFloat() * 0.6f - 0.3f)
-            }
-            // Eyes lock onto a finger quickly, and drift lazily when left alone.
-            val follow = if (clock - lastTouch < 800) 0.4f else 0.12f
-            look = Offset(look.x + (lookTarget.x - look.x) * follow, look.y + (lookTarget.y - look.y) * follow)
-            if (!stroking) lean = if (abs(lean) < 0.05f) 0f else lean * 0.86f
-            if (!pressing && clock > faceUntil) blush += (0.45f - blush) * 0.05f
-            if (clock > nextBlink + 140) nextBlink = clock + 2_200 + Random.nextLong(3_000)
-            floaters.removeAll { clock > it.born + it.life }
-            if (clock - moodCheckedAt > 2_000) {
-                moodCheckedAt = clock
-                sleepy = pet?.mood(LocalTime.now().hour) == Mood.SLEEPY
-            }
-            if (sleepy && clock - lastZ > 2_500) {
-                lastZ = clock
-                float("💤", rise = 0.3f, life = 2000)
+    // Every frame, only while the screen shows: her body moves on, floaters fade, Zzz while she's sleepy.
+    // Hidden, nothing runs and her clock stops, so she carries on where she was.
+    LaunchedEffect(lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            var last = -1L
+            var lastZ = 0L
+            var moodCheckedAt = -10_000L
+            var sleepy = false
+            while (true) {
+                val nanos = withFrameNanos { it }
+                if (last >= 0) motion.advance((nanos - last) / 1_000_000_000f)
+                last = nanos
+                val now = motion.pose.timeMs
+                clock = now
+                var i = floaters.size - 1
+                while (i >= 0) {
+                    if (now > floaters[i].born + floaters[i].life) floaters.removeAt(i)
+                    i--
+                }
+                if (now - moodCheckedAt > 2_000) {
+                    moodCheckedAt = now
+                    pet?.mood(LocalTime.now().hour)?.let { mood ->
+                        sleepy = mood == Mood.SLEEPY
+                        feel(motion, mood)
+                    }
+                }
+                if (sleepy && now - lastZ > 2_500) {
+                    lastZ = now
+                    float("💤", rise = 0.3f, life = 2000)
+                }
             }
         }
     }
@@ -360,8 +299,7 @@ fun PetScreen(onBack: () -> Unit) {
                         val point = event.changes.firstOrNull()?.position ?: continue
                         val cx = size.width / 2f
                         val cy = size.height * 0.32f
-                        lookTarget = Offset(((point.x - cx) / (size.width / 2f)).coerceIn(-1f, 1f), ((point.y - cy) / (size.height / 2f)).coerceIn(-1f, 1f))
-                        lastTouch = clock
+                        motion.lookAt((point.x - cx) / (size.width / 2f), (point.y - cy) / (size.height / 2f))
                     }
                 }
             },
@@ -385,83 +323,14 @@ fun PetScreen(onBack: () -> Unit) {
         val hour = LocalTime.now().hour
         val mood = state.mood(hour)
 
-        // Everything that changes every frame is worked out while drawing, so only the pet redraws, not the screen.
-        fun frame(now: Long): Pair<Pose, BunnyInput> {
-            val breathe = sin(now / 2400.0 * 2 * PI).toFloat() * 0.022f
-            val blink = if (now in nextBlink..nextBlink + 140) 1f else 0f
-            val (eyes, mouth) = face?.takeIf { now < faceUntil } ?: when (mood) {
-                Mood.SLEEPY -> Eyes.CLOSED to Mouth.SMILE
-                Mood.SAD -> Eyes.SAD to Mouth.FLAT
-                Mood.HUNGRY -> Eyes.OPEN to Mouth.O
-                Mood.LOVING -> Eyes.HAPPY to Mouth.CAT
-                else -> Eyes.OPEN to if (state.species == Species.CAT) Mouth.CAT else Mouth.SMILE
-            }
-            val chewMouth = if (now < chewing) (if ((now / 180) % 2 == 0L) Mouth.OPEN else Mouth.CAT) else mouth
-            val squashY = squash.value * (1f - holdSquash)
-            val pose = Pose(
-                squashX = 2f - squashY - breathe * 0.6f,
-                squashY = squashY + breathe,
-                tilt = tilt.value + lean,
-                lift = lift.value,
-                lookX = look.x,
-                lookY = look.y,
-                blink = blink,
-                eyes = eyes,
-                mouth = chewMouth,
-                blush = blush,
-                arm = arm.value,
-                tail = sin(now / 500.0).toFloat() * 10f,
-                earDroop = if (mood == Mood.SAD || mood == Mood.SLEEPY) 0.6f else 0f,
-            )
-            // The bunny has a face for each feeling; what's happening this moment wins over the mood.
-            val touched = touchFace?.takeIf { now < touchFaceUntil }
-            val bunnyFace = when {
-                now < chewing -> BunnyFace.EATING
-                touched != null -> touched
-                face != null && now < faceUntil -> when (eyes) {
-                    Eyes.HEART -> BunnyFace.LOVING
-                    Eyes.SURPRISED -> BunnyFace.SURPRISED
-                    Eyes.CLOSED -> BunnyFace.SLEEPY
-                    Eyes.SAD -> BunnyFace.SAD
-                    Eyes.HAPPY -> if (mouth == Mouth.OPEN) BunnyFace.EATING else BunnyFace.CALM
-                    Eyes.OPEN -> BunnyFace.of(mood)
-                }
-                else -> BunnyFace.of(mood)
-            }
-            val input = BunnyInput(
-                squashX = 2f - squashY,
-                squashY = squashY,
-                lift = lift.value * 420f,
-                tilt = tilt.value + lean,
-                lookX = look.x,
-                lookY = look.y,
-                blink = blink,
-                face = bunnyFace,
-                blush = blush / 0.45f,
-                wave = arm.value,
-                droop = when (mood) {
-                    Mood.SAD -> 1f
-                    Mood.SLEEPY -> 0.65f
-                    Mood.HUNGRY, Mood.WORRIED -> 0.3f
-                    else -> 0f
-                },
-                energy = when (mood) {
-                    Mood.EXCITED, Mood.PLAYFUL -> 1.5f
-                    Mood.SLEEPY -> 0.55f
-                    Mood.SAD -> 0.7f
-                    else -> 1f
-                },
-            )
-            return pose to input
-        }
+        // Where she stands and how tall she is, in pet-area pixels.
+        fun ground(width: Float, height: Float) = Offset(width / 2f, height * 0.88f)
+        fun bunnyHeight(width: Float, height: Float) = minOf(height * 0.95f, width * 1.1f) * state.stage.scale
 
-        fun bunnyPlace(width: Float, height: Float): Pair<Offset, Float> =
-            Offset(width / 2f, height * 0.88f) to minOf(height * 0.95f, width * 1.1f) * state.stage.scale
+        /** Which side of her a finger is on: -1 (our left) .. 1. */
+        fun side(x: Float, ground: Offset, height: Float) = ((x - ground.x) / (260f * height / 900f)).coerceIn(-1f, 1f)
 
-        fun showFace(face: BunnyFace, millis: Long) {
-            touchFace = face
-            touchFaceUntil = clock + millis
-        }
+        fun showFace(face: BunnyFace, millis: Long) = motion.showFace(face, millis.toInt())
 
         fun buzz(kind: Int) {
             view.performHapticFeedback(kind)
@@ -486,19 +355,13 @@ fun PetScreen(onBack: () -> Unit) {
             lastTapAt = clock
             when (part) {
                 BunnyPart.EAR_LEFT, BunnyPart.EAR_RIGHT -> {
+                    // The ear already flicked when the finger landed.
                     showFace(BunnyFace.SURPRISED, 600)
-                    express(Eyes.SURPRISED, Mouth.O, 600)
                     if (Random.nextInt(2) == 0) speak(PetCue.POKED, By.YOU)
                 }
                 BunnyPart.HEAD -> {
-                    // A pat: eyes close happily and the head leans into the hand. Pats count as petting, now and then.
+                    // A pat: eyes close happily; her head dipped into the hand as it landed. Pats count as petting, now and then.
                     showFace(BunnyFace.CALM, 1_100)
-                    express(Eyes.HAPPY, Mouth.CAT, 1_100)
-                    blush = 0.9f
-                    scope.launch {
-                        tilt.animateTo(7f, tween(140))
-                        tilt.animateTo(0f, spring(dampingRatio = 0.35f, stiffness = 260f))
-                    }
                     if (clock - lastPetSent > 30_000) {
                         lastPetSent = clock
                         care(Care.PET)
@@ -507,7 +370,6 @@ fun PetScreen(onBack: () -> Unit) {
                 }
                 BunnyPart.BELLY -> {
                     showFace(BunnyFace.PLAYFUL, 900)
-                    express(Eyes.SURPRISED, Mouth.O, 500)
                     react(Anim.WIGGLE)
                     if (Random.nextInt(2) == 0) speak(PetCue.TICKLED, By.YOU)
                 }
@@ -519,16 +381,17 @@ fun PetScreen(onBack: () -> Unit) {
             }
         }
 
-        fun stroke(delta: Offset) {
+        /** A finger moving across her, [delta] pixels in [millis]: slow, she leans into it; fast, she wobbles. */
+        fun stroke(delta: Offset, at: Offset, millis: Long, ground: Offset, height: Float) {
             stroked += abs(delta.x) + abs(delta.y)
-            lean = (lean + delta.x * 0.06f).coerceIn(-12f, 12f)
-            bunny?.swish(delta.x * 0.5f)
+            val svg = height / 900f
+            val speed = (abs(delta.x) + abs(delta.y)) / svg / (millis.coerceAtLeast(1L) / 1000f)
+            motion.stroke(delta.x / svg, side(at.x, ground, height), speed)
             showFace(BunnyFace.CALM, 400)
-            express(Eyes.HAPPY, Mouth.CAT, 400)
-            blush = 0.9f
         }
 
         fun strokeEnded() {
+            motion.strokeEnd()
             // A proper stroke counts as petting: shared, at most twice a minute.
             if (stroked > 400f && clock - lastPetSent > 30_000) {
                 lastPetSent = clock
@@ -562,19 +425,21 @@ fun PetScreen(onBack: () -> Unit) {
                     .pointerInput(state.species, state.stage) {
                         awaitEachGesture {
                             val down = awaitFirstDown()
-                            val (ground, height) = bunnyPlace(size.width.toFloat(), size.height.toFloat())
+                            val ground = ground(size.width.toFloat(), size.height.toFloat())
+                            val height = bunnyHeight(size.width.toFloat(), size.height.toFloat())
                             val rig = bunny?.takeIf { state.species == Species.BUNNY }
                             // The other pets react to a touch anywhere on them the way the bunny's belly does.
                             val part = rig?.hit(down.position, ground, height) ?: BunnyPart.BELLY
                             if (part != BunnyPart.NONE) {
                                 buzz(HapticFeedbackConstants.KEYBOARD_TAP)
-                                pressing = true
-                                holdSquash = 0.03f
-                                rig?.flick(part)
+                                // The instant a finger lands she's pushed in, away from it (an ear flicks).
+                                motion.poke(part, side(down.position.x, ground, height))
                             }
                             var travelled = 0f
                             var hugged = false
                             var released = false
+                            var stroking = false
+                            var lastMove = down.uptimeMillis
                             while (!released) {
                                 val event = withTimeoutOrNull(16L) { awaitPointerEvent() }
                                 if (event != null) {
@@ -587,39 +452,27 @@ fun PetScreen(onBack: () -> Unit) {
                                         if (travelled > viewConfiguration.touchSlop && !hugged) {
                                             change.consume()
                                             stroking = true
-                                            holdSquash = 0f
-                                            stroke(delta)
+                                            motion.hold(0f)
+                                            stroke(delta, change.position, change.uptimeMillis - lastMove, ground, height)
+                                            lastMove = change.uptimeMillis
                                         }
                                     }
                                 }
                                 // Holding builds up: a slow squeeze and a blush, then the hug.
                                 if (!released && !hugged && !stroking && part != BunnyPart.NONE) {
                                     val held = SystemClock.uptimeMillis() - down.uptimeMillis
-                                    val progress = (held / HUG_MS.toFloat()).coerceAtMost(1f)
-                                    holdSquash = 0.03f + 0.05f * progress
-                                    blush = 0.45f + 0.5f * progress
+                                    motion.hold((held / HUG_MS.toFloat()).coerceAtMost(1f))
                                     if (held >= HUG_MS) {
                                         hugged = true
-                                        holdSquash = 0f
+                                        motion.hold(0f)
                                         hug()
                                     }
                                 }
                             }
-                            pressing = false
                             // Let go: the squeeze springs back like jelly.
-                            val squeezed = holdSquash
-                            holdSquash = 0f
-                            if (squeezed > 0f) {
-                                scope.launch {
-                                    squash.snapTo(squash.value * (1f - squeezed))
-                                    squash.animateTo(1f, spring(dampingRatio = 0.3f, stiffness = 600f))
-                                }
-                            }
+                            motion.hold(0f)
                             when {
-                                stroking -> {
-                                    stroking = false
-                                    strokeEnded()
-                                }
+                                stroking -> strokeEnded()
                                 !hugged && part != BunnyPart.NONE -> tapped(part)
                             }
                         }
@@ -627,26 +480,25 @@ fun PetScreen(onBack: () -> Unit) {
             ) {
                 Canvas(Modifier.fillMaxSize()) {
                     val now = clock
-                    val (pose, bunnyInput) = frame(now)
                     drawOval(Floor, Offset(size.width * 0.1f, size.height * 0.78f), androidx.compose.ui.geometry.Size(size.width * 0.8f, size.height * 0.16f))
                     val rig = bunny
                     if (state.species == Species.BUNNY && rig != null) {
-                        val (ground, height) = bunnyPlace(size.width, size.height)
-                        rig.draw(this, now, bunnyInput, ground, height)
+                        rig.draw(this, motion.pose, ground(size.width, size.height), bunnyHeight(size.width, size.height))
                     } else {
                         val unit = minOf(size.width / 1.9f, size.height / 2.3f) * state.stage.scale
-                        drawPet(state.species, pose, Offset(size.width / 2f, size.height * 0.86f - unit), unit)
+                        petPose.follow(motion.pose, state.species)
+                        drawPet(state.species, petPose, Offset(size.width / 2f, size.height * 0.86f - unit), unit)
                     }
                     // Floating hearts, Zzz and food, drawn here too so they cost no screen updates.
-                    for (f in floaters) {
+                    for (i in floaters.indices) {
+                        val f = floaters[i]
                         if (now < f.born) continue
                         val t = ((now - f.born).toFloat() / f.life).coerceIn(0f, 1f)
-                        val text = textMeasurer.measure(f.emoji, TextStyle(fontSize = f.size.sp))
                         val at = Offset(
-                            f.from.x + (f.to.x - f.from.x) * t - text.size.width / 2f,
-                            f.from.y + (f.to.y - f.from.y) * t - text.size.height / 2f,
+                            f.from.x + (f.to.x - f.from.x) * t - f.text.size.width / 2f,
+                            f.from.y + (f.to.y - f.from.y) * t - f.text.size.height / 2f,
                         )
-                        drawText(text, topLeft = at, alpha = 1f - t * t)
+                        drawText(f.text, topLeft = at, alpha = 1f - t * t)
                     }
                 }
                 bubble?.let { text ->
@@ -701,6 +553,51 @@ fun PetScreen(onBack: () -> Unit) {
             }
         }
         if (showingNames) PetNames(state.name) { showingNames = false }
+    }
+}
+
+/** Her mood sets her resting face, how her ears hang and how lively she breathes. */
+private fun feel(motion: BunnyMotion, mood: Mood) {
+    motion.mood = BunnyFace.of(mood)
+    motion.droop = when (mood) {
+        Mood.SAD -> 1f
+        Mood.SLEEPY -> 0.65f
+        Mood.HUNGRY, Mood.WORRIED -> 0.3f
+        else -> 0f
+    }
+    motion.energy = when (mood) {
+        Mood.EXCITED, Mood.PLAYFUL -> 1.5f
+        Mood.SLEEPY -> 0.55f
+        Mood.SAD -> 0.7f
+        else -> 1f
+    }
+}
+
+/** The other pets move with the same body as the bunny: this copies its pose into theirs, in place. */
+private fun Pose.follow(p: BunnyPose, species: Species) {
+    squashX = p.squashX - p.inhale * 0.013f
+    squashY = p.squashY + p.inhale * 0.022f
+    tilt = p.tilt
+    lift = p.lift / 420f
+    lookX = p.lookX
+    lookY = p.lookY
+    blink = p.blink
+    blush = 0.45f * p.blush
+    arm = p.armRight
+    tail = p.tail
+    earDroop = ((p.earLeft + p.earRight) / 68f).coerceIn(0f, 1f)
+    when (p.face) {
+        BunnyFace.HAPPY -> { eyes = Eyes.OPEN; mouth = if (species == Species.CAT) Mouth.CAT else Mouth.SMILE }
+        BunnyFace.EXCITED -> { eyes = Eyes.OPEN; mouth = Mouth.OPEN }
+        BunnyFace.LOVING -> { eyes = Eyes.HEART; mouth = Mouth.CAT }
+        BunnyFace.PLAYFUL -> { eyes = Eyes.HAPPY; mouth = Mouth.OPEN }
+        BunnyFace.SHY, BunnyFace.CALM -> { eyes = Eyes.HAPPY; mouth = Mouth.CAT }
+        BunnyFace.SLEEPY -> { eyes = Eyes.CLOSED; mouth = Mouth.SMILE }
+        BunnyFace.HUNGRY -> { eyes = Eyes.OPEN; mouth = Mouth.O }
+        BunnyFace.SAD -> { eyes = Eyes.SAD; mouth = Mouth.FLAT }
+        BunnyFace.WORRIED -> { eyes = Eyes.SAD; mouth = Mouth.O }
+        BunnyFace.SURPRISED -> { eyes = Eyes.SURPRISED; mouth = Mouth.O }
+        BunnyFace.EATING -> { eyes = Eyes.HAPPY; mouth = if ((p.timeMs / 180) % 2 == 0L) Mouth.OPEN else Mouth.CAT }
     }
 }
 
@@ -770,6 +667,8 @@ private fun Adopt(canAdopt: Boolean, bunny: Bunny?, onBack: () -> Unit, onAdopt:
     var chosen by remember { mutableStateOf(Species.BUNNY) }
     var name by remember { mutableStateOf("") }
     var clock by remember { mutableLongStateOf(0L) }
+    val bunnyPreview = remember { BunnyPose() }
+    val petPreview = remember { Pose(blush = 0.5f) }
     LaunchedEffect(Unit) { while (true) clock = withFrameMillis { it } }
     Column(
         verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -797,11 +696,16 @@ private fun Adopt(canAdopt: Boolean, bunny: Bunny?, onBack: () -> Unit, onAdopt:
                                 Canvas(Modifier.fillMaxWidth().aspectRatio(0.85f)) {
                                     val rig = bunny
                                     if (species == Species.BUNNY && rig != null) {
-                                        rig.draw(this, clock, BunnyInput(), Offset(size.width / 2f, size.height * 0.95f), size.height * 0.95f)
+                                        bunnyPreview.timeMs = clock
+                                        bunnyPreview.inhale = sin(clock / 2600.0 * 2 * PI).toFloat()
+                                        bunnyPreview.headBob = sin(clock / 2600.0 * 2 * PI - 0.7).toFloat()
+                                        rig.draw(this, bunnyPreview, Offset(size.width / 2f, size.height * 0.95f), size.height * 0.95f)
                                     } else {
                                         val unit = size.height / 2.3f
                                         val breathe = sin((clock + species.ordinal * 300) / 2400.0 * 2 * PI).toFloat() * 0.02f
-                                        drawPet(species, Pose(squashX = 1f - breathe * 0.6f, squashY = 1f + breathe, blush = 0.5f), Offset(size.width / 2f, size.height * 0.9f - unit), unit)
+                                        petPreview.squashX = 1f - breathe * 0.6f
+                                        petPreview.squashY = 1f + breathe
+                                        drawPet(species, petPreview, Offset(size.width / 2f, size.height * 0.9f - unit), unit)
                                     }
                                 }
                                 Text(species.title, color = Palette.Text, fontSize = 13.sp, fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold)
