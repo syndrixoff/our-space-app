@@ -80,10 +80,11 @@ class BunnyLabActivity : ComponentActivity() {
         val voiceTest = intent.getBooleanExtra("voice", false)
         // --ei soak 600: for that many seconds, logs the 3D numbers once a minute (logcat, MochiSoak; numbers only).
         val soak = intent.getIntExtra("soak", 0)
+        val batteryTest = intent.getBooleanExtra("battery", false)
         val run = if (intent.getStringExtra("run") == "mochi3d") {
             Mochi3DRun(intent.getBooleanExtra("brain", false), intent.getBooleanExtra("talk", false), intent.getIntExtra("seconds", 60), auto = true, intent.getIntExtra("maxfps", 60))
         } else null
-        setContent { BunnyLab(run, voiceTest, soak) }
+        setContent { BunnyLab(run, voiceTest, soak, batteryTest) }
     }
 }
 
@@ -92,7 +93,7 @@ private val Panel = Color(0xFF241B33)
 private val Ink = Color(0xFFF7F0FB)
 
 @Composable
-private fun BunnyLab(mochi3dRun: Mochi3DRun? = null, voiceTest: Boolean = false, soakSeconds: Int = 0) {
+private fun BunnyLab(mochi3dRun: Mochi3DRun? = null, voiceTest: Boolean = false, soakSeconds: Int = 0, batteryTest: Boolean = false) {
     // The speed test takes the whole screen, and the bunny's frame loop stops while it runs, so it doesn't skew the timing.
     var speedTest by remember { mutableStateOf(false) }
     if (speedTest) {
@@ -115,6 +116,17 @@ private fun BunnyLab(mochi3dRun: Mochi3DRun? = null, voiceTest: Boolean = false,
     var lastTouch by remember { mutableStateOf("none") }
     // Her voice, as on her screen: the brain held open while the lab shows.
     val voice = remember { LabVoice(context) }
+    // Battery use, 2D vs 3D idle (LabBattery.kt); --ez battery true starts it from adb.
+    val battery = remember { LabBattery(context) }
+    val labView = androidx.compose.ui.platform.LocalView.current
+    androidx.compose.runtime.SideEffect { labView.keepScreenOn = battery.running }
+    LaunchedEffect(batteryTest) {
+        // Once per app run: reopening the lab mustn't start it over.
+        if (batteryTest && !LabBattery.started) {
+            LabBattery.started = true
+            battery.run(mochi3d) { in3d = it }
+        }
+    }
     val voiceScope = rememberCoroutineScope()
     androidx.compose.runtime.DisposableEffect(Unit) {
         voice.open()
@@ -174,6 +186,8 @@ private fun BunnyLab(mochi3dRun: Mochi3DRun? = null, voiceTest: Boolean = false,
             var worst = 0L
             while (true) {
                 val nanos = withFrameNanos { it }
+                // During the battery test the lab paces itself like Mochi's screen: 30 frames a second when idle.
+                if (battery.running && last >= 0 && !motion.busy && nanos - last < 31_000_000L) continue
                 if (last >= 0) {
                     val dt = nanos - last
                     motion.advance(dt / 1_000_000_000f * if (slowMotion) 0.25f else 1f)
@@ -313,7 +327,13 @@ private fun BunnyLab(mochi3dRun: Mochi3DRun? = null, voiceTest: Boolean = false,
 
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Buttons(listOf("Speed test" to { speedTest = true }, (if (in3d) "show 2D" else "show 3D") to { in3d = !in3d }, "face us" to { turn = 0f }, "3D test" to { testing3d = true }))
-            Buttons(listOf((if (slowMotion) "normal speed" else "slow motion") to { slowMotion = !slowMotion }))
+            Buttons(
+                listOf(
+                    (if (slowMotion) "normal speed" else "slow motion") to { slowMotion = !slowMotion },
+                    "battery test" to { if (!battery.running) voiceScope.launch { battery.run(mochi3d) { in3d = it } } },
+                ),
+            )
+            if (battery.line.isNotEmpty()) Text(battery.line, color = Ink, fontSize = 13.sp)
             Label("Moves")
             Buttons(Anim.entries.map { it.id to { if (in3d) mochi3d.play(it, motion) else motion.play(it) } })
             Label("Rare moments")

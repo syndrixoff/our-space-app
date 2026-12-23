@@ -411,7 +411,12 @@ internal class Mochi3DView(context: Context, private val glb: ByteBuffer, privat
         if (stage.load()) state.stats.texturesMs = SystemClock.elapsedRealtime() - born
         val seconds = if (lastFrame == 0L) 0f else (frameTimeNanos - lastFrame) / 1e9f
         lastFrame = frameTimeNanos
-        stage.place(state.groundX, state.groundY, state.height)
+        if (state.height > 0f) {
+            stage.place(state.groundX, state.groundY, state.height)
+        } else {
+            // Not placed by the screen: standing at the bottom middle of the view, 80% of its height.
+            stage.place(surfaceWidth / 2f, surfaceHeight * 0.95f, surfaceHeight * 0.8f)
+        }
         stage.animate(state.actor, seconds)
         val drawn = stage.draw(frameTimeNanos)
         if (drawn && stage.loaded && !state.ready) {

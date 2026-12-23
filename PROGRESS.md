@@ -141,11 +141,32 @@ Load to first frame 0.3-0.5 s. 3D adds ~100 MB PSS.
 Bunny lab extras for this: `--ei soak 600` logs fps/pauses/memory each minute (MochiSoak), `--ez voice true` runs the
 10-reply test (MochiVoice); "3D freed/started" logged by the 3D view. Logs hold numbers only, never her words.
 
+## Phase 7 on the vivo V2422 (phone back, 2026-12-23 night)
+
+| Check | Result |
+|---|---|
+| 3D + brain talking nonstop, 60 s (same as Step 1) | 57.0 fps, lowest second 50, 52 slow frames, worst gap 100.7 ms (Step 1: 101 ms: background priority for the brain did NOT remove it), 12 replies |
+| 10 min of scripted play, brain loaded | no crash; 56.3 fps average, 449 of 33,803 frames > 34 ms (1.3%); worst 318 ms in minute 1 (brain loading), 50-84 ms after |
+| Touch to her next frame | 4-11 ms per minute, slowest 74 ms |
+| Memory over 10 min | 887 -> 830 MB PSS (falling, not growing) |
+| Leave and reopen 20 times | 3D freed and rebuilt 20/20, same process, drawn every time, PSS 903-912 MB, no growth |
+| 10 AI replies, 4 s limit | all 10 were backup lines at 4.02-4.09 s: on this phone a reply takes ~5 s, so the brain never makes it in time |
+| Battery, 2D vs 3D idle | not measured: the lab was reopened during the run and the test restarted each time (fixed: it now runs once per app run); needs one more 8-minute run unplugged |
+| V2152 | not connected |
+
+Problems found on the phone:
+- The 4 s word limit is shorter than this phone's ~5 s replies: every line is a backup line. Options: allow ~6-7 s, shorter replies
+  (fewer max tokens), 4 threads, or show the backup at 4 s and swap in the brain's line if it lands soon after.
+- The ~100 ms worst pause while the brain writes is still there (the brain's threads at background priority didn't fix it).
+- Her left ear (the floppy one) doesn't look right: the user saw it and said leave it for now.
+- Fixed on the phone: the 3D test screen didn't frame her (huge, seen from below); unplaced 3D views now frame themselves.
+
 ## Still needs testing on the phone
 
-- Phase 7 on the vivo: 10 min of use (fps, worst pause, memory), 3 min each 2D and 3D idle on battery (mA, over
-  wireless debugging), 10 replies (time to first word), 20 leave/reopen; the same on the V2152.
-- Whether the 5.4 s stall seen while the brain loaded on the emulator happens on the phone.
+- Battery, 2D vs 3D idle: Bunny lab -> "battery test" (or adb: --ez battery true), unplug, leave it 7 min, plug back in,
+  then: adb shell run-as app.pocketcalc.debug cat files/mochi_battery.txt
+- The V2152 (not connected).
+- On the vivo the stall while the brain loads is 318 ms (5.4 s on the emulator).
 
 - Phase 3: real tilt and shake; does hold-then-move feel right for picking her up.
 
