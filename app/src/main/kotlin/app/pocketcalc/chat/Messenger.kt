@@ -196,6 +196,19 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
         return item
     }
 
+    /** Deletes these shared items of [kind] from this phone only (the partner keeps theirs). */
+    fun forgetShared(kind: String, ids: Collection<String>) {
+        if (ids.isEmpty()) return
+        db.beginTransaction()
+        try {
+            for (id in ids) db.delete("shared", "kind = ? AND id = ?", arrayOf(kind, id))
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        _shared.value = _shared.value + 1
+    }
+
     private fun storeShared(item: SharedItem) {
         db.insertWithOnConflict("shared", null, ContentValues().apply {
             put("id", item.id)

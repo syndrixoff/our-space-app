@@ -29,6 +29,8 @@ class BunnyPose {
     var armRight = 0f
     var armUpLeft = 0f
     var armUpRight = 0f
+    /** Over 0.5, the arms are behind her back: drawn behind the body. */
+    var armsBehind = 0f
     /** How far each ear tip has fallen outward, degrees. */
     var earLeft = 0f
     var earRight = 0f
@@ -111,7 +113,9 @@ internal object Ch {
     const val BLUSH = 19
     /** A whole-body flip around her middle, degrees (the rare backflip). */
     const val FLIP = 20
-    const val COUNT = 21
+    /** Arms tucked behind her back (drawn behind the body), 0..1. */
+    const val ARMS_BEHIND = 21
+    const val COUNT = 22
 }
 
 /**
@@ -190,6 +194,12 @@ class BunnyMotion(private val random: Random = Random.Default) {
 
     /** The idle activity she's in (paused while touched), or null. */
     val idling: Idle? get() = idle
+
+    /**
+     * Something is hidden with her for you to find: she stands with her hands behind her back, glancing about, giddy.
+     * It outranks her own activity; any move still plays over it.
+     */
+    var hidingSomething = false
 
     /** True while one of her rare moments plays: nothing ordinary should cut it short. */
     val inRareMoment: Boolean get() = (act?.ordinal ?: -1) >= Anim.entries.size
@@ -322,7 +332,10 @@ class BunnyMotion(private val random: Random = Random.Default) {
             }
         }
         val activity = idle
-        if (now == SOURCE_NONE && activity != null && time >= quietUntil) {
+        if (now == SOURCE_NONE && hidingSomething) {
+            BunnyActs.secret(time, planned)
+            now = SOURCE_SECRET
+        } else if (now == SOURCE_NONE && activity != null && time >= quietUntil) {
             BunnyActs.pose(activity, time - idleStart, planned)
             now = SOURCE_IDLE
         }
@@ -410,6 +423,7 @@ class BunnyMotion(private val random: Random = Random.Default) {
         p.armRight = acting[Ch.ARM_R] - inhale * 2f
         p.armUpLeft = acting[Ch.ARM_UP_L].coerceIn(0f, 1f)
         p.armUpRight = acting[Ch.ARM_UP_R].coerceIn(0f, 1f)
+        p.armsBehind = acting[Ch.ARMS_BEHIND]
         p.earLeft = earLeft.x
         p.earRight = earRight.x
         p.tail = tail.x
@@ -420,7 +434,11 @@ class BunnyMotion(private val random: Random = Random.Default) {
         p.blink = maxOf(blinking, acting[Ch.EYES_SHUT].coerceIn(0f, 1f))
         p.mouthOpen = acting[Ch.MOUTH_OPEN].coerceIn(0f, 1f)
         p.blush = 1f + acting[Ch.BLUSH] + holding * 1.1f
-        val face = act?.let { BunnyActs.face(it) } ?: if (source == SOURCE_IDLE) idle?.let { BunnyActs.face(it) } else null
+        val face = act?.let { BunnyActs.face(it) } ?: when (source) {
+            SOURCE_IDLE -> idle?.let { BunnyActs.face(it) }
+            SOURCE_SECRET -> BunnyFace.PLAYFUL
+            else -> null
+        }
         p.face = touchFace?.takeIf { time < touchFaceUntil } ?: face ?: mood
         p.timeMs = (time * 1000).toLong()
     }
@@ -498,6 +516,7 @@ class BunnyMotion(private val random: Random = Random.Default) {
         private const val SOURCE_NONE = 0
         private const val SOURCE_ACT = 1
         private const val SOURCE_IDLE = 2
+        private const val SOURCE_SECRET = 3
         /** Channels a move's size scales (not turns, flips, or 0..1 amounts like a shut eye). */
         private val SIZED = intArrayOf(
             Ch.LIFT, Ch.SHIFT, Ch.TILT, Ch.SQUASH, Ch.HEAD_TILT, Ch.HEAD_NOD, Ch.HEAD_X, Ch.ARM_L, Ch.ARM_R,

@@ -378,6 +378,21 @@ internal object BunnyActs {
         }
     }
 
+    /** Hiding something for you behind her back: hands tucked away, shifty glances, a coy sway, now and then a giddy hop. */
+    fun secret(s: Float, out: FloatArray) {
+        out[Ch.ARMS_BEHIND] = 1f
+        out[Ch.ARM_L] = -30f
+        out[Ch.ARM_R] = -30f
+        val glance = sin(TAU * 0.35f * s)
+        out[Ch.LOOK_X] = 0.8f * (if (glance > 0f) 1f else -1f) * smooth(abs(glance) * 3f)
+        out[Ch.TILT] = 3f * sin(TAU * 0.4f * s)
+        out[Ch.HEAD_TILT] = 6f * sin(TAU * 0.4f * s + 1f)
+        val c = s % 4f
+        out[Ch.SQUASH] = -0.04f * bell(c, 2.55f, 2.7f, 2.82f)
+        out[Ch.LIFT] = hop(c, 2.8f, 3.2f, 10f)
+        out[Ch.BLUSH] = 0.4f
+    }
+
     /** The face she wears while idling this way, or null for her own. */
     fun face(idle: Idle): BunnyFace? = when (idle) {
         Idle.NAP -> BunnyFace.SLEEPY

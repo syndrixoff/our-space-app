@@ -41,6 +41,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -88,6 +90,10 @@ import app.pocketcalc.pet.Mood
 import app.pocketcalc.pet.Mouth
 import app.pocketcalc.pet.Names
 import app.pocketcalc.pet.PetKeeper
+import app.pocketcalc.pet.Hidden
+import app.pocketcalc.pet.HiddenNote
+import app.pocketcalc.pet.Keepsake
+import app.pocketcalc.pet.PetNotes
 import app.pocketcalc.pet.PetWhims
 import app.pocketcalc.pet.Prompted
 import app.pocketcalc.pet.PetVoice
@@ -159,6 +165,12 @@ fun PetScreen(onBack: () -> Unit) {
     var lastTapAt by remember { mutableLongStateOf(0L) }
     var bubbleJob by remember { mutableStateOf<Job?>(null) }
     var showingNames by remember { mutableStateOf(false) }
+    // Hidden notes: what waits for you, what you hid, your keepsakes. Their words go nowhere but these dialogs.
+    var notes by remember { mutableStateOf(PetNotes.State.NONE) }
+    var opened by remember { mutableStateOf<HiddenNote?>(null) }
+    var revealing by remember { mutableStateOf(false) }
+    var showingHide by remember { mutableStateOf(false) }
+    var showingKeepsakes by remember { mutableStateOf(false) }
     val textMeasurer = rememberTextMeasurer()
     val view = LocalView.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -243,6 +255,31 @@ fun PetScreen(onBack: () -> Unit) {
         loaded = true
     }
 
+    /** Hidden notes, from the vault. While something waits for you, she hides it behind her back. */
+    suspend fun reloadNotes() {
+        val chat = messenger ?: return
+        notes = withContext(Dispatchers.IO) { PetNotes.state(chat.sharedItems(PetNotes.NOTE), chat.sharedItems(PetNotes.FOUND)) }
+        motion.hidingSomething = notes.forMe != null && !revealing
+    }
+
+    /** Hides something for your partner to find, end-to-end encrypted like the pet's other events. */
+    suspend fun hide(kind: Hidden, text: String?): Boolean {
+        val chat = messenger ?: return false
+        val ok = withContext(Dispatchers.IO) { runCatching { chat.share(PetNotes.NOTE, PetNotes.data(kind, text)) }.isSuccess }
+        if (ok) reloadNotes()
+        return ok
+    }
+
+    /** Deletes the things you found, and your "found" marks for them, from this phone. */
+    suspend fun forgetKeepsakes() {
+        val chat = messenger ?: return
+        withContext(Dispatchers.IO) {
+            val rows = PetNotes.keepsakeRows(chat.sharedItems(PetNotes.NOTE), chat.sharedItems(PetNotes.FOUND))
+            for ((kind, ids) in rows) chat.forgetShared(kind, ids)
+        }
+        reloadNotes()
+    }
+
     fun care(care: Care) {
         val chat = messenger ?: return
         scope.launch {
@@ -305,6 +342,7 @@ fun PetScreen(onBack: () -> Unit) {
         speak(PetCue.OPENED_APP, By.YOU)
         // Changes from either phone, and a gentle refresh for time passing.
         launch { chat.pet.collect { reload() } }
+        launch { chat.shared.collect { reloadNotes() } }
         launch {
             chat.partnerPet.collect { event ->
                 when (event.care) {
@@ -357,6 +395,10 @@ fun PetScreen(onBack: () -> Unit) {
 
         val hour = LocalTime.now().hour
         val mood = state.mood(hour)
+        // The thing she's hiding, measured once.
+        val peek = remember(notes.forMe?.kind, revealing) {
+            notes.forMe?.takeIf { !revealing }?.let { textMeasurer.measure(it.kind.emoji, TextStyle(fontSize = 40.sp)) }
+        }
 
         // Where she stands and how tall she is, in pet-area pixels.
         fun ground(width: Float, height: Float) = Offset(width / 2f, height * 0.88f)
@@ -380,7 +422,29 @@ fun PetScreen(onBack: () -> Unit) {
         }
 
         // A tap reacts at once; a second tap right after turns it into a jump, without making the first one wait.
+        fun reveal() {
+            val note = notes.forMe ?: return
+            if (revealing) return
+            revealing = true
+            motion.hidingSomething = false
+            react(Anim.DANCE)
+            float("💕", count = 4)
+            scope.launch {
+                delay(1_300)
+                opened = note
+                val chat = messenger
+                withContext(Dispatchers.IO) { runCatching { chat?.share(PetNotes.FOUND, PetNotes.found(note.id)) } }
+                revealing = false
+                reloadNotes()
+            }
+        }
+
         fun tapped(part: BunnyPart) {
+            // Something hidden for you: any tap or tickle gets it.
+            if (notes.forMe != null) {
+                reveal()
+                return
+            }
             if (clock - lastTapAt < DOUBLE_TAP_MS) {
                 lastTapAt = 0L
                 buzz(if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY)
@@ -444,8 +508,11 @@ fun PetScreen(onBack: () -> Unit) {
 
         Column(Modifier.fillMaxSize().safeDrawingPadding()) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(12.dp)) {
-                Chip("Nicknames") { showingNames = true }
-                Spacer(Modifier.weight(1f))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
+                    Chip("Nicknames") { showingNames = true }
+                    Chip("Hide something") { showingHide = true }
+                    if (notes.keepsakes.isNotEmpty()) Chip("Keepsakes") { showingKeepsakes = true }
+                }
                 if (state.streak > 0) Chip("\uD83D\uDD25 ${state.streak}") {}
             }
             Text(state.name, color = Palette.Text, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.align(Alignment.CenterHorizontally))
@@ -522,6 +589,11 @@ fun PetScreen(onBack: () -> Unit) {
                 Canvas(Modifier.fillMaxSize()) {
                     val now = clock
                     drawOval(Floor, Offset(size.width * 0.1f, size.height * 0.78f), androidx.compose.ui.geometry.Size(size.width * 0.8f, size.height * 0.16f))
+                    peek?.let { item ->
+                        val h = bunnyHeight(size.width, size.height)
+                        val g = ground(size.width, size.height)
+                        drawText(item, topLeft = Offset(g.x + h * 0.11f, g.y - h * 0.33f + sin(now / 420.0).toFloat() * h * 0.01f))
+                    }
                     val rig = bunny
                     if (state.species == Species.BUNNY && rig != null) {
                         rig.draw(this, motion.pose, ground(size.width, size.height), bunnyHeight(size.width, size.height))
@@ -593,7 +665,10 @@ fun PetScreen(onBack: () -> Unit) {
                 Text("Tap, double-tap, hold or stroke me!", color = Color.Gray, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
             }
         }
-        if (showingNames) PetNames(state.name) { showingNames = false }
+        if (showingNames) PetNames(state.name, notes.keepsakes.size, { forgetKeepsakes() }) { showingNames = false }
+        if (showingHide) HideSomething(state.name, notes, { kind, text -> hide(kind, text) }) { showingHide = false }
+        if (showingKeepsakes) Keepsakes(notes.keepsakes) { showingKeepsakes = false }
+        opened?.let { note -> Opened(note, state.name) { opened = null } }
     }
 }
 
@@ -644,13 +719,14 @@ private fun Pose.follow(p: BunnyPose, species: Species) {
 
 /** What the pet calls you two, and "Forget everything". All of it lives in the vault, on this phone only. */
 @Composable
-private fun PetNames(petName: String, onClose: () -> Unit) {
+private fun PetNames(petName: String, keepsakes: Int, onForgetKeepsakes: suspend () -> Unit, onClose: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var you by remember { mutableStateOf("") }
     var partner by remember { mutableStateOf("") }
     var loaded by remember { mutableStateOf(false) }
     var confirming by remember { mutableStateOf(false) }
+    var askingKeepsakes by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
 
     fun <T> inVault(work: (PetKeeper) -> T, then: (T) -> Unit) {
@@ -682,7 +758,23 @@ private fun PetNames(petName: String, onClose: () -> Unit) {
                 app.pocketcalc.ui.theme.Field {
                     PrivateTextField(value = partner, onValueChange = { partner = it.take(PetLogic.MAX_NAME) }, hint = "Your partner's nickname", modifier = Modifier.fillMaxWidth())
                 }
-                if (!confirming) {
+                if (askingKeepsakes) {
+                    // Keepsakes aren't something she learned: they go only if you say so, separately.
+                    Text(
+                        "$petName has forgotten. Your " + (if (keepsakes == 1) "keepsake is" else "$keepsakes keepsakes are") +
+                            " still here: the things your partner hid that you found. Delete them too?",
+                        color = Palette.Text,
+                        fontSize = 15.sp,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        app.pocketcalc.ui.theme.SecondaryButton("Keep them", Modifier.weight(1f)) { onClose() }
+                        app.pocketcalc.ui.theme.PrimaryButton("Delete them", Modifier.weight(1f)) {
+                            scope.launch {
+                                runCatching { onForgetKeepsakes() }.onFailure { problem = "Couldn't delete them. Try again." }.onSuccess { onClose() }
+                            }
+                        }
+                    }
+                } else if (!confirming) {
                     app.pocketcalc.ui.theme.PrimaryButton("Save", Modifier.fillMaxWidth()) { inVault({ it.names = Names(you, partner) }) { onClose() } }
                     app.pocketcalc.ui.theme.SecondaryButton("Forget everything", Modifier.fillMaxWidth(), color = Palette.Rose) { confirming = true }
                 } else {
@@ -694,7 +786,9 @@ private fun PetNames(petName: String, onClose: () -> Unit) {
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         app.pocketcalc.ui.theme.SecondaryButton("Keep it", Modifier.weight(1f)) { confirming = false }
-                        app.pocketcalc.ui.theme.PrimaryButton("Forget", Modifier.weight(1f)) { inVault({ it.forgetEverything() }) { onClose() } }
+                        app.pocketcalc.ui.theme.PrimaryButton("Forget", Modifier.weight(1f)) {
+                            inVault({ it.forgetEverything() }) { if (keepsakes > 0) askingKeepsakes = true else onClose() }
+                        }
                     }
                 }
             }
@@ -702,6 +796,130 @@ private fun PetNames(petName: String, onClose: () -> Unit) {
         }
     }
 }
+
+/** Hide a note, a kiss, a hug or a flower with the pet for your partner to find. One waiting at a time. */
+@Composable
+private fun HideSomething(petName: String, notes: PetNotes.State, onHide: suspend (Hidden, String?) -> Boolean, onClose: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var kind by remember { mutableStateOf(Hidden.NOTE) }
+    var text by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    Dialog(onDismissRequest = onClose) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.clip(RoundedCornerShape(28.dp)).background(Palette.PlumHigh).border(1.dp, Palette.Stroke, RoundedCornerShape(28.dp)).padding(22.dp),
+        ) {
+            Text("Hide something with $petName", color = Palette.Text, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+            val mine = notes.mine
+            if (mine != null) {
+                Text(
+                    "Your ${mine.kind.title} ${mine.kind.emoji} is hidden. $petName will hand it over when your partner next visits her.",
+                    color = Palette.Text,
+                    fontSize = 15.sp,
+                )
+                Text("One at a time: you can hide another once it's found.", color = Palette.TextDim, fontSize = 14.sp)
+                app.pocketcalc.ui.theme.SecondaryButton("OK", Modifier.fillMaxWidth()) { onClose() }
+            } else {
+                notes.mineFoundAt?.let { Text("Your last one was found ✓ ${dayAndTime(it)}", color = Palette.Mint, fontSize = 14.sp) }
+                Text("$petName keeps it behind her back until your partner tickles it out of her.", color = Palette.TextDim, fontSize = 14.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (h in Hidden.entries) {
+                        Text(
+                            h.emoji,
+                            fontSize = 24.sp,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(if (h == kind) Palette.Rose.copy(alpha = 0.25f) else Card)
+                                .border(1.dp, if (h == kind) Palette.Rose else Palette.Stroke, RoundedCornerShape(14.dp))
+                                .press { kind = h }
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                        )
+                    }
+                }
+                Text(kind.title.replaceFirstChar { it.uppercase() }, color = Palette.Text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                val chars = text.codePointCount(0, text.length)
+                if (kind == Hidden.NOTE) {
+                    app.pocketcalc.ui.theme.Field(error = chars > PetNotes.MAX_CHARS) {
+                        PrivateTextField(value = text, onValueChange = { text = it.take(PetNotes.MAX_CHARS * 2) }, hint = "A short note", singleLine = false, modifier = Modifier.fillMaxWidth())
+                    }
+                    Text("$chars / ${PetNotes.MAX_CHARS}", color = if (chars > PetNotes.MAX_CHARS) Palette.Rose else Palette.TextDim, fontSize = 12.sp)
+                }
+                val words = if (kind == Hidden.NOTE) PetNotes.clean(text) else null
+                val ready = !busy && (kind != Hidden.NOTE || (words != null && chars <= PetNotes.MAX_CHARS))
+                app.pocketcalc.ui.theme.PrimaryButton("Hide it", Modifier.fillMaxWidth(), enabled = ready) {
+                    busy = true
+                    scope.launch {
+                        if (onHide(kind, words)) onClose() else problem = "Couldn't hide it. Pair with your partner first."
+                        busy = false
+                    }
+                }
+            }
+            problem?.let { Text(it, color = Palette.Rose, fontSize = 14.sp) }
+        }
+    }
+}
+
+/** What your partner hid, opened. */
+@Composable
+private fun Opened(note: HiddenNote, petName: String, onClose: () -> Unit) {
+    val context = LocalContext.current
+    var from by remember { mutableStateOf("Your partner") }
+    LaunchedEffect(Unit) {
+        runCatching { withContext(Dispatchers.IO) { Session.pet(context).names.partner } }.getOrNull()?.let { from = it }
+    }
+    Dialog(onDismissRequest = onClose) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.clip(RoundedCornerShape(28.dp)).background(Palette.PlumHigh).border(1.dp, Palette.Rose.copy(alpha = 0.6f), RoundedCornerShape(28.dp)).padding(24.dp),
+        ) {
+            Text(note.kind.emoji, fontSize = 56.sp)
+            Text(
+                if (note.kind == Hidden.NOTE) "$from left you a note" else "$from left you ${note.kind.title}",
+                color = Palette.Text,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.ExtraBold,
+            )
+            note.text?.let { Text(it, color = Palette.Text, fontSize = 18.sp) }
+            Text("$petName kept it safe for you. It's in your keepsakes now.", color = Palette.TextDim, fontSize = 13.sp)
+            app.pocketcalc.ui.theme.PrimaryButton("Close", Modifier.fillMaxWidth()) { onClose() }
+        }
+    }
+}
+
+/** Everything your partner hid that you found, newest first. In the vault, on this phone only. */
+@Composable
+private fun Keepsakes(keepsakes: List<Keepsake>, onClose: () -> Unit) {
+    Dialog(onDismissRequest = onClose) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier
+                .clip(RoundedCornerShape(28.dp))
+                .background(Palette.PlumHigh)
+                .border(1.dp, Palette.Stroke, RoundedCornerShape(28.dp))
+                .heightIn(max = 560.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(22.dp),
+        ) {
+            Text("Keepsakes", color = Palette.Text, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+            Text("Things your partner hid that you found. In your vault, on this phone only.", color = Palette.TextDim, fontSize = 14.sp)
+            for (k in keepsakes) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(k.note.kind.emoji, fontSize = 26.sp)
+                    Column {
+                        Text(k.note.text ?: k.note.kind.title.replaceFirstChar { it.uppercase() }, color = Palette.Text, fontSize = 15.sp)
+                        Text("Found ${dayAndTime(k.foundAt)}", color = Palette.TextDim, fontSize = 12.sp)
+                    }
+                }
+            }
+            app.pocketcalc.ui.theme.SecondaryButton("Close", Modifier.fillMaxWidth()) { onClose() }
+        }
+    }
+}
+
+private fun dayAndTime(ms: Long): String =
+    java.time.format.DateTimeFormatter.ofPattern("d MMM, HH:mm").format(java.time.Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()))
 
 @Composable
 private fun Adopt(canAdopt: Boolean, bunny: Bunny?, onBack: () -> Unit, onAdopt: (Species, String) -> Unit) {

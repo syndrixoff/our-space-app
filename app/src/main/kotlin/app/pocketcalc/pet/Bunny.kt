@@ -123,6 +123,9 @@ class Bunny private constructor(private val art: SvgArt) {
                         rotate(-pose.earLeft, pivot = Offset(322f, 262f)) { drawSvg(earLeft) }
                         rotate(pose.earRight, pivot = Offset(478f, 262f)) { drawSvg(earRight) }
                     }
+                    // Hands behind her back: the arms go behind the body.
+                    val behind = pose.armsBehind > 0.5f
+                    if (behind) arms(pose)
                     drawSvg(body)
                     drawSvg(feet)
                     rotate(pose.scarf, pivot = Offset(400f, 600f)) { drawSvg(scarf) }
@@ -144,12 +147,16 @@ class Bunny private constructor(private val art: SvgArt) {
                         features(face, pose, change)
                         translate(pose.lookX * 3f, pose.lookY * 2f) { drawSvg(nose) }
                     }
-                    // Arms last: at rest they're clear of the head, and raised they go in front of her face.
-                    arm(armLeft, pose.armLeft, pose.armUpLeft, 300f, 1f)
-                    arm(armRight, -pose.armRight, pose.armUpRight, 500f, -1f)
+                    // Otherwise arms last: at rest they're clear of the head, and raised they go in front of her face.
+                    if (!behind) arms(pose)
                 }
             }
         }
+    }
+
+    private fun DrawScope.arms(pose: BunnyPose) {
+        arm(armLeft, pose.armLeft, pose.armUpLeft, 300f, 1f)
+        arm(armRight, -pose.armRight, pose.armUpRight, 500f, -1f)
     }
 
     /** One arm swinging from its shoulder at ([shoulderX], 648); [up] lifts the paw toward her face. */

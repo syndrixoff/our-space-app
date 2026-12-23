@@ -188,7 +188,14 @@ private fun BunnyLab() {
             Buttons(Idle.entries.map { it.name.lowercase() to { motion.startIdle(it) } } + ("none" to { motion.startIdle(null) }))
             Label("Moods")
             Buttons(BunnyFace.entries.map { it.name.lowercase() to { motion.mood = it } })
-            Buttons(listOf("droop 0" to { motion.droop = 0f }, "droop 1" to { motion.droop = 1f }, "reset" to { motion.reset() }))
+            Buttons(
+                listOf(
+                    "droop 0" to { motion.droop = 0f },
+                    "droop 1" to { motion.droop = 1f },
+                    "hiding" to { motion.hidingSomething = !motion.hidingSomething },
+                    "reset" to { motion.reset() },
+                ),
+            )
             Label("Springs (stiffness, damping)")
             for (spring in BunnyTuning.all) SpringSliders(spring)
         }
