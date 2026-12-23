@@ -7,7 +7,7 @@ import java.security.MessageDigest
 /** llama.cpp, through src/main/cpp/pet_llm.cpp. Text crosses as UTF-8 bytes. */
 internal object Llama {
     external fun init(libDir: String)
-    external fun load(path: String, nCtx: Int, nThreads: Int): Long
+    external fun load(path: String, nCtx: Int, nThreads: Int, mode: Int): Long
     external fun generate(
         handle: Long, prefix: ByteArray, rest: ByteArray, grammar: ByteArray,
         seed: Int, temp: Float, topP: Float, topK: Int, minP: Float, maxTokens: Int,
@@ -15,7 +15,19 @@ internal object Llama {
     external fun stop(handle: Long, stop: Boolean)
     external fun free(handle: Long)
     external fun stats(handle: Long): LongArray
+    external fun progress(handle: Long): LongArray
     external fun systemInfo(): String
+}
+
+/** How the model's file is read: llama.cpp's choice, memory-mapped from the file, or loaded fully into RAM. */
+enum class ModelLoad(internal val code: Int) { AUTO(0), MAPPED(1), IN_RAM(2) }
+
+/** What a reply in progress is doing: tells slow from stuck. No text. */
+data class ModelProgress(val step: Step, val tokens: Int, val quietMs: Long) {
+    enum class Step(val title: String) {
+        IDLE("idle"), TOKENIZE("reading the prompt's words"), SYSTEM("reading the system prompt"),
+        PROMPT("reading the event"), SAMPLE("choosing a token"), DECODE("taking in a token"),
+    }
 }
 
 /** How the last reply went: tokens read (the prompt) and written (the reply), and the time each took. No text. */
@@ -60,6 +72,13 @@ class PetModel private constructor(private var handle: Long, private val samplin
     /** Lets replies run again after [cancel]. Call on the generating thread, before checking the event is still current. */
     override fun resume() = synchronized(lock) { if (handle != 0L) Llama.stop(handle, false) }
 
+    /** What the reply in progress is doing right now. Any thread. */
+    fun progress(): ModelProgress? = synchronized(lock) {
+        if (handle == 0L) return null
+        val p = Llama.progress(handle)
+        ModelProgress(ModelProgress.Step.entries.getOrElse(p[0].toInt()) { ModelProgress.Step.IDLE }, p[1].toInt(), p[2])
+    }
+
     /** Timing of the last [generate]. Call on the generating thread. */
     fun lastStats(): ReplyStats? = synchronized(lock) {
         if (handle == 0L) return null
@@ -85,7 +104,7 @@ class PetModel private constructor(private var handle: Long, private val samplin
 
         /** Null if this device can't run it or the file won't load. Slow. */
         @Synchronized
-        fun load(context: Context, file: File, sampling: Sampling, threads: Int = THREADS): PetModel? {
+        fun load(context: Context, file: File, sampling: Sampling, threads: Int = THREADS, mode: ModelLoad = ModelLoad.AUTO): PetModel? {
             if (ready == null) {
                 ready = runCatching {
                     System.loadLibrary("petllm")
@@ -93,7 +112,7 @@ class PetModel private constructor(private var handle: Long, private val samplin
                 }.isSuccess
             }
             if (ready != true) return null
-            val handle = Llama.load(file.path, sampling.contextSize, threads)
+            val handle = Llama.load(file.path, sampling.contextSize, threads, mode.code)
             return if (handle == 0L) null else PetModel(handle, sampling)
         }
     }

@@ -33,7 +33,20 @@ struct Pet {
     // The last reply's timing: tokens read and written, and how long each took. Counts only, never text.
     int64_t n_prompt = 0, t_prompt_us = 0, n_reply = 0, t_reply_us = 0;
     bool was_cached = false;
+    // Live progress, read from another thread to tell slow from stuck: the step, tokens written so far, and the last
+    // sign of life (each step, and every time llama.cpp checks for a stop while computing). Never text.
+    std::atomic<int> phase{0};
+    std::atomic<int> made{0};
+    std::atomic<int64_t> beat_us{0};
 };
+
+// Steps, for progress(): what generate() is doing right now.
+enum Phase { IDLE = 0, TOKENIZE = 1, SYSTEM = 2, PROMPT = 3, SAMPLE = 4, DECODE = 5 };
+
+void mark(Pet &p, Phase phase) {
+    p.phase = phase;
+    p.beat_us = ggml_time_us();
+}
 
 std::string text(JNIEnv *env, jbyteArray a) {
     const jsize n = env->GetArrayLength(a);
@@ -112,10 +125,14 @@ JNIEXPORT void JNICALL Java_app_pocketcalc_pet_Llama_init(JNIEnv *env, jobject, 
     llama_backend_init();
 }
 
-JNIEXPORT jlong JNICALL Java_app_pocketcalc_pet_Llama_load(JNIEnv *env, jobject, jstring path, jint nCtx, jint nThreads) {
+/** [mode]: 0 llama.cpp's choice, 1 memory-mapped from the file, 2 read fully into RAM. */
+JNIEXPORT jlong JNICALL Java_app_pocketcalc_pet_Llama_load(JNIEnv *env, jobject, jstring path, jint nCtx, jint nThreads, jint mode) {
     auto *p = new Pet();
     const char *file = env->GetStringUTFChars(path, nullptr);
-    p->model = llama_model_load_from_file(file, llama_model_default_params());
+    llama_model_params modelParams = llama_model_default_params();
+    if (mode == 1) modelParams.load_mode = LLAMA_LOAD_MODE_MMAP;
+    if (mode == 2) modelParams.load_mode = LLAMA_LOAD_MODE_NONE;
+    p->model = llama_model_load_from_file(file, modelParams);
     env->ReleaseStringUTFChars(path, file);
     if (!p->model) {
         delete p;
@@ -129,7 +146,12 @@ JNIEXPORT jlong JNICALL Java_app_pocketcalc_pet_Llama_load(JNIEnv *env, jobject,
     params.n_threads = nThreads;
     params.n_threads_batch = nThreads;
     params.no_perf = true;
-    params.abort_callback = [](void *data) { return static_cast<Pet *>(data)->stop.load(); };
+    // Checked between steps of every computation: also the heartbeat that tells slow from stuck.
+    params.abort_callback = [](void *data) {
+        auto *p = static_cast<Pet *>(data);
+        p->beat_us = ggml_time_us();
+        return p->stop.load();
+    };
     params.abort_callback_data = p;
     p->ctx = llama_init_from_model(p->model, params);
     if (!p->ctx) {
@@ -154,6 +176,8 @@ JNIEXPORT jbyteArray JNICALL Java_app_pocketcalc_pet_Llama_generate(
         jint seed, jfloat temp, jfloat topP, jint topK, jfloat minP, jint maxTokens) {
     Pet &p = *reinterpret_cast<Pet *>(handle);
     if (p.stop) return nullptr;
+    p.made = 0;
+    mark(p, TOKENIZE);
     std::string prefix = text(env, jprefix), rest = text(env, jrest);
     const std::string grammarText = text(env, jgrammar);
     std::vector<llama_token> sys = tokenize(p, prefix, true), user = tokenize(p, rest, false);
@@ -170,6 +194,7 @@ JNIEXPORT jbyteArray JNICALL Java_app_pocketcalc_pet_Llama_generate(
     if (sys.empty() || user.empty() || sys.size() + user.size() + maxTokens > llama_n_ctx(p.ctx)) goto end;
     t0 = ggml_time_us();
     if (sys != p.cached) {
+        mark(p, SYSTEM);
         llama_memory_clear(mem, true);
         p.cached.clear();
         if (!feed(p, sys, 0, false)) goto end;
@@ -177,6 +202,7 @@ JNIEXPORT jbyteArray JNICALL Java_app_pocketcalc_pet_Llama_generate(
         p.n_prompt += (int64_t) sys.size();
     }
     llama_memory_seq_rm(mem, 0, (llama_pos) sys.size(), -1);
+    mark(p, PROMPT);
     if (!feed(p, user, (llama_pos) sys.size(), true)) goto end;
     p.n_prompt += (int64_t) user.size();
     p.t_prompt_us = ggml_time_us() - t0;
@@ -195,6 +221,8 @@ JNIEXPORT jbyteArray JNICALL Java_app_pocketcalc_pet_Llama_generate(
     {
         llama_pos pos = (llama_pos) (sys.size() + user.size());
         for (int i = 0; i < maxTokens && !p.stop; i++) {
+            p.made = i;
+            mark(p, SAMPLE);
             const llama_token id = sample(p, chain, grammar);
             if (id == LLAMA_TOKEN_NULL) break;
             if (llama_vocab_is_eog(p.vocab, id)) {
@@ -207,12 +235,14 @@ JNIEXPORT jbyteArray JNICALL Java_app_pocketcalc_pet_Llama_generate(
             if (n < 0) break;
             out.append(piece, n);
             p.n_reply++;
+            mark(p, DECODE);
             if (!feed(p, {id}, pos++, true)) break;
         }
         p.t_reply_us = ggml_time_us() - t0;
     }
 
 end:
+    mark(p, IDLE);
     if (chain) llama_sampler_free(chain);
     if (grammar) llama_sampler_free(grammar);
     // Keep only the system prompt: this event and reply leave the cache.
@@ -250,6 +280,15 @@ JNIEXPORT jlongArray JNICALL Java_app_pocketcalc_pet_Llama_stats(JNIEnv *env, jo
     const jlong v[] = {p.n_prompt, p.t_prompt_us, p.n_reply, p.t_reply_us, p.was_cached ? 1 : 0};
     jlongArray out = env->NewLongArray(5);
     env->SetLongArrayRegion(out, 0, 5, v);
+    return out;
+}
+
+/** Live progress: [step (see Phase), tokens written so far, ms since the last sign of life]. Any thread. */
+JNIEXPORT jlongArray JNICALL Java_app_pocketcalc_pet_Llama_progress(JNIEnv *env, jobject, jlong handle) {
+    const Pet &p = *reinterpret_cast<Pet *>(handle);
+    const jlong v[] = {p.phase.load(), p.made.load(), (ggml_time_us() - p.beat_us.load()) / 1000};
+    jlongArray out = env->NewLongArray(3);
+    env->SetLongArrayRegion(out, 0, 3, v);
     return out;
 }
 

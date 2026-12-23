@@ -12,6 +12,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 
 class PetSpeakerTest {
@@ -20,6 +21,11 @@ class PetSpeakerTest {
         LocalDateTime.of(2026, 12, day, hour, minute).atZone(zone).toInstant().toEpochMilli()
 
     private val prompt = PetPrompt(JSONObject(File("src/main/assets/pet/pet_prompt.json").readText()))
+
+    @Before
+    fun freshProcess() {
+        PetSpeaker.modelStalled = false   // as after an app restart
+    }
     private var now = at(20, 19)
     private fun speaker(timeoutMs: Long = PetSpeaker.REPLY_TIMEOUT_MS) = PetSpeaker(prompt, zone, { now }, Random(1), timeoutMs)
 
@@ -252,6 +258,44 @@ class PetSpeakerTest {
         assertEquals(listOf(Rejection.PARSE, Rejection.TIMEOUT), spoken.rejected)
         assertEquals(Source.FALLBACK, spoken.source)
         assertTrue("took $tookMs ms", tookMs in 400..650)
+    }
+
+    /** A model that never comes back, even when asked to stop: the stall seen on the phone. */
+    private class Stuck : PetGenerator {
+        var calls = 0
+        override fun generate(prompt: String, grammar: String, seed: Int): String? {
+            calls++
+            Thread.sleep(60_000)
+            return null
+        }
+        override fun cancel() = Unit
+        override fun resume() = Unit
+    }
+
+    @Test
+    fun aStuckModelNeverBlocksThePetAndIsNotUsedAgain() {
+        val stuck = Stuck()
+        val speaker = PetSpeaker(prompt, zone, { now }, Random(1), timeoutMs = 300, graceMs = 200)
+        val started = System.nanoTime()
+        val spoken = speaker.speak(heard(), stuck, null)
+        val tookMs = (System.nanoTime() - started) / 1_000_000
+        assertEquals(Source.FALLBACK, spoken.source)
+        assertNotNull("a built-in line, at the timeout", spoken.reply)
+        assertTrue("took $tookMs ms", tookMs in 300..1_500)
+        assertTrue("marked stuck", PetSpeaker.modelStalled)
+        // From now until a restart, the model isn't even asked: built-in lines at once.
+        val fresh = Fake(good)
+        val next = speaker.speak(heard("fed", "you"), fresh, null)
+        assertEquals(Source.FALLBACK, next.source)
+        assertEquals(0, fresh.prompts.size)
+        assertEquals(1, stuck.calls)
+    }
+
+    @Test
+    fun aSlowModelThatStopsWhenAskedIsNotStuck() {
+        val spoken = speaker(timeoutMs = 200).speak(heard(), Slow(), null)
+        assertEquals(Source.FALLBACK, spoken.source)
+        assertFalse(PetSpeaker.modelStalled)
     }
 
     @Test

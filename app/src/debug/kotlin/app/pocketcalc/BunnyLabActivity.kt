@@ -28,6 +28,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -69,6 +70,12 @@ private val Ink = Color(0xFFF7F0FB)
 
 @Composable
 private fun BunnyLab() {
+    // The speed test takes the whole screen, and the bunny's frame loop stops while it runs, so it doesn't skew the timing.
+    var speedTest by remember { mutableStateOf(false) }
+    if (speedTest) {
+        SpeedTestScreen { speedTest = false }
+        return
+    }
     val context = LocalContext.current
     val bunny = remember { Bunny.load(context) }
     val motion = remember { BunnyMotion() }
@@ -180,6 +187,7 @@ private fun BunnyLab() {
         }
 
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Buttons(listOf("Speed test" to { speedTest = true }))
             Label("Moves")
             Buttons(Anim.entries.map { it.id to { motion.play(it) } })
             Label("Rare moments")

@@ -2,9 +2,10 @@ package app.pocketcalc.pet
 
 import java.time.Instant
 import java.time.ZoneId
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.TimeoutException
 import kotlin.random.Random
 
 /** What the pet's voice needs from a model: PetModel on the phone, a fake in tests. */
@@ -40,6 +41,10 @@ data class Spoken(val reply: PetReply?, val source: Source, val rejected: List<R
  * Turns one event into one line. The model gets two tries, both within [timeoutMs]; when it's missing, too slow or
  * fails twice, a built-in line takes its place. SOS never reaches the model or the memory. Not thread-safe: call it
  * from one thread, the same one that owns the memory.
+ *
+ * The model writes on its own thread and is only ever waited on with a deadline, so a stuck model can't block the
+ * pet: at the timeout she says a built-in line, and if the model doesn't stop when asked it is never used again
+ * until the app restarts ([modelStalled]).
  */
 class PetSpeaker(
     private val prompt: PetPrompt,
@@ -47,10 +52,11 @@ class PetSpeaker(
     private val clock: () -> Long = System::currentTimeMillis,
     private val random: Random = Random.Default,
     private val timeoutMs: Long = REPLY_TIMEOUT_MS,
+    private val graceMs: Long = STOP_GRACE_MS,
 ) {
     private val lastLines = ArrayDeque<String>()
     private val recent = ArrayDeque<String>()
-    private val timer = Executors.newSingleThreadScheduledExecutor { Thread(it, "pet-timeout").apply { isDaemon = true } }
+    private val writer = Executors.newSingleThreadExecutor { Thread(it, "pet-model").apply { isDaemon = true } }
 
     /**
      * One line for [h]. Blocks while the model writes, at most about [timeoutMs]. [model] is null while it's missing or
@@ -75,34 +81,42 @@ class PetSpeaker(
 
         val rejected = ArrayList<Rejection>()
         var reply: PetReply? = null
-        if (model != null) {
+        if (model != null && !modelStalled) {
             val text = PetBrain.prompt(prompt.system, input)
             val grammar = PetRules.grammar(prompt.grammar, allowed)
-            val late = AtomicBoolean()
+            val deadline = System.nanoTime() + timeoutMs * 1_000_000
             model.resume()
-            val giveUp = timer.schedule({ late.set(true); model.cancel() }, timeoutMs, TimeUnit.MILLISECONDS)
-            try {
-                for (attempt in 0 until ATTEMPTS) {
-                    if (late.get()) {
-                        rejected += Rejection.TIMEOUT   // no time left for the retry
-                        break
-                    }
-                    val raw = model.generate(text, grammar, random.nextInt())
-                    // A reply that made it just in time still counts.
-                    val why = when {
-                        raw != null -> PetLines.rejection(raw, check)
-                        late.get() -> Rejection.TIMEOUT
-                        else -> Rejection.NO_REPLY
-                    }
-                    if (why == null) {
-                        reply = PetBrain.parse(raw!!)
-                        break
-                    }
-                    rejected += why
-                    if (why == Rejection.TIMEOUT) break
+            for (attempt in 0 until ATTEMPTS) {
+                val left = (deadline - System.nanoTime()) / 1_000_000
+                if (left <= 0) {
+                    rejected += Rejection.TIMEOUT   // no time left for the retry
+                    break
                 }
-            } finally {
-                giveUp.cancel(false)
+                val seed = random.nextInt()
+                val job = writer.submit<String?> { model.generate(text, grammar, seed) }
+                val raw = try {
+                    job.get(left, TimeUnit.MILLISECONDS)
+                } catch (late: TimeoutException) {
+                    model.cancel()
+                    try {
+                        job.get(graceMs, TimeUnit.MILLISECONDS)
+                    } catch (stuck: TimeoutException) {
+                        // It didn't stop when asked: stuck. Never wait on it again until the app restarts.
+                        modelStalled = true
+                    } catch (failed: ExecutionException) {
+                        Unit
+                    }
+                    rejected += Rejection.TIMEOUT
+                    break
+                } catch (failed: ExecutionException) {
+                    null
+                }
+                val why = if (raw != null) PetLines.rejection(raw, check) else Rejection.NO_REPLY
+                if (why == null) {
+                    reply = PetBrain.parse(raw!!)
+                    break
+                }
+                rejected += why
             }
         }
 
@@ -139,6 +153,14 @@ class PetSpeaker(
 
         /** The first try, and one retry. */
         const val ATTEMPTS = 2
+
+        /** After the timeout, how long a model gets to stop when asked before it counts as stuck. */
+        const val STOP_GRACE_MS = 1_000L
+
+        /** A model got stuck: until the app restarts, the pet says only her built-in lines. */
+        @Volatile
+        var modelStalled = false
+            internal set
 
         private const val LAST_LINES = 10
         private const val RECENT_EVENTS = 3
