@@ -196,6 +196,10 @@ class TorTransport(
             "--CookieAuthFile", cookie.absolutePath,
             // Tor exits by itself if the app's process dies, so it never lingers unattended.
             "--__OwningControllerProcess", Process.myPid().toString(),
+            // Speed without giving anything away: a keep-alive every minute, so a mobile network can't silently drop
+            // Tor's connections (which makes the next message slow), and a spare circuit kept ready all day.
+            "--KeepalivePeriod", "60",
+            "--CircuitsAvailableTimeout", "86400",
             "--Log", "err stdout",
             "--SafeLogging", "1",
         )

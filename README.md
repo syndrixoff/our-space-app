@@ -4,7 +4,7 @@ A private space for two people, disguised as an ordinary calculator.
 
 Everything stays on the two phones. There is no server: partners pair once in person with a signed QR code, then talk directly over Tor onion services with Signal-protocol encryption. To anyone else, the app is a working calculator (or notes app) until the secret code is typed.
 
-> **Status: early development, unaudited.** Built: the disguise (calculator/notes covers, secret code, icon switch), the welcome animation, the passphrase vault with Quick/Full Lock, SQLCipher storage, WhatsApp/Instagram history import, pairing, chat over Tor onion services with Signal-protocol encryption, voice calls, SOS and live location on an offline-style map, the couples space (Us: moods, letters, notes), and Mochi the pet: a 2D or 3D bunny (Filament) with an on-device AI voice (llama.cpp) and built-in fallback lines. Not everything has been seen on a phone yet. Known open issue: Tor's SOCKS and control ports, and the app's own inbox, listen on loopback TCP, where other apps can find them (content stays encrypted and authenticated; the disguise doesn't). See [Roadmap](#roadmap).
+> **Status: early development, unaudited.** Built: the disguise (calculator/notes covers, secret code, icon switch), the welcome animation, the passphrase vault with Quick/Full Lock, SQLCipher storage, WhatsApp/Instagram history import, pairing, chat over Tor onion services with Signal-protocol encryption, voice calls, SOS and live location on an offline-style map, the couples space (Us: moods, letters, notes), and Mochi the pet: a 2D or 3D bunny (Filament) with an on-device AI voice (llama.cpp) and built-in fallback lines. Not everything has been seen on a phone yet. Nothing listens on the network, not even loopback: Tor's SOCKS and control ports and the app's inbox are Unix sockets in its private folder. Calls go straight between the phones when the networks allow (the partner learns your IP address), else over Tor; an SOS that Tor can't deliver in 15 s also goes by SMS to a number you set. See [Roadmap](#roadmap).
 
 ## How it hides
 
@@ -67,12 +67,12 @@ The debug build installs as `app.pocketcalc.debug` alongside any release build.
 ## Roadmap
 
 1. **Vault** — ✅ SQLCipher database; data key wrapped by the passphrase (Argon2id + HKDF) and a hardware Keystore key; Quick Lock (code) and Full Lock (passphrase). Still to port from Crypto Pigeon: 7-of-7 key fragments with an optional external recovery file, multiple vaults, duress decoy.
-2. **Transport** — ✅ embedded Tor onion service, signed peer requests, durable outbox. Next: move Tor's SOCKS/control ports and the inbox from loopback TCP to Unix sockets in the app's private folder.
+2. **Transport** — ✅ embedded Tor onion service, signed peer requests, durable outbox, the link to the partner kept warm (a message takes 1-2 s), nothing listening on the network (Unix sockets in the app's private folder).
 3. **Pairing** — ✅ exactly one partner; QR exchange and in-person safety-number check.
 4. **Shared space sync** — ✅ moods, letters, notes, streaks, the shared pet. Still to come: calendar and dates.
 5. **Location sharing** — ✅ owner-started, always-expiring, visible indicator, SOS.
 6. **On-device emotion insights** — small Tamil/English/Tanglish model, both partners opt in, trends only (word lists for now).
-7. **Calls** — ✅ voice over Tor; video only as an opt-in direct mode (not started).
+7. **Calls** — ✅ voice set up over Tor, then straight between the phones when the networks allow (about 0.1 s), Tor as the fallback; video not started.
 8. **Mochi** — ✅ 2D and 3D pet, physics, moods, AI voice with fallback lines. Still to check on phones: battery and daily use.
 9. **External security audit** before calling any of it secure.
 

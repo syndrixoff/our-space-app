@@ -222,7 +222,7 @@ class MainActivity : ComponentActivity() {
                         Screen.PAIRING -> PairingScreen(startAtSafetyNumber = pairing == true, onDone = {
                             pairing = null
                             chatVersion++
-                        })
+                        }, beforeShare = ::holdForPicker)
                         Screen.PASSPHRASE -> ChangePassphraseScreen(
                             onChanged = { changingPassphrase = false },
                             onBack = { changingPassphrase = false },

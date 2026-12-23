@@ -29,8 +29,8 @@ android {
         applicationId = "app.pocketcalc"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
         // Phones are arm64; x86_64 is only for the emulator.
         ndk { abiFilters += packagedAbis }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -75,6 +75,8 @@ android {
             buildConfigField("boolean", "ALLOW_SCREENSHOTS", (findProperty("allowScreenshots") == "true").toString())
         }
         release {
+            // -PreleaseTest=true: the release build under another app ID, to try it on a phone next to the real app.
+            if (findProperty("releaseTest") == "true") applicationIdSuffix = ".rtest"
             signingConfig = signingConfigs.findByName("release")
             buildConfigField("boolean", "ALLOW_SCREENSHOTS", "false")
             isMinifyEnabled = true

@@ -1,5 +1,6 @@
 package app.pocketcalc.ui.pairing
 
+import android.content.Intent
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
@@ -95,7 +96,7 @@ private enum class Step { Codes, Scan, Paste, Waiting, SafetyNumber }
  * matches. Scanning each other's codes, as before, works too.
  */
 @Composable
-fun PairingScreen(startAtSafetyNumber: Boolean, onDone: () -> Unit) {
+fun PairingScreen(startAtSafetyNumber: Boolean, onDone: () -> Unit, beforeShare: () -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var messenger by remember { mutableStateOf<Messenger?>(null) }
@@ -275,10 +276,25 @@ fun PairingScreen(startAtSafetyNumber: Boolean, onDone: () -> Unit) {
                                                 .clip(RoundedCornerShape(19.dp))
                                                 .background(Color.White),
                                         ) { QrImage(code, Modifier.fillMaxSize().padding(14.dp)) }
+                                        // Far apart: send the code in any app. The app doesn't lock for the couple of minutes that
+                                        // takes (as for the photo picker), so this screen is still open when their phone asks.
+                                        PrimaryButton("Send it to them", Modifier.fillMaxWidth()) {
+                                            beforeShare()
+                                            val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, code)
+                                            runCatching { context.startActivity(Intent.createChooser(send, null)) }
+                                        }
                                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                             SecondaryButton(if (showText) "Hide text" else "Show as text", Modifier.weight(1f)) { showText = !showText }
-                                            SecondaryButton("Copy", Modifier.weight(1f)) { copySensitive(context, code) }
+                                            SecondaryButton("Copy", Modifier.weight(1f)) {
+                                                copySensitive(context, code)
+                                                beforeShare()
+                                            }
                                         }
+                                        Text(
+                                            "Sent it? Come straight back to this screen and keep it open until their phone asks to pair.",
+                                            color = Palette.TextDim,
+                                            fontSize = 13.sp,
+                                        )
                                         if (showText) SelectionContainer { Text(code, color = Palette.TextFaint, fontSize = 11.sp, fontFamily = FontFamily.Monospace) }
                                     }
                                 }

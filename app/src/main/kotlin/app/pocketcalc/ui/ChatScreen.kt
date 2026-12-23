@@ -974,7 +974,8 @@ private fun Bubble(
                     Text("📎 Media not imported", color = if (mine) Palette.Ink else Palette.TextDim, fontStyle = FontStyle.Italic, fontSize = 15.sp)
                 } else {
                     Text(
-                        if (row.shortened) "${row.text}…" else row.text,
+                        // *bold*, _italic_, ~strike~ and `mono`, as typed (ChatFormat).
+                        ChatFormat.annotated(if (row.shortened) "${row.text}…" else row.text),
                         color = if (mine) Palette.Ink else Palette.Text,
                         fontSize = 17.sp,
                         lineHeight = 23.sp,
