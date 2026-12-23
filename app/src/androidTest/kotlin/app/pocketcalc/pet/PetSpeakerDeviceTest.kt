@@ -40,8 +40,10 @@ class PetSpeakerDeviceTest {
         val file = PetModelFile.ready(context)
         assertNotNull("model not on the device: run tools/push_pet_model.ps1 -Debug", file)
         val prompt = PetPrompt.load(context)
-        val model = PetModel.load(context, file!!, prompt.sampling)
+        val threads = InstrumentationRegistry.getArguments().getString("threads")?.toInt() ?: PetModel.THREADS
+        val model = PetModel.load(context, file!!, prompt.sampling, threads)
         assertNotNull("model didn't load", model)
+        instrumentation.sendStatus(0, Bundle().apply { putString("threads", threads.toString()) })
 
         // Two made-up weeks: breakfast, play after work, hugs at night. And one taught word.
         val memory = PetMemory(InMemory(), zone)

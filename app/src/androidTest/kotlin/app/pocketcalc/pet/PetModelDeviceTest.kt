@@ -62,6 +62,7 @@ class PetModelDeviceTest {
     @Test
     fun timing() {
         val threads = InstrumentationRegistry.getArguments().getString("threads")?.toInt() ?: PetModel.THREADS
+        val count = InstrumentationRegistry.getArguments().getString("replies")?.toInt() ?: CASES.size
         var t = SystemClock.elapsedRealtime()
         val file = PetModelFile.ready(context)
         assertNotNull("model not on the phone: run tools/push_pet_model.ps1 -Debug", file)
@@ -77,7 +78,7 @@ class PetModelDeviceTest {
         report("threads", threads)
 
         // The first reply after the screen opens also reads the system prompt; it isn't one of the five.
-        val cases = CASES.map { it.build(prompt) }
+        val cases = CASES.take(count).map { it.build(prompt) }
         t = SystemClock.elapsedRealtime()
         model!!.generate(cases[0].first, cases[0].second, Random.nextInt())
         report("warmup", "${SystemClock.elapsedRealtime() - t} ms, ${model.lastStats()?.promptTokens} prompt tokens")
