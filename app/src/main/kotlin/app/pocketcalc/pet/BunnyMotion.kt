@@ -201,6 +201,16 @@ class BunnyMotion(private val random: Random = Random.Default) {
      */
     var hidingSomething = false
 
+    /**
+     * The phone's "Remove animations" is on: she holds still at rest and only her face changes. A move or rare moment
+     * shows just its face for as long as it would have played; her own activities, touches and breathing don't move her.
+     */
+    var still = false
+        set(value) {
+            if (value && !field) reset()
+            field = value
+        }
+
     /** True while one of her rare moments plays: nothing ordinary should cut it short. */
     val inRareMoment: Boolean get() = (act?.ordinal ?: -1) >= Anim.entries.size
 
@@ -211,6 +221,10 @@ class BunnyMotion(private val random: Random = Random.Default) {
     fun play(rare: Rare) = play(Move.of(rare))
 
     internal fun play(move: Move) {
+        if (still) {
+            BunnyActs.face(move)?.let { showFace(it, (BunnyActs.duration(move) * 1000).toInt()) }
+            return
+        }
         beginBlend()
         act = move
         actStart = time
@@ -224,7 +238,7 @@ class BunnyMotion(private val random: Random = Random.Default) {
 
     /** Settles into [activity] when nothing else is going on, blending over from what she was doing. */
     fun startIdle(activity: Idle?) {
-        if (activity == idle) return
+        if (still || activity == idle) return
         idle = activity
         idleStart = time
         if (act == null) beginBlend()
@@ -305,6 +319,12 @@ class BunnyMotion(private val random: Random = Random.Default) {
 
     /** Moves her on by [seconds] of real time, in fixed 120 Hz steps. Call once a frame. */
     fun advance(seconds: Float) {
+        if (still) {
+            // Only time moves on, so faces shown for a while still end.
+            time += min(seconds, MAX_FRAME)
+            write()
+            return
+        }
         pending += min(seconds, MAX_FRAME)
         while (pending >= STEP) {
             tick(STEP)
@@ -430,7 +450,7 @@ class BunnyMotion(private val random: Random = Random.Default) {
         p.scarf = scarf.x
         p.lookX = (lookX + acting[Ch.LOOK_X]).coerceIn(-1.2f, 1.2f)
         p.lookY = (lookY + acting[Ch.LOOK_Y]).coerceIn(-1.2f, 1.2f)
-        val blinking = if (time >= nextBlink && time <= nextBlink + 0.14f) 1f else 0f
+        val blinking = if (!still && time >= nextBlink && time <= nextBlink + 0.14f) 1f else 0f
         p.blink = maxOf(blinking, acting[Ch.EYES_SHUT].coerceIn(0f, 1f))
         p.mouthOpen = acting[Ch.MOUTH_OPEN].coerceIn(0f, 1f)
         p.blush = 1f + acting[Ch.BLUSH] + holding * 1.1f
@@ -443,7 +463,7 @@ class BunnyMotion(private val random: Random = Random.Default) {
         p.timeMs = (time * 1000).toLong()
     }
 
-    /** Back to rest at once, springs still: for the debug lab's reset. */
+    /** Back to rest at once, springs still: for the debug lab's reset, and when she's asked to hold still. */
     fun reset() {
         act = null
         acting.fill(0f)

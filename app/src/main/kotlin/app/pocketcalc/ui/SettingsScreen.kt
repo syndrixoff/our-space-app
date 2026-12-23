@@ -165,10 +165,10 @@ private fun DisguiseTile(option: Disguise, selected: Boolean, modifier: Modifier
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
+            .press(onClick = onClick)
             .clip(RoundedCornerShape(20.dp))
             .background(Palette.PlumHigh)
             .border(2.dp, Palette.Rose.copy(alpha = lit), RoundedCornerShape(20.dp))
-            .press(scale = 0.96f, onClick = onClick)
             .padding(vertical = 16.dp),
     ) {
         Box(
@@ -196,8 +196,8 @@ private fun Setting(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .fillMaxWidth()
+            .press(onClick = onClick)
             .clip(RoundedCornerShape(18.dp))
-            .press(scale = 0.98f, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
     ) {
         Column(Modifier.weight(1f)) {
@@ -224,7 +224,7 @@ private fun Status(name: String, on: Boolean, fix: String, onFix: () -> Unit) {
                 color = Color.White,
                 fontWeight = FontWeight.Bold,
                 fontSize = 14.sp,
-                modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(LoveGradient).press(onClick = onFix).padding(horizontal = 14.dp, vertical = 7.dp),
+                modifier = Modifier.press(onClick = onFix).clip(RoundedCornerShape(14.dp)).background(LoveGradient).padding(horizontal = 14.dp, vertical = 7.dp),
             )
         }
     }

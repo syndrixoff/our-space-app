@@ -207,6 +207,41 @@ class BunnyMotionTest {
     }.getOrNull()
 
     @Test
+    fun heldStillOnlyHerFaceChanges() {
+        val m = motion()
+        m.play(Anim.DANCE)
+        m.run(0.3f)
+        m.still = true
+        // Back to rest at once, and nothing moves her: not a move, an idle, a poke, a stroke or a hug building up.
+        assertEquals(0f, m.pose.lift, 0f)
+        m.play(Anim.JUMP)
+        m.startIdle(Idle.HOP_ABOUT)
+        m.poke(BunnyPart.BELLY, 0.5f)
+        m.stroke(40f, 0.8f, 3000f)
+        m.hold(0.8f)
+        val breath = m.pose.inhale
+        m.run(0.4f) {
+            assertEquals(0f, m.pose.lift, 0f)
+            assertEquals(0f, m.pose.tilt, 0f)
+            assertEquals(1f, m.pose.squashY, 0f)
+            assertEquals(0f, m.pose.earLeft, 0f)
+            assertEquals(breath, m.pose.inhale, 0f)
+            assertEquals(0f, m.pose.blink, 0f)
+        }
+        // The jump's face shows for as long as the jump would have taken, then her mood's face is back.
+        assertEquals(BunnyFace.EXCITED, m.pose.face)
+        m.run(0.6f)
+        assertEquals(m.mood, m.pose.face)
+        assertEquals(null, m.idling)
+        // Let go, she moves again.
+        m.still = false
+        m.play(Anim.JUMP)
+        var highest = 0f
+        m.run(0.9f) { highest = maxOf(highest, m.pose.lift) }
+        assertTrue("she jumps again", highest > 50f)
+    }
+
+    @Test
     fun aFrameAllocatesNothing() {
         val measure = allocatedBytes
         assumeTrue("needs a JVM that counts allocations", measure != null)

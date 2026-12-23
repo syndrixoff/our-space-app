@@ -191,7 +191,7 @@ private fun CallButton(
     // The label is part of the button: a thumb that lands on the word still counts.
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = modifier.clip(RoundedCornerShape(20.dp)).press(scale = 0.9f, onClick = onClick).padding(8.dp),
+        modifier = modifier.press(onClick = onClick).clip(RoundedCornerShape(20.dp)).padding(8.dp),
     ) {
         Box(
             contentAlignment = Alignment.Center,

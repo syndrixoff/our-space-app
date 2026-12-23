@@ -99,10 +99,10 @@ private fun Choice(text: String, picked: Boolean, partner: Boolean, enabled: Boo
                 scaleY = lift
             }
             .height(72.dp)
+            .press(enabled = enabled, onClick = onClick)
             .clip(RoundedCornerShape(20.dp))
             .background(if (picked) LoveGradient else SolidColor(Palette.PlumHigh))
             .border(2.dp, if (partner) Palette.Mint else Palette.Stroke, RoundedCornerShape(20.dp))
-            .press(enabled = enabled, scale = 0.95f, onClick = onClick)
             .padding(8.dp),
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -137,7 +137,7 @@ internal fun PhotosCard(photos: List<PhotoRef>, onOpen: (String) -> Unit) {
             for (row in shown.chunked(3)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     for (photo in row) {
-                        Box(Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(12.dp)).background(Palette.PlumHigh).press(scale = 0.95f) { onOpen(photo.uid) }) {
+                        Box(Modifier.weight(1f).aspectRatio(1f).press { onOpen(photo.uid) }.clip(RoundedCornerShape(12.dp)).background(Palette.PlumHigh)) {
                             rememberPhoto(photo.uid, 360)?.let { Image(it, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
                         }
                     }
@@ -167,10 +167,10 @@ internal fun BucketCard(items: List<SharedItem>, done: Set<String>, canShare: Bo
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .size(28.dp)
+                        .press(enabled = canShare) { onToggle(item, !ticked) }
                         .clip(CircleShape)
                         .background(Palette.Mint.copy(alpha = check))
-                        .border(2.dp, if (ticked) Palette.Mint else Palette.TextFaint, CircleShape)
-                        .press(enabled = canShare, scale = 0.8f) { onToggle(item, !ticked) },
+                        .border(2.dp, if (ticked) Palette.Mint else Palette.TextFaint, CircleShape),
                 ) { if (ticked) Icon(AppIcons.Check, "Done", tint = Palette.Night, modifier = Modifier.size(18.dp)) }
                 Spacer(Modifier.width(12.dp))
                 Text(
@@ -180,7 +180,7 @@ internal fun BucketCard(items: List<SharedItem>, done: Set<String>, canShare: Bo
                     textDecoration = if (ticked) TextDecoration.LineThrough else null,
                     modifier = Modifier.weight(1f),
                 )
-                Box(contentAlignment = Alignment.Center, modifier = Modifier.size(36.dp).clip(CircleShape).press(enabled = canShare) { onRemove(item) }) {
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.size(36.dp).press(enabled = canShare) { onRemove(item) }.clip(CircleShape)) {
                     Icon(AppIcons.Close, "Remove", tint = Palette.TextFaint, modifier = Modifier.size(18.dp))
                 }
             }
@@ -193,12 +193,12 @@ internal fun BucketCard(items: List<SharedItem>, done: Set<String>, canShare: Bo
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .size(48.dp)
-                    .clip(CircleShape)
-                    .background(if (canShare && draft.isNotBlank()) LoveGradient else SolidColor(Palette.GlassHigh))
                     .press(enabled = canShare && draft.isNotBlank()) {
                         onAdd(draft.trim())
                         draft = ""
-                    },
+                    }
+                    .clip(CircleShape)
+                    .background(if (canShare && draft.isNotBlank()) LoveGradient else SolidColor(Palette.GlassHigh)),
             ) { Icon(AppIcons.Plus, "Add", tint = Color.White, modifier = Modifier.size(24.dp)) }
         }
     }

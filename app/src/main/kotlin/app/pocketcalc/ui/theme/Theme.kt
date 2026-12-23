@@ -7,6 +7,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -92,8 +93,14 @@ private val Type = Typography().run {
     )
 }
 
+/** The app's look, and [LocalCalm] for every screen (the phone's "Remove animations"). */
 @Composable
 fun AppTheme(content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalCalm provides rememberCalm()) { Themed(content) }
+}
+
+@Composable
+private fun Themed(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = darkColorScheme(
             primary = Palette.Rose,

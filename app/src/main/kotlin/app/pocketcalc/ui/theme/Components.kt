@@ -2,13 +2,13 @@ package app.pocketcalc.ui.theme
 
 import android.view.HapticFeedbackConstants
 import android.view.View
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,7 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,6 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 
 /** A light tick under the finger for taps, a firmer one for confirmations. */
 fun View.tick() = performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
@@ -47,26 +48,40 @@ fun View.tick() = performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
 fun View.thump() = performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
 
 /**
- * Clickable that feels physical: it sinks a little while pressed and springs back, with a haptic
- * tick. Use it for anything that should feel like a button.
+ * Clickable that feels physical, as in the design: pressed, it sinks to 0.9 with a slight tilt in 70 ms; let go, it
+ * springs back past its size and settles, and its [ink] lines redraw. A light haptic tick on every tap. The click
+ * fires at once: none of this delays it, and a new press takes over from wherever the last one was.
  */
-fun Modifier.press(enabled: Boolean = true, scale: Float = 0.94f, onClick: () -> Unit): Modifier = composed {
+fun Modifier.press(enabled: Boolean = true, ink: Ink? = null, onClick: () -> Unit): Modifier = composed {
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
     val view = LocalView.current
-    val s by animateFloatAsState(
-        if (pressed && enabled) scale else 1f,
-        spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
-        label = "press",
-    )
+    val calm = LocalCalm.current
+    // 0 at rest, 1 pressed in; past 0 on the way back.
+    val sunk = remember { Animatable(0f) }
+    LaunchedEffect(interaction, calm) {
+        if (calm) return@LaunchedEffect
+        interaction.interactions.collect { event ->
+            when (event) {
+                is PressInteraction.Press -> launch { sunk.animateTo(1f, tween(PRESS_MS, easing = LinearEasing)) }
+                is PressInteraction.Release, is PressInteraction.Cancel -> launch {
+                    // A quick tap still dips all the way before springing back.
+                    if (sunk.value < 1f) sunk.animateTo(1f, tween(((1f - sunk.value) * PRESS_MS).toInt(), easing = LinearEasing))
+                    sunk.animateTo(0f, tween(RELEASE_MS, easing = SpringBack))
+                }
+            }
+        }
+    }
     this
         .graphicsLayer {
-            scaleX = s
-            scaleY = s
+            val s = sunk.value
+            scaleX = 1f - (1f - PRESS_SCALE) * s
+            scaleY = scaleX
+            rotationZ = PRESS_TILT * s
         }
         .clickable(interactionSource = interaction, indication = null, enabled = enabled) {
             view.tick()
             onClick()
+            if (!calm) ink?.redraw()
         }
 }
 
@@ -90,10 +105,10 @@ fun PrimaryButton(text: String, modifier: Modifier = Modifier, enabled: Boolean 
         contentAlignment = Alignment.Center,
         modifier = modifier
             .height(54.dp)
+            .press(enabled, onClick = onClick)
             .alpha(if (enabled) 1f else 0.45f)
             .clip(RoundedCornerShape(27.dp))
             .background(if (enabled) LoveGradient else SolidColor(Palette.PlumHigh))
-            .press(enabled, onClick = onClick)
             .padding(horizontal = 24.dp),
     ) { Text(text, color = if (enabled) Palette.Ink else Palette.Text, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, fontFamily = Baloo) }
 }
@@ -105,10 +120,10 @@ fun SecondaryButton(text: String, modifier: Modifier = Modifier, enabled: Boolea
         contentAlignment = Alignment.Center,
         modifier = modifier
             .height(50.dp)
+            .press(enabled, onClick = onClick)
             .alpha(if (enabled) 1f else 0.45f)
             .clip(RoundedCornerShape(25.dp))
             .background(Palette.PlumHigh)
-            .press(enabled, onClick = onClick)
             .padding(horizontal = 20.dp),
     ) { Text(text, color = color, fontSize = 17.sp, fontWeight = FontWeight.Bold, fontFamily = Baloo) }
 }
@@ -128,9 +143,9 @@ fun RoundIcon(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .size(size)
+            .press(onClick = onClick)
             .clip(CircleShape)
-            .background(background)
-            .press(scale = 0.88f, onClick = onClick),
+            .background(background),
     ) { Icon(icon, description, tint = tint, modifier = Modifier.size(size * 0.48f)) }
 }
 

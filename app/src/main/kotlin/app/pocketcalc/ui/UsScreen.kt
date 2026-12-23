@@ -252,10 +252,10 @@ fun UsScreen(onBack: () -> Unit) {
                                         scaleX = pop
                                         scaleY = pop
                                     }
+                                    .press(enabled = canShare) { share(Kinds.MOOD, JSONObject().put("day", todayKey).put("mood", mood)) }
                                     .clip(CircleShape)
                                     .background(if (chosen) Palette.PlumHigh else Color.Transparent)
                                     .border(2.dp, if (chosen) Palette.Rose else Color.Transparent, CircleShape)
-                                    .press(enabled = canShare, scale = 0.85f) { share(Kinds.MOOD, JSONObject().put("day", todayKey).put("mood", mood)) }
                                     .padding(5.dp),
                             )
                         }
@@ -412,9 +412,9 @@ private fun TogetherCard(since: LocalDate?, canShare: Boolean, onSet: () -> Unit
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
+            .press(enabled = canShare, onClick = onSet)
             .clip(RoundedCornerShape(26.dp))
             .background(LoveGradient)
-            .press(enabled = canShare, scale = 0.97f, onClick = onSet)
             .padding(20.dp),
     ) {
         Column(Modifier.weight(1f)) {

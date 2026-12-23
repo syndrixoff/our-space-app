@@ -8,10 +8,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -21,8 +19,6 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -39,12 +35,10 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import app.pocketcalc.data.Session
@@ -58,24 +52,36 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.pocketcalc.ui.theme.AppIcons
+import app.pocketcalc.ui.theme.BLOB_MS
+import app.pocketcalc.ui.theme.BlobEasing
+import app.pocketcalc.ui.theme.InkCream
+import app.pocketcalc.ui.theme.InkIcon
+import app.pocketcalc.ui.theme.InkIcons
+import app.pocketcalc.ui.theme.LocalCalm
 import app.pocketcalc.ui.theme.Palette
-import app.pocketcalc.ui.theme.tick
+import app.pocketcalc.ui.theme.Wobble
+import app.pocketcalc.ui.theme.press
+import app.pocketcalc.ui.theme.rememberInk
+import app.pocketcalc.ui.theme.wobblyLine
+import app.pocketcalc.ui.theme.wobblyPath
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 
 /** The four places of the private space, always one tap away in the bar at the bottom. */
-enum class Tab(val label: String, val icon: ImageVector, val selectedIcon: ImageVector) {
-    CHAT("Chat", AppIcons.ChatLine, AppIcons.ChatFilled),
-    US("Us", AppIcons.HeartLine, AppIcons.Heart),
-    PET("Pet", AppIcons.PawLine, AppIcons.Paw),
-    MAP("Map", AppIcons.PinLine, AppIcons.PinFilled),
+enum class Tab(val label: String, val icon: Array<String>) {
+    CHAT("Chat", InkIcons.Chat),
+    US("Us", InkIcons.Heart),
+    PET("Pet", InkIcons.Paw),
+    MAP("Map", InkIcons.Pin),
 }
 
-private val BarHeight = 72.dp
+private val BarHeight = 74.dp
+private val BarEdge = 5.dp
 
 /**
  * Home: the chat, "Us", the pet and the map, with a bar at the bottom to move between them. Tabs slide in the
@@ -87,7 +93,8 @@ private val BarHeight = 72.dp
 fun Home(tab: Tab, onTab: (Tab) -> Unit, page: @Composable (Tab) -> Unit) {
     BackHandler(enabled = tab != Tab.CHAT) { onTab(Tab.CHAT) }
     val bar = !WindowInsets.isImeVisible
-    val bottom = BarHeight + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    // Pages run a little way under the bar, behind its hand-drawn top edge.
+    val bottom = BarHeight - BarEdge + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     // The pet's name for her tab, read again whenever the tab changes (she may have been named or renamed).
     var petName by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(tab) {
@@ -122,60 +129,86 @@ fun Home(tab: Tab, onTab: (Tab) -> Unit, page: @Composable (Tab) -> Unit) {
     }
 }
 
+/**
+ * The bar at the bottom, as in the design: a hand-drawn line along its top, ink icons, and a pink blob behind the
+ * selected one that springs in whenever the tab changes.
+ */
 @Composable
 private fun BottomBar(tab: Tab, petName: String?, sunny: Boolean, onTab: (Tab) -> Unit) {
-    val view = LocalView.current
+    val calm = LocalCalm.current
     val background by animateColorAsState(if (sunny) Palette.Cream else Palette.Night, tween(400), label = "bar")
-    val active = if (sunny) DayActive else Palette.Rose
-    val idle = if (sunny) DayIdle else Palette.TextFaint
-    Column(Modifier.fillMaxWidth().background(background).navigationBarsPadding()) {
-        Box(Modifier.fillMaxWidth().height(1.dp).background(if (sunny) DayLine else Palette.Line))
-        Row(Modifier.fillMaxWidth().height(BarHeight)) {
+    val edge = if (sunny) DayLine else InkCream
+    val blob = remember { Animatable(1f) }
+    LaunchedEffect(tab) {
+        if (!calm) {
+            blob.snapTo(0.2f)
+            blob.animateTo(1f, tween(BLOB_MS, easing = BlobEasing))
+        }
+    }
+    Column(
+        Modifier.fillMaxWidth().drawWithCache {
+            val top = 3.dp.toPx()
+            val points = Wobble.line(size.width, 20.dp.toPx(), 1.5.dp.toPx(), seed = 5)
+            val line = wobblyLine(points, top)
+            val fill = wobblyLine(points, top).apply {
+                lineTo(size.width, size.height)
+                lineTo(0f, size.height)
+                close()
+            }
+            val stroke = Stroke(width = 1.78.dp.toPx(), cap = StrokeCap.Round)
+            onDrawBehind {
+                drawPath(fill, background)
+                drawPath(line, edge, style = stroke)
+            }
+        },
+    ) {
+        Row(Modifier.fillMaxWidth().height(BarHeight).padding(top = 6.dp)) {
             for (item in Tab.entries) {
                 val selected = item == tab
-                val pop by animateFloatAsState(
-                    if (selected) 1.1f else 1f,
-                    spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
-                    label = "pop",
-                )
+                val ink = rememberInk()
+                val idle = if (sunny) DayIdle else TabIdle
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
-                        .clickable(remember { MutableInteractionSource() }, indication = null) {
-                            if (!selected) {
-                                view.tick()
-                                onTab(item)
-                            }
-                        },
+                        .press(ink = ink) { if (!selected) onTab(item) },
                 ) {
-                    Icon(
-                        if (selected) item.selectedIcon else item.icon,
-                        item.label,
-                        tint = if (selected) active else idle,
-                        modifier = Modifier.size(26.dp).graphicsLayer {
-                            scaleX = pop
-                            scaleY = pop
-                        },
-                    )
+                    Box(contentAlignment = Alignment.TopCenter, modifier = Modifier.fillMaxWidth().height(43.dp)) {
+                        if (selected) {
+                            Spacer(
+                                Modifier
+                                    .size(62.dp, 42.dp)
+                                    .graphicsLayer {
+                                        scaleX = blob.value
+                                        scaleY = blob.value
+                                    }
+                                    .drawWithCache {
+                                        val shape = wobblyPath(Wobble.closed(size.width, size.height, size.height / 2f, 13.dp.toPx(), 2.4.dp.toPx(), seed = 11 + item.ordinal))
+                                        onDrawBehind { drawPath(shape, Palette.Rose) }
+                                    },
+                            )
+                        }
+                        InkIcon(item.icon, if (selected) Palette.Ink else idle, ink, Modifier.padding(top = 8.dp), size = 27.dp, first = 0)
+                    }
                     Text(
                         if (item == Tab.PET) petName ?: item.label else item.label,
-                        color = if (selected) active else idle,
-                        fontSize = 14.sp,
-                        fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                        color = if (!selected) idle else if (sunny) Palette.Ink else Palette.Text,
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                        fontWeight = FontWeight.ExtraBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 3.dp, start = 4.dp, end = 4.dp),
+                        modifier = Modifier.padding(horizontal = 4.dp),
                     )
                 }
             }
         }
+        Spacer(Modifier.navigationBarsPadding())
     }
 }
 
-// The bar over Mochi's sunny room.
-private val DayActive = Color(0xFFA62F55)
+// Unselected tabs, on the dark bar and on the cream one over Mochi's sunny room.
+private val TabIdle = Color(0xFFDCC6D6)
 private val DayIdle = Color(0xFF6B4660)
-private val DayLine = Color(0xFFEFD5CA)
+private val DayLine = Color(0xFFE3C6BA)

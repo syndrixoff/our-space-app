@@ -136,10 +136,10 @@ private fun Envelope(title: String, detail: String, sealed: Boolean, fresh: Bool
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
+            .press(enabled = !sealed, onClick = onClick)
             .clip(RoundedCornerShape(18.dp))
             .background(if (fresh) Palette.Rose.copy(alpha = 0.14f) else Palette.PlumHigh)
             .border(1.dp, if (fresh) Palette.Rose.copy(alpha = 0.6f) else Palette.Stroke, RoundedCornerShape(18.dp))
-            .press(enabled = !sealed, scale = 0.97f, onClick = onClick)
             .padding(14.dp),
     ) {
         Text(if (sealed) "🔒" else if (fresh) "💌" else "✉️", fontSize = 26.sp)

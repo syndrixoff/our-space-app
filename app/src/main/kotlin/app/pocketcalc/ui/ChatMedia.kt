@@ -113,9 +113,9 @@ internal fun VoiceContent(uid: String, mine: Boolean) {
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .size(40.dp)
+                .press(enabled = attachment != null) { attachment?.let { VoicePlayer.toggle(uid, it.data, it.durationMs) } }
                 .clip(CircleShape)
-                .background(if (mine) Color.White.copy(alpha = 0.22f) else Palette.Rose)
-                .press(enabled = attachment != null) { attachment?.let { VoicePlayer.toggle(uid, it.data, it.durationMs) } },
+                .background(if (mine) Color.White.copy(alpha = 0.22f) else Palette.Rose),
         ) {
             if (attachment == null) {
                 CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
@@ -156,9 +156,9 @@ internal fun PhotoContent(uid: String, maxWidth: androidx.compose.ui.unit.Dp, on
         modifier = Modifier
             .width(minOf(maxWidth, 260.dp))
             .aspectRatio(ratio)
+            .press(enabled = image != null, onClick = onOpen)
             .clip(RoundedCornerShape(16.dp))
-            .background(Palette.PlumHigh)
-            .press(enabled = image != null, scale = 0.97f, onClick = onOpen),
+            .background(Palette.PlumHigh),
     ) {
         if (image == null) {
             CircularProgressIndicator(color = Palette.Rose, strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
@@ -271,7 +271,7 @@ internal fun RecordingBar(recorder: VoiceRecorder, onCancel: () -> Unit, onSend:
         Spacer(Modifier.width(8.dp))
         Box(
             contentAlignment = Alignment.Center,
-            modifier = Modifier.size(52.dp).clip(CircleShape).background(LoveGradient).press(onClick = onSend),
+            modifier = Modifier.size(52.dp).press(onClick = onSend).clip(CircleShape).background(LoveGradient),
         ) { Icon(AppIcons.Send, "Send voice message", tint = Color.White, modifier = Modifier.size(22.dp)) }
     }
 }

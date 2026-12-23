@@ -1,9 +1,27 @@
 package app.pocketcalc.ui
 
 import app.pocketcalc.ui.theme.press
+import app.pocketcalc.pet.Daylight
+import app.pocketcalc.ui.theme.Baloo
+import app.pocketcalc.ui.theme.InkIcon
+import app.pocketcalc.ui.theme.InkIcons
+import app.pocketcalc.ui.theme.LocalCalm
+import app.pocketcalc.ui.theme.inkShape
+import app.pocketcalc.ui.theme.rememberInk
+import app.pocketcalc.ui.theme.rememberRise
+import app.pocketcalc.ui.theme.rise
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextAlign
 import app.pocketcalc.ui.theme.Palette
-import app.pocketcalc.ui.theme.LoveGradient
-import app.pocketcalc.pet.DailyGoals
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.activity.compose.BackHandler
 import kotlinx.coroutines.Job
@@ -18,9 +36,6 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import android.view.HapticFeedbackConstants
 import android.os.SystemClock
 import android.os.Build
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -41,11 +56,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -62,12 +75,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -119,8 +130,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private val Room = Brush.verticalGradient(listOf(Color(0xFF2A1F3D), Color(0xFF1A1426), Color(0xFF120E1A)))
-private val Floor = Color(0xFF241B33)
 private val Card = Palette.Glass
 private const val DOUBLE_TAP_MS = 320L
 private const val HUG_MS = 450L
@@ -154,6 +163,18 @@ fun PetScreen(onBack: () -> Unit) {
     // Kinds of care either of you has ever given her: the first of each always gets a word.
     val careSeen = remember { HashSet<Care>() }
     val petPose = remember { Pose() }
+    // "Remove animations" on: she holds still, only her face changes (BunnyMotion.still).
+    val calm = LocalCalm.current
+    LaunchedEffect(calm) { motion.still = calm }
+    val density = LocalDensity.current
+    // Where the panel starts: the room and her feet are placed from it.
+    var panelTop by remember { mutableFloatStateOf(0f) }
+    // Day or night in her room, checked again as time passes.
+    var hour by remember { mutableIntStateOf(LocalTime.now().hour) }
+    var partnerName by remember { mutableStateOf<String?>(null) }
+    var showingMenu by remember { mutableStateOf(false) }
+    val heart = remember { heartPath() }
+    val envelopeEdge = remember { Stroke(width = with(density) { 1.5.dp.toPx() }) }
     // Her clock, bumped once a frame so only the pet redraws.
     var clock by remember { mutableLongStateOf(0L) }
     val floaters = remember { ArrayList<Floater>() }
@@ -175,14 +196,26 @@ fun PetScreen(onBack: () -> Unit) {
     val view = LocalView.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
 
+    /** Where her feet are, on a screen [width] wide, and how big she's drawn. */
+    fun ground(width: Float) = Offset(width / 2f, panelTop - with(density) { GroundAbovePanel.toPx() })
+    fun petHeight() = minOf(with(density) { PetHeight.toPx() }, ground(0f).y * 0.6f) * (pet?.stage?.scale ?: 1f)
+
     fun float(emoji: String, count: Int = 1, rise: Float = 0.5f, life: Long = 1400) {
+        // Floating things are animation too: none while she holds still.
+        if (motion.still) return
         val w = area.width.toFloat()
-        val h = area.height.toFloat()
+        val g = ground(w)
+        val h = petHeight()
         repeat(count) {
-            val start = Offset(w / 2 + (Random.nextFloat() - 0.5f) * w * 0.3f, h * 0.45f)
+            val start = Offset(w / 2 + (Random.nextFloat() - 0.5f) * w * 0.3f, g.y - h * 0.45f)
             val text = textMeasurer.measure(emoji, TextStyle(fontSize = (26f + Random.nextFloat() * 10f).sp))
-            floaters += Floater(text, start, start + Offset((Random.nextFloat() - 0.5f) * w * 0.3f, -h * rise), clock + it * 120L, life)
+            floaters += Floater(text, start, start + Offset((Random.nextFloat() - 0.5f) * w * 0.3f, -g.y * 0.75f * rise), clock + it * 120L, life)
         }
+    }
+
+    /** What she calls your partner, from the vault; "your partner" until it's set. */
+    suspend fun reloadNames() {
+        partnerName = runCatching { withContext(Dispatchers.IO) { Session.pet(context).names.partner } }.getOrNull()?.takeIf { it.isNotBlank() }
     }
 
     fun react(anim: Anim) {
@@ -302,7 +335,13 @@ fun PetScreen(onBack: () -> Unit) {
             var sleepy = false
             var nextIdleAt = 0L
             while (true) {
-                val nanos = withFrameNanos { it }
+                val nanos = if (motion.still) {
+                    // Holding still, she needn't be drawn every frame: only shown faces have to run out.
+                    delay(100)
+                    System.nanoTime()
+                } else {
+                    withFrameNanos { it }
+                }
                 if (last >= 0) motion.advance((nanos - last) / 1_000_000_000f)
                 last = nanos
                 val now = motion.pose.timeMs
@@ -339,6 +378,7 @@ fun PetScreen(onBack: () -> Unit) {
         val chat = withContext(Dispatchers.IO) { Session.messenger(context) }
         messenger = chat
         reload()
+        reloadNames()
         speak(PetCue.OPENED_APP, By.YOU)
         // Changes from either phone, and a gentle refresh for time passing.
         launch { chat.pet.collect { reload() } }
@@ -356,23 +396,26 @@ fun PetScreen(onBack: () -> Unit) {
         }
         while (true) {
             delay(30_000)
+            hour = LocalTime.now().hour
             reload()
         }
     }
 
+    val colors = if (Daylight.isDay(hour)) DayRoom else NightRoom
     Box(
         Modifier
             .fillMaxSize()
-            .background(Room)
+            .background(if (loaded && pet != null) colors.wall else Palette.Night)
+            .onSizeChanged { area = it }
             // Watch every touch on the screen without taking it, so the eyes can follow the finger.
             .pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
                         val point = event.changes.firstOrNull()?.position ?: continue
-                        val cx = size.width / 2f
-                        val cy = size.height * 0.32f
-                        motion.lookAt((point.x - cx) / (size.width / 2f), (point.y - cy) / (size.height / 2f))
+                        val g = ground(size.width.toFloat())
+                        val cy = g.y - petHeight() * 0.62f
+                        motion.lookAt((point.x - g.x) / (size.width / 2f), (point.y - cy) / (size.height / 2f))
                     }
                 }
             },
@@ -392,17 +435,6 @@ fun PetScreen(onBack: () -> Unit) {
             }
             return@Box
         }
-
-        val hour = LocalTime.now().hour
-        val mood = state.mood(hour)
-        // The thing she's hiding, measured once.
-        val peek = remember(notes.forMe?.kind, revealing) {
-            notes.forMe?.takeIf { !revealing }?.let { textMeasurer.measure(it.kind.emoji, TextStyle(fontSize = 40.sp)) }
-        }
-
-        // Where she stands and how tall she is, in pet-area pixels.
-        fun ground(width: Float, height: Float) = Offset(width / 2f, height * 0.88f)
-        fun bunnyHeight(width: Float, height: Float) = minOf(height * 0.95f, width * 1.1f) * state.stage.scale
 
         /** Which side of her a finger is on: -1 (our left) .. 1. */
         fun side(x: Float, ground: Offset, height: Float) = ((x - ground.x) / (260f * height / 900f)).coerceIn(-1f, 1f)
@@ -506,173 +538,228 @@ fun PetScreen(onBack: () -> Unit) {
             stroked = 0f
         }
 
-        Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(12.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
-                    Chip("Nicknames") { showingNames = true }
-                    Chip("Hide something") { showingHide = true }
-                    if (notes.keepsakes.isNotEmpty()) Chip("Keepsakes") { showingKeepsakes = true }
-                }
-                if (state.streak > 0) Chip("\uD83D\uDD25 ${state.streak}") {}
-            }
-            Text(state.name, color = Palette.Text, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.align(Alignment.CenterHorizontally))
-            Text(
-                "${state.stage.id.replaceFirstChar { it.uppercase() }} ${state.species.title.lowercase()} · feeling ${mood.id}",
-                color = Palette.TextDim,
-                fontSize = 14.sp,
-                modifier = Modifier.align(Alignment.CenterHorizontally),
-            )
-            LevelBar(state, Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp))
+        val partner = partnerName ?: "your partner"
+        // Her room, then her, then the words and buttons over them. Sections rise in 100 ms apart:
+        // the header, her bubble, the room with her in it, the meters, the buttons, the link.
+        val furniture = rememberRise(2)
+        Spacer(Modifier.fillMaxSize().room(colors, { panelTop }, { furniture.value }))
 
-            // The pet's corner of the room. One handler for every touch, so the pet reacts the moment a finger lands.
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .onSizeChanged { area = it }
-                    .pointerInput(state.species, state.stage) {
-                        awaitEachGesture {
-                            val down = awaitFirstDown()
-                            val ground = ground(size.width.toFloat(), size.height.toFloat())
-                            val height = bunnyHeight(size.width.toFloat(), size.height.toFloat())
-                            val rig = bunny?.takeIf { state.species == Species.BUNNY }
-                            // The other pets react to a touch anywhere on them the way the bunny's belly does.
-                            val part = rig?.hit(down.position, ground, height) ?: BunnyPart.BELLY
-                            if (part != BunnyPart.NONE) {
-                                buzz(HapticFeedbackConstants.KEYBOARD_TAP)
-                                // The instant a finger lands she's pushed in, away from it (an ear flicks).
-                                motion.poke(part, side(down.position.x, ground, height))
-                            }
-                            var travelled = 0f
-                            var hugged = false
-                            var released = false
-                            var stroking = false
-                            var lastMove = down.uptimeMillis
-                            while (!released) {
-                                val event = withTimeoutOrNull(16L) { awaitPointerEvent() }
-                                if (event != null) {
-                                    val change = event.changes.firstOrNull { it.id == down.id }
-                                    if (change == null || !change.pressed) {
-                                        released = true
-                                    } else {
-                                        val delta = change.position - change.previousPosition
-                                        travelled += abs(delta.x) + abs(delta.y)
-                                        if (travelled > viewConfiguration.touchSlop && !hugged) {
-                                            change.consume()
-                                            stroking = true
-                                            motion.hold(0f)
-                                            stroke(delta, change.position, change.uptimeMillis - lastMove, ground, height)
-                                            lastMove = change.uptimeMillis
-                                        }
-                                    }
-                                }
-                                // Holding builds up: a slow squeeze and a blush, then the hug.
-                                if (!released && !hugged && !stroking && part != BunnyPart.NONE) {
-                                    val held = SystemClock.uptimeMillis() - down.uptimeMillis
-                                    motion.hold((held / HUG_MS.toFloat()).coerceAtMost(1f))
-                                    if (held >= HUG_MS) {
-                                        hugged = true
+        // Her, drawn live. One handler for every touch, so she reacts the moment a finger lands.
+        Canvas(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val p = furniture.value
+                    translationY = (1f - p) * 34.dp.toPx()
+                    alpha = p.coerceIn(0f, 1f)
+                }
+                .pointerInput(state.species, state.stage) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        val ground = ground(size.width.toFloat())
+                        val height = petHeight()
+                        val rig = bunny?.takeIf { state.species == Species.BUNNY }
+                        // The other pets react to a touch anywhere on them the way the bunny's belly does.
+                        val part = rig?.hit(down.position, ground, height) ?: if (onPet(down.position, ground, height)) BunnyPart.BELLY else BunnyPart.NONE
+                        if (part != BunnyPart.NONE) {
+                            buzz(HapticFeedbackConstants.KEYBOARD_TAP)
+                            // The instant a finger lands she's pushed in, away from it (an ear flicks).
+                            motion.poke(part, side(down.position.x, ground, height))
+                        }
+                        var travelled = 0f
+                        var hugged = false
+                        var released = false
+                        var stroking = false
+                        var lastMove = down.uptimeMillis
+                        while (!released) {
+                            val event = withTimeoutOrNull(16L) { awaitPointerEvent() }
+                            if (event != null) {
+                                val change = event.changes.firstOrNull { it.id == down.id }
+                                if (change == null || !change.pressed) {
+                                    released = true
+                                } else if (part != BunnyPart.NONE) {
+                                    val delta = change.position - change.previousPosition
+                                    travelled += abs(delta.x) + abs(delta.y)
+                                    if (travelled > viewConfiguration.touchSlop && !hugged) {
+                                        change.consume()
+                                        stroking = true
                                         motion.hold(0f)
-                                        hug()
+                                        stroke(delta, change.position, change.uptimeMillis - lastMove, ground, height)
+                                        lastMove = change.uptimeMillis
                                     }
                                 }
                             }
-                            // Let go: the squeeze springs back like jelly.
-                            motion.hold(0f)
-                            when {
-                                stroking -> strokeEnded()
-                                !hugged && part != BunnyPart.NONE -> tapped(part)
+                            // Holding builds up: a slow squeeze and a blush, then the hug.
+                            if (!released && !hugged && !stroking && part != BunnyPart.NONE) {
+                                val held = SystemClock.uptimeMillis() - down.uptimeMillis
+                                motion.hold((held / HUG_MS.toFloat()).coerceAtMost(1f))
+                                if (held >= HUG_MS) {
+                                    hugged = true
+                                    motion.hold(0f)
+                                    hug()
+                                }
                             }
                         }
-                    },
+                        // Let go: the squeeze springs back like jelly.
+                        motion.hold(0f)
+                        when {
+                            stroking -> strokeEnded()
+                            !hugged && part != BunnyPart.NONE -> tapped(part)
+                        }
+                    }
+                },
+        ) {
+            val now = clock
+            val g = ground(size.width)
+            val h = petHeight()
+            // Something hidden for you: the envelope leans against her.
+            if (notes.forMe != null && !revealing) {
+                val bob = if (motion.still) 0f else sin(now / 420.0).toFloat() * h * 0.01f
+                envelope(Offset(g.x + h * 0.3f, g.y - h * 0.22f + bob), h * 0.196f, heart, envelopeEdge)
+            }
+            val rig = bunny
+            if (state.species == Species.BUNNY && rig != null) {
+                rig.draw(this, motion.pose, g, h)
+            } else {
+                val unit = h / 3.1f
+                petPose.follow(motion.pose, state.species)
+                drawPet(state.species, petPose, Offset(g.x, g.y - unit), unit)
+            }
+            // Floating hearts, Zzz and food, drawn here too so they cost no screen updates.
+            for (i in floaters.indices) {
+                val f = floaters[i]
+                if (now < f.born) continue
+                val t = ((now - f.born).toFloat() / f.life).coerceIn(0f, 1f)
+                val at = Offset(
+                    f.from.x + (f.to.x - f.from.x) * t - f.text.size.width / 2f,
+                    f.from.y + (f.to.y - f.from.y) * t - f.text.size.height / 2f,
+                )
+                drawText(f.text, topLeft = at, alpha = 1f - t * t)
+            }
+        }
+
+        Column(Modifier.fillMaxSize()) {
+            Row(
+                verticalAlignment = Alignment.Top,
+                modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 20.dp, top = 14.dp).rise(0),
             ) {
-                Canvas(Modifier.fillMaxSize()) {
-                    val now = clock
-                    drawOval(Floor, Offset(size.width * 0.1f, size.height * 0.78f), androidx.compose.ui.geometry.Size(size.width * 0.8f, size.height * 0.16f))
-                    peek?.let { item ->
-                        val h = bunnyHeight(size.width, size.height)
-                        val g = ground(size.width, size.height)
-                        drawText(item, topLeft = Offset(g.x + h * 0.11f, g.y - h * 0.33f + sin(now / 420.0).toFloat() * h * 0.01f))
-                    }
-                    val rig = bunny
-                    if (state.species == Species.BUNNY && rig != null) {
-                        rig.draw(this, motion.pose, ground(size.width, size.height), bunnyHeight(size.width, size.height))
-                    } else {
-                        val unit = minOf(size.width / 1.9f, size.height / 2.3f) * state.stage.scale
-                        petPose.follow(motion.pose, state.species)
-                        drawPet(state.species, petPose, Offset(size.width / 2f, size.height * 0.86f - unit), unit)
-                    }
-                    // Floating hearts, Zzz and food, drawn here too so they cost no screen updates.
-                    for (i in floaters.indices) {
-                        val f = floaters[i]
-                        if (now < f.born) continue
-                        val t = ((now - f.born).toFloat() / f.life).coerceIn(0f, 1f)
-                        val at = Offset(
-                            f.from.x + (f.to.x - f.from.x) * t - f.text.size.width / 2f,
-                            f.from.y + (f.to.y - f.from.y) * t - f.text.size.height / 2f,
-                        )
-                        drawText(f.text, topLeft = at, alpha = 1f - t * t)
-                    }
+                Column(Modifier.weight(1f)) {
+                    Text(state.name, color = colors.title, fontSize = 34.sp, lineHeight = 38.sp, fontWeight = FontWeight.ExtraBold, fontFamily = Baloo)
+                    Text(aboutHer(state, zone), color = colors.subtitle, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 }
-                bubble?.let { text ->
-                    Text(
-                        text,
-                        color = Color(0xFF2A1F3D),
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Medium,
+                Box {
+                    val ink = rememberInk()
+                    Box(
+                        contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .padding(horizontal = 32.dp, vertical = 8.dp)
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(Color.White)
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                    )
+                            .size(44.dp)
+                            .press(ink = ink) { showingMenu = true }
+                            .inkShape(colors.menu, colors.ink, ink, 22.dp, seed = 3),
+                    ) { InkIcon(InkIcons.More, colors.title, ink, size = 26.dp, width = 2.8f) }
+                    DropdownMenu(
+                        expanded = showingMenu,
+                        onDismissRequest = { showingMenu = false },
+                        containerColor = Palette.PlumHigh,
+                        shape = RoundedCornerShape(18.dp),
+                    ) {
+                        DropdownMenuItem(text = { Text("Nicknames", color = Palette.Text, fontWeight = FontWeight.Bold) }, onClick = {
+                            showingMenu = false
+                            showingNames = true
+                        })
+                        if (notes.keepsakes.isNotEmpty()) {
+                            DropdownMenuItem(text = { Text("Keepsakes (${notes.keepsakes.size})", color = Palette.Text, fontWeight = FontWeight.Bold) }, onClick = {
+                                showingMenu = false
+                                showingKeepsakes = true
+                            })
+                        }
+                    }
                 }
             }
+            // What she says; while something's hidden with her for you, and she has nothing else to say, she hints at it.
+            val says = bubble ?: if (notes.forMe != null && !revealing) "Psst. I am holding something from $partner." else null
+            says?.let { text -> SpeechBubble(text, Modifier.padding(top = 18.dp).rise(1)) }
+            Spacer(Modifier.weight(1f))
 
             Column(
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.fillMaxWidth().padding(12.dp).clip(RoundedCornerShape(24.dp)).background(Card).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onPlaced { panelTop = it.positionInParent().y }
+                    .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
+                    .background(colors.panel)
+                    .padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 16.dp),
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Meter("🍓", "Full", 100 - state.hunger, Color(0xFFFF8A65), Modifier.weight(1f))
-                    Meter("💛", "Happy", state.happiness, Color(0xFFFFD54F), Modifier.weight(1f))
+                Row(horizontalArrangement = Arrangement.spacedBy(15.dp), modifier = Modifier.rise(3)) {
+                    Meter("Full", 100 - state.hunger, colors.full, colors, Modifier.weight(1f))
+                    Meter("Happy", state.happiness, colors.meter, colors, Modifier.weight(1f))
+                    Meter("Energy", state.energy, colors.meter, colors, Modifier.weight(1f))
+                    Meter("Bond", state.bond, colors.meter, colors, Modifier.weight(1f))
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Meter("⚡", "Energy", state.energy, Color(0xFF81D4FA), Modifier.weight(1f))
-                    Meter("💕", "Bond", state.bond, Accent, Modifier.weight(1f))
-                }
-                Goals(state.goals)
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Action("🍓", "Feed", canCare, Modifier.weight(1f)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.rise(4)) {
+                    CareButton("Feed her", Palette.Rose, Palette.Ink, colors.ink, canCare, seed = 21, Modifier.weight(1.5f)) {
                         float("🍓", rise = 0.15f, life = 700)
                         val why = touchReason(Care.FEED)
                         move(Anim.EAT)
                         care(Care.FEED)
                         say(PetCue.FED, By.YOU, why)
                     }
-                    Action("🎾", "Play", canCare, Modifier.weight(1f)) {
+                    CareButton("Play", colors.button, colors.buttonText, colors.ink, canCare, seed = 22, Modifier.weight(1f)) {
                         float("🎾", rise = 0.6f, life = 900)
                         val why = touchReason(Care.PLAY)
                         move(Anim.JUMP)
                         care(Care.PLAY)
                         say(PetCue.PLAYED, By.YOU, why)
                     }
-                    Action("🤗", "Hug", canCare, Modifier.weight(1f)) {
+                    CareButton("Hug", colors.button, colors.buttonText, colors.ink, canCare, seed = 23, Modifier.weight(1f)) {
                         val why = touchReason(Care.HUG)
                         move(Anim.HEART_EYES)
                         care(Care.HUG)
                         say(PetCue.HUGGED, By.YOU, why)
                     }
                 }
-                Text("Tap, double-tap, hold or stroke me!", color = Color.Gray, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+                val ink = rememberInk()
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .rise(5)
+                        .press(ink = ink) { showingHide = true }
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                ) {
+                    InkIcon(InkIcons.Mail, colors.link, ink, size = 24.dp, first = 0)
+                    Text("Hide something for $partner", color = colors.link, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+                }
             }
         }
-        if (showingNames) PetNames(state.name, notes.keepsakes.size, { forgetKeepsakes() }) { showingNames = false }
+        if (showingNames) {
+            PetNames(state.name, notes.keepsakes.size, { forgetKeepsakes() }) {
+                showingNames = false
+                scope.launch { reloadNames() }
+            }
+        }
         if (showingHide) HideSomething(state.name, notes, { kind, text -> hide(kind, text) }) { showingHide = false }
         if (showingKeepsakes) Keepsakes(notes.keepsakes) { showingKeepsakes = false }
         opened?.let { note -> Opened(note, state.name) { opened = null } }
     }
+}
+
+/** Whether [point] is on one of the other pets, drawn [height] tall standing at [ground]. */
+private fun onPet(point: Offset, ground: Offset, height: Float): Boolean {
+    val dx = (point.x - ground.x) / (height * 0.4f)
+    val dy = (point.y - (ground.y - height * 0.32f)) / (height * 0.34f)
+    return dx * dx + dy * dy <= 1f
+}
+
+/** "47 days old, both cared 6 days running". */
+private fun aboutHer(state: PetState, zone: ZoneId): String {
+    val days = java.time.temporal.ChronoUnit.DAYS.between(java.time.Instant.ofEpochMilli(state.bornAt).atZone(zone).toLocalDate(), java.time.LocalDate.now(zone))
+    val age = when (days) {
+        0L -> "Born today"
+        1L -> "1 day old"
+        else -> "$days days old"
+    }
+    return if (state.streak >= 2) "$age, both cared ${state.streak} days running" else age
 }
 
 /** Her mood sets her resting face, how her ears hang and how lively she breathes. */
@@ -949,10 +1036,10 @@ private fun Adopt(canAdopt: Boolean, bunny: Bunny?, onBack: () -> Unit, onAdopt:
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 modifier = Modifier
                                     .width(cell)
+                                    .press { chosen = species }
                                     .clip(RoundedCornerShape(18.dp))
                                     .background(if (selected) Palette.PlumHigh else Card)
                                     .border(2.dp, if (selected) Palette.Rose else Palette.Stroke, RoundedCornerShape(18.dp))
-                                    .press(scale = 0.95f) { chosen = species }
                                     .padding(8.dp),
                             ) {
                                 Canvas(Modifier.fillMaxWidth().aspectRatio(0.85f)) {
@@ -988,105 +1075,57 @@ private fun Adopt(canAdopt: Boolean, bunny: Bunny?, onBack: () -> Unit, onAdopt:
     }
 }
 
+/** A speech bubble: cream, with its tail pointing down at her. */
 @Composable
-private fun Chip(text: String, onClick: () -> Unit) {
-    Text(
-        text,
-        color = Palette.Text,
-        fontSize = 15.sp,
-        fontWeight = FontWeight.Bold,
-        modifier = Modifier.clip(RoundedCornerShape(20.dp)).background(Card).border(1.dp, Palette.Stroke, RoundedCornerShape(20.dp)).press(onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp),
-    )
-}
-
-@Composable
-private fun Meter(icon: String, label: String, value: Int, color: Color, modifier: Modifier) {
-    // Bars glide to their new value instead of jumping.
-    val shown by animateFloatAsState(value.coerceIn(0, 100) / 100f, tween(700), label = "meter")
-    Column(modifier) {
-        Row {
-            Text("$icon $label", color = Palette.Text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            Text("$value", color = Palette.TextFaint, fontSize = 12.sp)
-        }
-        Box(Modifier.padding(top = 3.dp).fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(Palette.Stroke)) {
-            Box(
-                Modifier
-                    .fillMaxHeight()
-                    .fillMaxWidth(shown)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(color.copy(alpha = 0.7f), color))),
+private fun SpeechBubble(text: String, modifier: Modifier) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = modifier.fillMaxWidth().padding(horizontal = 48.dp)) {
+        Text(
+            text,
+            color = BubbleText,
+            fontSize = 16.sp,
+            lineHeight = 22.sp,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Palette.Cream).padding(horizontal = 20.dp, vertical = 12.dp),
+        )
+        Canvas(Modifier.size(16.dp, 9.dp)) {
+            drawPath(
+                Path().apply {
+                    moveTo(0f, 0f)
+                    lineTo(size.width, 0f)
+                    lineTo(size.width * 0.45f, size.height)
+                    close()
+                },
+                Palette.Cream,
             )
         }
     }
 }
 
-/** The level, and a bar of love points towards the next one. */
+/** A meter, as in the design: a label and a bar, no number. Bars glide to their new value instead of jumping. */
 @Composable
-private fun LevelBar(state: PetState, modifier: Modifier) {
-    val (into, need) = state.levelProgress
-    val shown by animateFloatAsState(into.toFloat() / need.coerceAtLeast(1), tween(900), label = "xp")
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = modifier) {
-        Text(
-            "Lv ${state.level}",
-            color = Color.White,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.ExtraBold,
-            modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(LoveGradient).padding(horizontal = 10.dp, vertical = 3.dp),
-        )
-        Box(Modifier.padding(horizontal = 10.dp).width(150.dp).height(8.dp).clip(RoundedCornerShape(4.dp)).background(Palette.Stroke)) {
-            Box(Modifier.fillMaxHeight().fillMaxWidth(shown).clip(RoundedCornerShape(4.dp)).background(LoveGradient))
+private fun Meter(label: String, value: Int, color: Color, colors: RoomColors, modifier: Modifier) {
+    val shown by animateFloatAsState(value.coerceIn(0, 100) / 100f, tween(700), label = "meter")
+    Column(modifier) {
+        Text(label, color = colors.panelText, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+        Box(Modifier.padding(top = 6.dp).fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp)).background(colors.track)) {
+            Box(Modifier.fillMaxHeight().fillMaxWidth(shown).clip(RoundedCornerShape(4.dp)).background(color))
         }
-        Text("$into / $need", color = Palette.TextDim, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
-/** Today's three shared goals; finishing all of them gives a bonus. */
+/** Feed, play or hug: a hand-drawn pill whose outline redraws itself when tapped. */
 @Composable
-private fun Goals(goals: DailyGoals) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("Today", color = Palette.TextDim, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-        Goal("\uD83C\uDF53 Fed", goals.fed)
-        Goal("\uD83C\uDFBE Played", goals.played)
-        Goal("\uD83D\uDC9E Both", goals.both)
-        Spacer(Modifier.weight(1f))
-        Text(
-            if (goals.all) "+${PetLogic.GOALS_BONUS} \u2713" else "${goals.done}/3",
-            color = if (goals.all) Palette.Mint else Palette.TextFaint,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Bold,
-        )
-    }
-}
-
-@Composable
-private fun Goal(label: String, done: Boolean) {
-    val lit by animateFloatAsState(if (done) 1f else 0f, tween(400), label = "goal")
-    Text(
-        label,
-        color = Palette.Text.copy(alpha = 0.55f + 0.45f * lit),
-        fontSize = 11.sp,
-        fontWeight = FontWeight.Bold,
-        modifier = Modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(Palette.Mint.copy(alpha = 0.22f * lit))
-            .border(1.dp, if (done) Palette.Mint.copy(alpha = 0.6f) else Palette.Stroke, RoundedCornerShape(10.dp))
-            .padding(horizontal = 7.dp, vertical = 3.dp),
-    )
-}
-
-@Composable
-private fun Action(icon: String, label: String, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
+private fun CareButton(text: String, fill: Color, textColor: Color, inkColor: Color, enabled: Boolean, seed: Int, modifier: Modifier, onClick: () -> Unit) {
+    val ink = rememberInk()
+    Box(
+        contentAlignment = Alignment.Center,
         modifier = modifier
-            .graphicsLayer { alpha = if (enabled) 1f else 0.4f }
-            .clip(RoundedCornerShape(18.dp))
-            .background(Palette.PlumHigh)
-            .border(1.dp, Palette.Stroke, RoundedCornerShape(18.dp))
-            .press(enabled = enabled, scale = 0.9f, onClick = onClick)
-            .padding(vertical = 10.dp),
-    ) {
-        Text(icon, fontSize = 24.sp)
-        Text(label, color = Palette.Text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-    }
+            .height(54.dp)
+            .press(enabled = enabled, ink = ink, onClick = onClick)
+            .alpha(if (enabled) 1f else 0.45f)
+            .inkShape(fill, inkColor, ink, 27.dp, seed),
+    ) { Text(text, color = textColor, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, fontFamily = Baloo, maxLines = 1) }
 }
+
+private val BubbleText = Color(0xFF3A1F38)

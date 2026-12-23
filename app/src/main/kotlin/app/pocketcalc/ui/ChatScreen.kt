@@ -640,9 +640,9 @@ private fun SosBanner(onOpenMap: () -> Unit) {
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 4.dp)
             .graphicsLayer { alpha = pulse }
+            .press(onClick = onOpenMap)
             .clip(RoundedCornerShape(20.dp))
             .background(Brush.horizontalGradient(listOf(Color(0xFFE53935), Color(0xFFFF5C7A))))
-            .press(onClick = onOpenMap)
             .padding(horizontal = 16.dp, vertical = 14.dp),
     ) {
         Icon(AppIcons.Pin, null, tint = Color.White, modifier = Modifier.size(20.dp))
@@ -925,7 +925,7 @@ private fun Composer(draft: String, enabled: Boolean, onPhoto: () -> Unit, onMic
             )
             Box(
                 contentAlignment = Alignment.Center,
-                modifier = Modifier.size(40.dp).clip(CircleShape).press(enabled = enabled, onClick = onPhoto),
+                modifier = Modifier.size(40.dp).press(enabled = enabled, onClick = onPhoto).clip(CircleShape),
             ) { Icon(AppIcons.Photo, "Send a photo", tint = Palette.TextDim, modifier = Modifier.size(22.dp)) }
         }
         Spacer(Modifier.width(8.dp))
@@ -937,9 +937,9 @@ private fun Composer(draft: String, enabled: Boolean, onPhoto: () -> Unit, onMic
                     scaleX = pop
                     scaleY = pop
                 }
+                .press(enabled = enabled, onClick = if (typed) onSend else onMic)
                 .clip(CircleShape)
-                .background(if (enabled) LoveGradient else SolidColor(Palette.GlassHigh))
-                .press(enabled = enabled, scale = 0.88f, onClick = if (typed) onSend else onMic),
+                .background(if (enabled) LoveGradient else SolidColor(Palette.GlassHigh)),
         ) {
             AnimatedContent(typed, transitionSpec = { (scaleIn(spring(dampingRatio = 0.5f)) + fadeIn()) togetherWith (scaleOut() + fadeOut()) }, label = "action") { send ->
                 if (send) {
@@ -996,7 +996,7 @@ private fun ReplyBar(quoted: StoredMessage, onCancel: () -> Unit) {
             Text(if (quoted.fromMe) "Replying to yourself" else "Replying to your partner", color = Palette.Rose, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
             Text(preview(quoted), color = Palette.TextDim, fontSize = 13.sp, maxLines = 1)
         }
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(40.dp).clip(CircleShape).press(onClick = onCancel)) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(40.dp).press(onClick = onCancel).clip(CircleShape)) {
             Icon(AppIcons.Close, "Cancel reply", tint = Palette.TextDim, modifier = Modifier.size(18.dp))
         }
     }
