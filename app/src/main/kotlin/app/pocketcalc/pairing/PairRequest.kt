@@ -19,10 +19,12 @@ object PairRequest {
     const val MAX_BODY = 8 * 1024
     /** A name, at most this many characters. */
     const val MAX_NAME = 30
+    /** The sender's proof that its copy of the app is activated ([app.pocketcalc.activation.Activation]). */
+    private const val PROOF = "act"
 
     /** The request: to the phone whose code was scanned, from the phone with [signedInvite], called [name]. */
-    fun body(to: UUID, signedInvite: ByteArray, name: String?): ByteArray =
-        JSONObject().put("to", to.toString()).put("invite", text(signedInvite)).putName(name).toString().encodeToByteArray()
+    fun body(to: UUID, signedInvite: ByteArray, name: String?, proof: String? = null): ByteArray =
+        JSONObject().put("to", to.toString()).put("invite", text(signedInvite)).putName(name).putOpt(PROOF, proof).toString().encodeToByteArray()
 
     /**
      * The invite in a request from [sender] to this phone, [me]; null unless it names this phone, carries a valid
@@ -42,8 +44,8 @@ object PairRequest {
      * What a request gets back at once: "waiting for them to answer", with their phone's own [signedInvite] (checked
      * against the code that was scanned) and their [name].
      */
-    fun waiting(signedInvite: ByteArray, name: String?): ByteArray =
-        JSONObject().put("pending", true).put("invite", text(signedInvite)).putName(name).toString().encodeToByteArray()
+    fun waiting(signedInvite: ByteArray, name: String?, proof: String? = null): ByteArray =
+        JSONObject().put("pending", true).put("invite", text(signedInvite)).putName(name).putOpt(PROOF, proof).toString().encodeToByteArray()
 
     fun isWaiting(body: ByteArray): Boolean = runCatching { JSONObject(body.decodeToString()).optBoolean("pending") }.getOrDefault(false)
 
@@ -51,8 +53,8 @@ object PairRequest {
      * Their answer, once they've tapped Accept or Decline, with the name they go by. (If they had already scanned your
      * code too, the request gets it at once, with their [signedInvite].)
      */
-    fun answer(accepted: Boolean, name: String?, signedInvite: ByteArray? = null): ByteArray =
-        JSONObject().put("accepted", accepted).putName(name).apply { if (signedInvite != null) put("invite", text(signedInvite)) }
+    fun answer(accepted: Boolean, name: String?, signedInvite: ByteArray? = null, proof: String? = null): ByteArray =
+        JSONObject().put("accepted", accepted).putName(name).apply { if (signedInvite != null) put("invite", text(signedInvite)) }.putOpt(PROOF, proof)
             .toString().encodeToByteArray()
 
     /** The answer in [body], or null if it isn't one. */
@@ -65,6 +67,9 @@ object PairRequest {
     fun inviteIn(body: ByteArray): ByteArray? = runCatching {
         Base64.getUrlDecoder().decode(JSONObject(body.decodeToString()).getString("invite"))
     }.getOrNull()
+
+    /** The proof of activation carried in a request or reply, or null. */
+    fun proofIn(body: ByteArray): String? = runCatching { JSONObject(body.decodeToString()).getString(PROOF) }.getOrNull()
 
     /** The name carried in a request or reply, tidied ([cleanName]), or null. */
     fun nameIn(body: ByteArray): String? = runCatching { cleanName(JSONObject(body.decodeToString()).optString("name")) }.getOrNull()

@@ -1,30 +1,28 @@
-# Pocket Calc: how to install and pair (test version 0.3.0)
+# Our Space: how to install and pair (v0.1 alpha)
 
 This is a test version, built by the app's developer and not yet audited. Don't rely on it yet for anything that
 truly has to stay secret, and **in an emergency call 112 directly**: SOS is a help, not a guarantee.
 
 ## Install
 
-**Which file?**
-- `PocketCalc-0.3.0-complete.apk` (about 1 GB): everything inside, Mochi's AI brain too. Use this the first time. Have
-  about 3 GB free.
-- `PocketCalc-0.3.0-update.apk` (34 MB): the same app without the brain. For phones that already unpacked it, or if you
-  don't want it: she then talks with her built-in lines.
+**Each of you downloads your own copy**, signed in, from https://www.syndrix.tech/couplesapp/test. A download works on one
+phone: sending the file to your partner won't work, because it's already used on yours.
 
-**If you have 0.2.0, update both phones.** It could show your passphrase while you typed it, and let the phone's
-password manager offer to save it.
+If you have 0.3.0 from syndrix.tech, install v0.1 alpha over it: it is newer, only the numbering started again. If you two
+are paired already, nothing changes. To pair again, both phones need v0.1 alpha. A build that came from somewhere else is
+signed with another key, and Android won't install this one over it.
 
-1. Copy the file to your phone (cable, Google Drive, Quick Share) and open it.
+1. Open the page on your phone, download the file and open it.
 2. Android asks to allow installing from this source: allow it. If Play Protect warns about an unknown app, choose
    "Install anyway" (it warns because the app hides itself and runs Tor).
-3. Updating later: install the new APK over the old one. Never uninstall first: that deletes your chats. With an
-   update installed over the complete file, the app shrinks from about 2 GB to 1 GB, and Mochi keeps her brain.
-4. Open Mochi's screen once and give her half a minute: she unpacks her brain the first time.
+3. Updating later: install the new APK over the old one. Never uninstall first: that deletes your chats.
 
 ## First start
 
 It looks and works like a calculator. Follow the setup: choose the secret code that opens your space, and a
 passphrase. Don't forget the passphrase: nobody can recover it.
+
+Then the app checks your download once, over Tor. Stay online and keep the screen open: it can take a few minutes.
 
 **Let it run in the background**, or messages and calls only arrive while the app is open:
 Settings → Apps → Pocket Calc → Battery → "Unrestricted" (on vivo: "Allow background activity" / no restrictions).
@@ -69,5 +67,7 @@ Each app pairs with exactly one partner.
 
 ## Source code
 
-The app uses Signal's encryption library (libsignal), which is AGPL-3.0: if you'd like the source code of this
-version, ask the person who gave you the app.
+The app uses Signal's encryption library (libsignal), which is AGPL-3.0: the source code of this
+version is on the app's page, https://www.syndrix.tech/couplesapp/test.
+
+Made by Mithun Kumar, with Haripriyan R and SYNDRIX.

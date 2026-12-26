@@ -42,6 +42,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -71,6 +72,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import app.pocketcalc.intro.WelcomeClip
 import app.pocketcalc.intro.WelcomeVideoScreen
+import app.pocketcalc.activation.Activation
+import app.pocketcalc.ui.ActivationScreen
 import app.pocketcalc.ui.ChangeCodeScreen
 import app.pocketcalc.ui.ChangePassphraseScreen
 import app.pocketcalc.ui.CallScreen
@@ -91,7 +94,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 
 /** Every full screen the app can show; changes between them are animated. */
-private enum class Screen { SETUP, COVER, UNLOCK, WELCOME, CALL, VIDEO, PAIRING, PASSPHRASE, CODE, IMPORT, SETTINGS, HOME }
+private enum class Screen { SETUP, COVER, UNLOCK, WELCOME, CHECKING, ACTIVATE, CALL, VIDEO, PAIRING, PASSPHRASE, CODE, IMPORT, SETTINGS, HOME }
 
 class MainActivity : ComponentActivity() {
     private lateinit var secretCode: SecretCode
@@ -111,6 +114,8 @@ class MainActivity : ComponentActivity() {
     private var pairing by mutableStateOf<Boolean?>(null)
     // Mirrors Session for Compose: whether the vault's key is in memory (Quick Lock) or not (Full Lock).
     private var vaultOpen by mutableStateOf(false)
+    // Whether this download still has to be activated (inside the space only); null until it's been looked up.
+    private var needsActivation by mutableStateOf(if (Activation.current.enabled) null else false)
     // Bumped after an import so the chat reloads its messages.
     private var chatVersion by mutableIntStateOf(0)
     private var hasCustomVideo by mutableStateOf(false)
@@ -190,12 +195,20 @@ class MainActivity : ComponentActivity() {
         setContent {
             AppTheme {
                 val call by Calls.state.collectAsState()
+                // Looked up again whenever pairing opens or closes: unpairing a phone from before activation needs it.
+                LaunchedEffect(unlocked, vaultOpen, pairing) {
+                    if (unlocked && vaultOpen && Activation.current.enabled) {
+                        needsActivation = withContext(Dispatchers.IO) { runCatching { Session.messenger(this@MainActivity).needsActivation() }.getOrDefault(false) }
+                    }
+                }
                 val screen = when {
                     !codeIsSet -> Screen.SETUP
                     !unlocked -> Screen.COVER
                     // After a restart or Full Lock: the passphrase (or, on phones from before it existed, a new one).
                     !vaultOpen -> Screen.UNLOCK
                     !welcomed -> Screen.WELCOME
+                    needsActivation == null -> Screen.CHECKING
+                    needsActivation == true -> Screen.ACTIVATE
                     // A call shows only once the app is unlocked; until then the disguised ring is all there is.
                     call != CallState.Idle -> Screen.CALL
                     editingVideo -> Screen.VIDEO
@@ -249,6 +262,8 @@ class MainActivity : ComponentActivity() {
                                     IntroScreen(clip = ready, name = getString(R.string.space_name), onFinished = { welcomed = true })
                                 }
                             }
+                            Screen.CHECKING -> Box(Modifier.fillMaxSize().background(Color(0xFF050505)))
+                            Screen.ACTIVATE -> ActivationScreen(onDone = { needsActivation = false }, onLock = ::lock)
                             Screen.CALL -> CallScreen(call, onAccept = { withMicrophone { Calls.accept() } })
                             Screen.VIDEO -> WelcomeVideoScreen(
                                 skipLabel = "Cancel",

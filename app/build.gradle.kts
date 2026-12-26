@@ -29,8 +29,12 @@ android {
         applicationId = "app.pocketcalc"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.3.0"
+        // Only ever goes up, whatever the name says: Android refuses an update with a lower one.
+        versionCode = 4
+        versionName = "0.1.0-alpha"
+        // -PactivationKey=<base64>: the public half of the website's key (one download, one phone). Without it, as in
+        // any build from source, the app asks for no activation.
+        buildConfigField("String", "ACTIVATION_KEY", "\"${findProperty("activationKey") ?: ""}\"")
         // Phones are arm64; x86_64 is only for the emulator.
         ndk { abiFilters += packagedAbis }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

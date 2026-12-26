@@ -44,6 +44,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.pocketcalc.BuildConfig
 import app.pocketcalc.disguise.Disguise
 import app.pocketcalc.disguise.PutDownLock
 import app.pocketcalc.media.PeekAlert
@@ -224,6 +225,12 @@ fun SettingsScreen(
                         SecondaryButton("Lock now", Modifier.weight(1f), onClick = onLock)
                         SecondaryButton("Lock fully", Modifier.weight(1f), color = Palette.Danger, onClick = onLockFully)
                     }
+                }
+
+                SectionLabel("About")
+                GlassCard(Modifier.fillMaxWidth()) {
+                    Text("Version ${BuildConfig.VERSION_NAME}. Made by Mithun Kumar, with Haripriyan R and SYNDRIX.", color = Palette.TextDim, fontSize = 14.sp)
+                    Text("Free software under the GNU AGPL v3. The source code is on syndrix.tech, on the app's page.", color = Palette.TextDim, fontSize = 14.sp)
                 }
             }
         }

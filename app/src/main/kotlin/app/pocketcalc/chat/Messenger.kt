@@ -15,6 +15,9 @@ import kotlin.math.abs
 import app.pocketcalc.data.MessageStore
 import app.pocketcalc.pairing.Invite
 import app.pocketcalc.pairing.PairCode
+import app.pocketcalc.activation.Activation
+import app.pocketcalc.activation.ApkCode
+import app.pocketcalc.activation.PhoneKey
 import app.pocketcalc.pairing.PairRequest
 import app.pocketcalc.transport.NonceJournal
 import app.pocketcalc.transport.PeerAuth
@@ -156,6 +159,9 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
     private val _pairingAsk = MutableStateFlow<PairAsk?>(null)
     /** Someone asking to pair, until it's answered ([answerPairing]) or the Pair screen closes. */
     val pairingAsk: StateFlow<PairAsk?> = _pairingAsk
+    private val _pairNotice = MutableStateFlow<String?>(null)
+    /** Why a phone that just asked to pair was turned away, to show on the Pair screen; null if none was. */
+    val pairNotice: StateFlow<String?> = _pairNotice
     @Volatile private var awaitingAnswer = false
     // Bumped by each request and by cancelling, so a request still retrying knows to stop.
     @Volatile private var pairAttempt = 0
@@ -568,6 +574,59 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
         )
     }
 
+    // Activation: one download, one phone (Activation)
+
+    private fun receipt(): ByteArray? = meta(RECEIPT)?.let { runCatching { Base64.decode(it, Base64.NO_WRAP) }.getOrNull() }
+
+    private fun activated(): Boolean = !Activation.current.enabled || receipt()?.let { Activation.current.fits(it, PhoneKey.public()) } == true
+
+    /** Whether this copy must be activated before the space opens. A phone that is already paired is never held up. */
+    fun needsActivation(): Boolean = partner() == null && !activated()
+
+    /**
+     * Sends this download's code to the website over Tor and keeps the receipt. Asking again is harmless: the same
+     * phone gets the same answer, so a reply lost on the way costs nothing. Takes up to a few minutes: call off the
+     * main thread. Throws [IOException] if the website couldn't be asked.
+     */
+    fun activate(): Activation.Result {
+        if (activated()) return Activation.Result.DONE
+        val code = ApkCode.read(File(context.applicationInfo.sourceDir)) ?: return Activation.Result.NO_CODE
+        val phoneKey = PhoneKey.public()
+        var failed = IOException("no answer")
+        repeat(ACTIVATE_TRIES) { attempt ->
+            if (closed) throw IOException("closed")
+            // Some websites turn some Tor exits away: each new try leaves Tor somewhere else.
+            if (attempt > 0) {
+                tor?.newPath()
+                Thread.sleep(3_000L * attempt)
+            }
+            try {
+                val (status, reply) = readyTor().postTo(Activation.HOST, Activation.PATH, Activation.request(code, phoneKey), MAX_RECEIPT_BYTES, "PocketCalc/0.1 (Android)")
+                val receipt = Activation.receiptIn(reply)
+                if (status == 200 && receipt != null && Activation.current.fits(receipt, phoneKey)) {
+                    setMeta(RECEIPT, Base64.encodeToString(receipt, Base64.NO_WRAP))
+                    return Activation.Result.DONE
+                }
+                // Only the website's own answer counts, not a page put in between.
+                if (status == 409 && runCatching { JSONObject(reply.decodeToString()).optString("error") }.getOrNull() == "used") return Activation.Result.USED
+                failed = IOException("website answered $status")
+            } catch (unreachable: IOException) {
+                failed = unreachable
+            }
+        }
+        throw failed
+    }
+
+    /** The proof that goes with this phone's invite to the phone [to]; null if there's nothing to prove or no receipt. */
+    private fun myProof(signedInvite: ByteArray, to: UUID): String? {
+        if (!Activation.current.enabled) return null
+        val receipt = receipt() ?: return null
+        return Activation.current.proof(receipt, PhoneKey.public(), signedInvite, to, PhoneKey::sign)
+    }
+
+    private fun requireActivated() =
+        require(activated()) { "This copy isn't activated yet. Lock the app, open it again and let it finish." }
+
     // Pairing
 
     /** This phone's pairing code as text (shown as a QR code), or null until Tor has an onion address. */
@@ -659,6 +718,7 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
     /** While the Pair screen is open, someone who scans this phone's code may ask to pair. Closing it drops any request. */
     fun openForPairing(open: Boolean) {
         openToRequests = open
+        _pairNotice.value = null
         if (!open) {
             asking = null
             askingName = null
@@ -678,6 +738,7 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
         require(code.deviceId != identity.deviceId) { "That's your own code. Scan your partner's." }
         val existing = partner()
         require(existing == null || existing.deviceId == code.deviceId) { "This app is already paired with someone." }
+        if (existing == null) requireActivated()
         var paired = false
         val attempt = ++pairAttempt
         try {
@@ -685,12 +746,13 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
             val mine = myInviteBytes() ?: throw IOException("no address yet")
             _pairAnswer.value = null
             awaitingAnswer = true
-            val reply = askTheirPhone(code.onionHost, PairRequest.body(code.deviceId, mine, myName()), attempt)
+            val reply = askTheirPhone(code.onionHost, PairRequest.body(code.deviceId, mine, myName(), myProof(mine, code.deviceId)), attempt)
             // Their full invite, which must be the very one their code was made from.
             val theirs = PairRequest.inviteIn(reply) ?: throw IOException("no invite in the reply")
             require(code.matches(theirs)) { "Their phone answered with different keys from its code. Pair again, face to face." }
             val invite = runCatching { Invite.parse(theirs) }.getOrNull()?.takeIf { it.deviceId == code.deviceId && it.onionHost == code.onionHost }
                 ?: throw IllegalArgumentException("Their phone's answer was damaged. Try again.")
+            require(existing != null || Activation.current.check(PairRequest.proofIn(reply), theirs, identity.deviceId)) { NOT_ACTIVATED }
             pairWith(invite)
             paired = existing == null
             PairRequest.nameIn(reply)?.let { if (contactName() == null) setContactName(it) }
@@ -704,15 +766,19 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
 
     /** An older code that carries the whole invite: pinned straight from it, then asked the same way. */
     private fun requestWithInvite(text: String): Boolean {
+        val existing = partner()
+        if (existing == null) requireActivated()
         pair(text)
         val partner = partner() ?: throw IOException("not paired")
+        val theirs = Base64.decode(text.filterNot(Char::isWhitespace), Base64.URL_SAFE)
         val attempt = ++pairAttempt
         try {
             readyTor()
             val mine = myInviteBytes() ?: throw IOException("no address yet")
             _pairAnswer.value = null
             awaitingAnswer = true
-            val reply = askTheirPhone(partner.onion, PairRequest.body(partner.deviceId, mine, myName()), attempt)
+            val reply = askTheirPhone(partner.onion, PairRequest.body(partner.deviceId, mine, myName(), myProof(mine, partner.deviceId)), attempt)
+            require(existing != null || Activation.current.check(PairRequest.proofIn(reply), theirs, identity.deviceId)) { NOT_ACTIVATED }
             PairRequest.nameIn(reply)?.let { if (contactName() == null) setContactName(it) }
             return finish(reply)
         } catch (failed: Exception) {
@@ -819,7 +885,8 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
             }
             // They scanned this phone's code as well: already paired both ways.
             if (PairRequest.parse(body, sender, identity.deviceId) == null) return null
-            return PairRequest.answer(true, myName(), myInviteBytes())
+            val mine = myInviteBytes()
+            return PairRequest.answer(true, myName(), mine, mine?.let { myProof(it, partner.deviceId) })
         }
         if (!openToRequests) return null
         val invite = PairRequest.parse(body, sender, identity.deviceId) ?: return null
@@ -827,10 +894,16 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
         val waiting = asking
         if (waiting != null && waiting.deviceId != invite.deviceId) return null
         val mine = myInviteBytes() ?: return null
+        val theirs = PairRequest.inviteIn(body) ?: return null
+        if (!activated() || !Activation.current.check(PairRequest.proofIn(body), theirs, identity.deviceId)) {
+            _pairNotice.value = "A phone asked to pair and was turned away. $NOT_ACTIVATED"
+            return null
+        }
+        _pairNotice.value = null
         asking = invite
         askingName = PairRequest.nameIn(body)
         _pairingAsk.value = PairAsk(askingName)
-        return PairRequest.waiting(mine, myName())
+        return PairRequest.waiting(mine, myName(), myProof(mine, invite.deviceId))
     }
 
     private fun heardBack(accepted: Boolean) {
@@ -1369,6 +1442,11 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
         // Reaching a phone for the first time over Tor can take a while.
         private const val PAIR_TIMEOUT_MS = 90_000
         private const val MY_NAME = "my_name"
+        /** The website's receipt for this phone. Not in backups: it's worth nothing on another phone. */
+        private const val RECEIPT = "activation"
+        private const val ACTIVATE_TRIES = 4
+        private const val MAX_RECEIPT_BYTES = 64 * 1024
+        private const val NOT_ACTIVATED = "Their copy of the app isn't activated, or it's an older version. You each need your own download of the current version from syndrix.tech."
         private const val CONTACT_NAME = "contact_name"
         /** The partner's name from an imported chat (MessageStore). */
         private const val IMPORTED_NAME = "partner_name"

@@ -158,6 +158,8 @@ fun PairingScreen(startAtSafetyNumber: Boolean, onDone: () -> Unit, beforeShare:
         }
     }
     val asked by (messenger?.pairingAsk ?: remember { MutableStateFlow<Messenger.PairAsk?>(null) }).collectAsState()
+    // A phone that asked was turned away: say why.
+    LaunchedEffect(messenger) { messenger?.pairNotice?.collect { if (it != null) error = it } }
     // Their answer to our request.
     LaunchedEffect(messenger) {
         messenger?.pairAnswer?.collect { answer ->

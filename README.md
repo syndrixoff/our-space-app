@@ -1,8 +1,10 @@
-# couple-app
+# Our Space (couple-app)
+
+By Mithun Kumar, with Haripriyan R and SYNDRIX: see [AUTHORS](AUTHORS). Development happens in `syndrixoff/Couple_app`; earlier copies are out of date. Current version: **v0.1 alpha** (`0.1.0-alpha`).
 
 A private space for two people, disguised as an ordinary calculator.
 
-Everything stays on the two phones. There is no server: partners pair once in person with a signed QR code, then talk directly over Tor onion services with Signal-protocol encryption. To anyone else, the app is a working calculator (or notes app) until the secret code is typed.
+Everything stays on the two phones. There is no message server: partners pair once in person with a signed QR code, then talk directly over Tor onion services with Signal-protocol encryption. To anyone else, the app is a working calculator (or notes app) until the secret code is typed.
 
 > **Status: early development, unaudited.** Built: the disguise (calculator/notes covers, secret code, icon switch), the welcome animation, the passphrase vault with Quick/Full Lock, SQLCipher storage, WhatsApp/Instagram history import, pairing, chat over Tor onion services with Signal-protocol encryption, voice calls, SOS and live location on an offline-style map, the couples space (Us: moods, letters, notes), and Mochi the pet: a 2D or 3D bunny (Filament) with an on-device AI voice (llama.cpp) and built-in fallback lines. Not everything has been seen on a phone yet. Nothing listens on the network, not even loopback: Tor's SOCKS and control ports and the app's inbox are Unix sockets in its private folder. Calls go straight between the phones when the networks allow (the partner learns your IP address), else over Tor; an SOS that Tor can't deliver in 15 s also goes by SMS to a number you set. See [Roadmap](#roadmap).
 
@@ -29,6 +31,7 @@ app/src/main/kotlin/app/pocketcalc/
     calculator/            calculator engine + cover screen
     notes/                 notes cover screen
   intro/                   ASCII "eyes" welcome animation shown after unlock
+  activation/              one download, one phone: the code in the APK, the receipt, the proof when pairing
   pairing/                 signed QR invite format, pair codes and requests
   data/                    vault, session, encrypted message store, unlock throttle
   chat/  transport/        messenger, wire format, Tor onion transport, peer auth
@@ -63,6 +66,18 @@ Requires JDK 17 and the Android SDK (platform 36, build-tools 35). Set `JAVA_HOM
 ```
 
 The debug build installs as `app.pocketcalc.debug` alongside any release build.
+
+## Activation: one download, one phone
+
+Copies from syndrix.tech carry a random code in the APK Signing Block. The first time the space is opened (behind the secret code, never on the cover), the app sends that code and the public half of a Keystore key to `www.syndrix.tech/api/apps/our-space/activate` over Tor, and keeps the signed receipt in the vault. It is checked on the phone from then on. When pairing, both phones show their receipt and sign their invite for the other phone with that key. Phones that were already paired are never held up, and nothing about messages goes to the website.
+
+It is on only in builds made with the website's public key:
+
+```
+./gradlew :app:assembleRelease -PactivationKey=VWh243tIPCHb3SsvE2+XGbKXjmgfdmskUGuoQJbcWDk=
+```
+
+Without it, as in any build from source, the app needs no activation and pairs with other such builds. This keeps ordinary sharing of one file in check; it cannot stop someone who changes the source, and the licence allows them to.
 
 ## Roadmap
 
