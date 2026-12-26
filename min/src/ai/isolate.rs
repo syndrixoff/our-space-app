@@ -10,9 +10,12 @@ use std::sync::{Arc, Mutex};
 
 use rten::{Model, ModelOptions, NodeId, RunOptions, ThreadPool, Value, ValueOrView};
 use rten_tensor::prelude::*;
-use rten_tensor::{NdTensor, NdTensorView};
+use rten_tensor::{NdTensor, NdTensorView, Tensor};
 
 pub type Fault = Box<dyn std::error::Error + Send + Sync>;
+
+/// Says whether to go on. Asked every few frames, from several threads.
+pub type Going<'a> = &'a (dyn Fn() -> bool + Sync);
 
 /// The file it needs, by the name it is kept under.
 pub const FILE: &str = "isolator.onnx";
@@ -23,6 +26,9 @@ const FFT: usize = 2048;
 const HOP: usize = 480;
 const BINS: usize = FFT / 2 + 1;
 const BANDS: usize = 46;
+/// So many of them lie below 8 kHz, and end at this bin. Sound with 16000 samples a second has nothing above.
+const LOW: usize = 32;
+const LOW_BINS: usize = 341;
 /// Numbers for each band and frame.
 const WIDE: usize = 512;
 /// Channels of a recurrence, and what each remembers.
@@ -31,13 +37,17 @@ const KEPT: usize = 16;
 /// It looks at 8 seconds at a time, and two such windows share 2.
 const WINDOW: usize = 8 * RATE;
 const SHARED: usize = 2 * RATE;
+/// The last window of a long sound has at least this much to go by.
+const LEAST: usize = 4 * RATE;
 /// Frames that go through together where every frame is on its own.
 const FRAMES: usize = 4;
+/// Tokens that go through one multiplication together: what fits the cache.
+const TOKENS: usize = 128;
 
 /// Whose voice stays.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Keep {
-    /// The one that speaks loudest.
+    /// The one in front. In a test with two voices at once neither was taken out, so do not promise that.
     Speaker,
     Everyone,
 }
@@ -55,19 +65,51 @@ pub struct Isolator {
 
 /// One pass over the tokens, along time or across the bands.
 struct Layer {
-    across: bool,
-    input: NodeId,
-    output: NodeId,
-    /// The recurrences forwards and backwards; attention has none.
-    sides: Vec<Side>,
+    kind: Kind,
+    mid: NodeId,
+    out: NodeId,
+}
+
+enum Kind {
+    /// Tokens in; q, k and v out; these in again, for a few of the tokens; what these hear. Along time each
+    /// also needs its own v.
+    Attention { into: NodeId, made: [NodeId; 3], back: [NodeId; 3], own: Option<NodeId>, heard: NodeId },
+    /// Forwards and backwards, and where the two come together.
+    Mamba(Vec<Side>, NodeId),
 }
 
 struct Side {
-    /// u, gate, delta, bc
-    made: [NodeId; 4],
-    /// u, gate, y
-    back: [NodeId; 3],
+    into: NodeId,
+    wide: NodeId,
+    u: NodeId,
+    delta: [NodeId; 2],
+    y: NodeId,
+    out: NodeId,
+    own: Own,
+}
+
+/// Numbers of a recurrence that Rust needs itself.
+struct Own {
+    /// For each of the 16 memories one number a channel.
     a: Vec<f32>,
+    /// The convolution over the last four steps, the oldest first.
+    kernel: [Vec<f32>; 4],
+    bias: Vec<f32>,
+    past: Vec<f32>,
+}
+
+impl Own {
+    fn read(own: &[f32]) -> Option<Own> {
+        (own.len() == (KEPT + 6) * LONG).then_some(())?;
+        let (a, rest) = own.split_at(KEPT * LONG);
+        let mut rows = rest.chunks_exact(LONG).map(<[f32]>::to_vec);
+        Some(Own {
+            a: a.to_vec(),
+            kernel: [rows.next()?, rows.next()?, rows.next()?, rows.next()?],
+            bias: rows.next()?,
+            past: rows.next()?,
+        })
+    }
 }
 
 impl Isolator {
@@ -82,17 +124,21 @@ impl Isolator {
         let id = |name: String| model.node_id(&name);
         let mut layers = Vec::new();
         for i in 0..7 {
-            for (part, across) in [("t", false), ("f", true)] {
-                let mut sides = Vec::new();
-                for side in ["f", "b"].iter().filter(|_| i % 2 == 1) {
-                    let at = |what: &str| id(format!("b{i}.{part}.{side}.{what}"));
-                    let a: NdTensor<f32, 2> = model.run(Vec::new(), &[at("a")?], None)?.remove(0).try_into()?;
-                    if a.shape() != [LONG, KEPT] {
-                        return Err("not the file for this network".into());
-                    }
-                    sides.push(Side { made: [at("u")?, at("gate")?, at("delta")?, at("bc")?], back: [at("u2")?, at("gate2")?, at("y")?], a: a.to_vec() });
-                }
-                layers.push(Layer { across, input: id(format!("b{i}.{part}.in"))?, output: id(format!("b{i}.{part}.out"))?, sides });
+            for part in ["t", "f"] {
+                let at = |what: &str| id(format!("b{i}.{part}.{what}"));
+                let kind = if i % 2 == 0 {
+                    let own = if part == "t" { Some(at("some_v")?) } else { None };
+                    Kind::Attention { into: at("in")?, made: [at("q")?, at("k")?, at("v")?], back: [at("some_q")?, at("all_k")?, at("all_v")?], own, heard: at("heard")? }
+                } else {
+                    let side = |side: &str| -> Result<Side, Fault> {
+                        let at = |what: &str| at(&format!("{side}.{what}"));
+                        let own: NdTensor<f32, 2> = model.run(Vec::new(), &[at("own")?], None)?.remove(0).try_into()?;
+                        let own = Own::read(&own.to_vec()).ok_or("not the file for this network")?;
+                        Ok(Side { into: at("in")?, wide: at("wide")?, u: at("u")?, delta: [at("delta")?, at("bc")?], y: at("y")?, out: at("out")?, own })
+                    };
+                    Kind::Mamba(vec![side("f")?, side("b")?], at("both")?)
+                };
+                layers.push(Layer { kind, mid: at("mid")?, out: at("out")? });
             }
         }
         let id = |name: &str| model.node_id(name);
@@ -110,54 +156,56 @@ impl Isolator {
 
     /// The voice in `sound`: one channel at `rate`, 16000 or 48000 samples a second. As long as before and at
     /// the same rate. Slow: not on the window's thread.
-    pub fn clean(&self, sound: &[f32], rate: usize, keep: Keep) -> Result<Vec<f32>, Fault> {
+    pub fn clean(&self, sound: &[f32], rate: usize, keep: Keep, going: Going) -> Result<Vec<f32>, Fault> {
         match rate {
-            RATE => self.whole(sound, keep, BANDS),
+            RATE => self.whole(sound, keep, BANDS, going),
             16_000 => {
                 let up = three_times(sound);
-                Ok(a_third(&self.whole(&up, keep, BANDS)?))
+                let mut out = a_third(&self.whole(&up, keep, LOW, going)?);
+                out.truncate(sound.len());
+                Ok(out)
             }
             _ => Err("sound must have 16000 or 48000 samples a second".into()),
         }
     }
 
-    fn whole(&self, sound: &[f32], keep: Keep, bands: usize) -> Result<Vec<f32>, Fault> {
+    fn whole(&self, sound: &[f32], keep: Keep, bands: usize, going: Going) -> Result<Vec<f32>, Fault> {
         if sound.iter().all(|s| *s == 0.0) {
             return Ok(sound.to_vec());
         }
         if sound.len() <= WINDOW {
-            return self.window(sound, keep, bands);
+            return self.window(sound, keep, bands, going);
         }
-        let last = sound.len() - WINDOW;
-        let starts: Vec<usize> = (0..last).step_by(WINDOW - SHARED).chain([last]).collect();
         let mut out = vec![0.0f32; sound.len()];
-        let mut done = 0;
-        for start in starts {
-            let new = self.window(&sound[start..start + WINDOW], keep, bands)?;
+        let (mut start, mut done) = (0, 0);
+        while done < sound.len() {
+            let end = (start + WINDOW).min(sound.len());
+            start = start.min(end - LEAST);
+            let new = self.window(&sound[start..end], keep, bands, going)?;
             // From the old window over to the new one, in the last part that both have.
             let from = done.max(SHARED) - SHARED;
-            for (i, v) in new.iter().enumerate().skip(from.max(start) - start) {
-                let at = start + i;
-                let new_part = if at < done { (at - from) as f32 / (SHARED - 1) as f32 } else { 1.0 };
-                out[at] = out[at] * (1.0 - new_part) + v * new_part;
+            for at in from.max(start)..end {
+                let part = if at < done { (at - from) as f32 / (SHARED - 1) as f32 } else { 1.0 };
+                out[at] = out[at] * (1.0 - part) + new[at - start] * part;
             }
-            done = start + WINDOW;
+            done = end;
+            start = end.max(SHARED) - SHARED;
         }
         Ok(out)
     }
 
-    /// At most 8 seconds. Only the lowest `bands` of the 46 go through the network, the rest comes out silent.
-    fn window(&self, sound: &[f32], keep: Keep, bands: usize) -> Result<Vec<f32>, Fault> {
+    /// At most 8 seconds. `bands` is all of them, or [`LOW`]: then what lies above comes out silent.
+    fn window(&self, sound: &[f32], keep: Keep, bands: usize, going: Going) -> Result<Vec<f32>, Fault> {
         let frames = sound.len() / HOP + 1;
         let mut picture = self.fourier.picture(sound, frames);
         let who = NdTensor::from_data([1], vec![(keep == Keep::Everyone) as i32]);
         // [frames, bands, WIDE]
         let mut tokens = vec![0.0f32; frames * bands * WIDE];
-        self.share(tokens.chunks_mut(FRAMES * bands * WIDE).zip(picture.chunks(FRAMES * BINS * 2)), |pool, (out, spec)| {
+        self.share(going, tokens.chunks_mut(FRAMES * bands * WIDE).zip(picture.chunks(FRAMES * BINS * 2)), |pool, (out, spec)| {
             let spec = NdTensorView::from_data([spec.len() / BINS / 2, BINS, 2], spec);
             let made = self.run(pool, vec![(self.enter[0], spec.into()), (self.who, who.view().into())], &[self.enter[1]])?;
-            let made: NdTensor<f32, 3> = one(made)?;
-            for (to, from) in out.chunks_mut(bands * WIDE).zip(numbers(&made)?.chunks(BANDS * WIDE)) {
+            let made = one(made)?;
+            for (to, from) in out.chunks_mut(bands * WIDE).zip(made.chunks(BANDS * WIDE)) {
                 to.copy_from_slice(&from[..bands * WIDE]);
             }
             Ok(())
@@ -167,12 +215,12 @@ impl Isolator {
         let mut other = vec![0.0f32; tokens.len()];
         for pair in self.layers.chunks(2) {
             swap(&tokens, &mut other, bands);
-            self.share(other.chunks_mut(frames * WIDE), |pool, x| self.layer(&pair[0], pool, x, frames, &turn))?;
+            self.share(going, other.chunks_mut(frames * WIDE), |pool, x| self.layer(&pair[0], pool, x, frames, &turn))?;
             swap(&other, &mut tokens, frames);
-            self.share(tokens.chunks_mut(FRAMES * bands * WIDE), |pool, x| self.layer(&pair[1], pool, x, bands, &turn))?;
+            self.share(going, tokens.chunks_mut(FRAMES * bands * WIDE), |pool, x| self.layer(&pair[1], pool, x, bands, &turn))?;
         }
         drop(other);
-        self.share(picture.chunks_mut(FRAMES * BINS * 2).zip(tokens.chunks(FRAMES * bands * WIDE)), |pool, (spec, tokens)| {
+        self.share(going, picture.chunks_mut(FRAMES * BINS * 2).zip(tokens.chunks(FRAMES * bands * WIDE)), |pool, (spec, tokens)| {
             let n = spec.len() / BINS / 2;
             let mut all = vec![0.0f32; n * BANDS * WIDE];
             for (to, from) in all.chunks_mut(BANDS * WIDE).zip(tokens.chunks(bands * WIDE)) {
@@ -181,10 +229,12 @@ impl Isolator {
             let all = NdTensor::from_data([n, BANDS, WIDE], all);
             let made = {
                 let spec = NdTensorView::from_data([n, BINS, 2], &*spec);
-                self.run(pool, vec![(self.leave[0], all.view().into()), (self.leave[1], spec.into()), (self.who, who.view().into())], &[self.leave[2]])?
+                self.run(pool, vec![(self.leave[0], all.view().into()), (self.leave[1], spec.into())], &[self.leave[2]])?
             };
-            let made: NdTensor<f32, 3> = one(made)?;
-            spec.copy_from_slice(numbers(&made)?);
+            spec.copy_from_slice(&one(made)?);
+            if bands == LOW {
+                spec.chunks_mut(BINS * 2).for_each(|frame| frame[LOW_BINS * 2..].fill(0.0));
+            }
             Ok(())
         })?;
         Ok(self.fourier.sound(&picture, sound.len()))
@@ -192,30 +242,77 @@ impl Isolator {
 
     /// Rows of `x`, each `long` tokens, through one layer.
     fn layer(&self, layer: &Layer, pool: &Arc<ThreadPool>, x: &mut [f32], long: usize, turn: &[NdTensor<f32, 2>; 2]) -> Result<(), Fault> {
-        let rows = x.len() / long / WIDE;
-        let made = {
-            let tokens = NdTensorView::from_data([rows, long, WIDE], &*x);
-            let mut inputs: Vec<(NodeId, ValueOrView)> = vec![(layer.input, tokens.into())];
-            if layer.sides.is_empty() {
-                if !layer.across {
-                    inputs.extend(self.turn.iter().zip(turn).map(|(id, t)| (*id, t.view().into())));
+        match &layer.kind {
+            Kind::Attention { into, made, back, own, heard } => {
+                let count = x.len() / long / WIDE;
+                let [q, k, v] = {
+                    let mut inputs: Vec<(NodeId, ValueOrView)> = vec![(*into, NdTensorView::from_data([count, long, WIDE], &*x).into())];
+                    if own.is_some() {
+                        inputs.extend(self.turn.iter().zip(turn).map(|(id, t)| (*id, t.view().into())));
+                    }
+                    let mut made = self.run(pool, inputs, made)?.into_iter();
+                    let mut next = || -> Result<NdTensor<f32, 4>, Fault> { Ok(made.next().ok_or("no answer")?.try_into()?) };
+                    [next()?, next()?, next()?]
+                };
+                // A long row goes in parts; short rows go together.
+                let some = if count == 1 { TOKENS } else { long };
+                for from in (0..long).step_by(some) {
+                    let to = (from + some).min(long);
+                    let mut inputs: Vec<(NodeId, ValueOrView)> = vec![(back[0], q.slice((.., .., from..to)).into()), (back[1], k.view().into()), (back[2], v.view().into())];
+                    if let Some(own) = own {
+                        inputs.push((*own, v.slice((.., .., from..to)).into()));
+                    }
+                    let more = one(self.run(pool, inputs, &[*heard])?)?;
+                    x[from * WIDE..].iter_mut().zip(more).for_each(|(x, more)| *x += more);
                 }
-            } else {
-                let wanted: Vec<NodeId> = layer.sides.iter().flat_map(|s| s.made).collect();
-                let mut parts = self.run(pool, inputs.clone(), &wanted)?.into_iter();
-                for (backwards, side) in layer.sides.iter().enumerate() {
-                    let mut next = || -> Result<NdTensor<f32, 3>, Fault> { Ok(parts.next().ok_or("a part is missing")?.try_into()?) };
-                    let (u, gate, delta, bc) = (next()?, next()?, next()?, next()?);
-                    let mut y = NdTensor::<f32, 3>::zeros([rows, long, LONG]);
-                    let whole = y.data_mut().ok_or("not in one piece")?;
-                    remember(numbers(&u)?, numbers(&delta)?, numbers(&bc)?, &side.a, whole, long, backwards == 1);
-                    inputs.extend([(side.back[0], u.into()), (side.back[1], gate.into()), (side.back[2], y.into())]);
+                for part in x.chunks_mut(TOKENS * WIDE) {
+                    let made = one(self.run(pool, vec![(layer.mid, rows(part, WIDE).into())], &[layer.out])?)?;
+                    part.copy_from_slice(&made);
                 }
             }
-            self.run(pool, inputs, &[layer.output])?
-        };
-        let made: NdTensor<f32, 3> = one(made)?;
-        x.copy_from_slice(numbers(&made)?);
+            Kind::Mamba(sides, both) => {
+                let mut two = vec![0.0f32; 2 * x.len()];
+                for (backwards, side) in sides.iter().enumerate() {
+                    self.recur(side, pool, x, &mut two, long, backwards)?;
+                }
+                for (part, two) in x.chunks_mut(TOKENS * WIDE).zip(two.chunks(TOKENS * 2 * WIDE)) {
+                    let made = one(self.run(pool, vec![(layer.mid, rows(part, WIDE).into()), (*both, rows(two, 2 * WIDE).into())], &[layer.out])?)?;
+                    part.copy_from_slice(&made);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// One direction of Mamba. What it says goes to the first or the second half of each token of `two`.
+    fn recur(&self, side: &Side, pool: &Arc<ThreadPool>, x: &[f32], two: &mut [f32], long: usize, backwards: usize) -> Result<(), Fault> {
+        let count = x.len() / WIDE;
+        let mut state = State::new();
+        let mut parts: Vec<usize> = (0..count).step_by(TOKENS).collect();
+        if backwards == 1 {
+            parts.reverse();
+        }
+        for from in parts {
+            let n = TOKENS.min(count - from);
+            // In the order of the walk, and whether a row begins there.
+            let mut walk: Vec<(usize, bool)> = (0..n).map(|i| (i, (from + i) % long == if backwards == 1 { long - 1 } else { 0 })).collect();
+            if backwards == 1 {
+                walk.reverse();
+            }
+            let x = &x[from * WIDE..][..n * WIDE];
+            let mut wide = one(self.run(pool, vec![(side.into, rows(x, WIDE).into())], &[side.wide])?)?;
+            let mut u = vec![0.0f32; n * LONG];
+            state.blend(&side.own, &mut wide, &mut u, &walk);
+            let mut made = self.run(pool, vec![(side.u, rows(&u, LONG).into())], &side.delta)?;
+            let (bc, delta) = (one(made.split_off(1))?, one(made)?);
+            state.remember(&side.own, &wide, &mut u, &delta, &bc, &walk);
+            let said = one(self.run(pool, vec![(side.y, rows(&u, LONG).into())], &[side.out])?)?;
+            for ((two, said), x) in two[from * 2 * WIDE..].chunks_mut(2 * WIDE).zip(said.chunks(WIDE)).zip(x.chunks(WIDE)) {
+                for ((to, said), x) in two[backwards * WIDE..][..WIDE].iter_mut().zip(said).zip(x) {
+                    *to = said + x;
+                }
+            }
+        }
         Ok(())
     }
 
@@ -224,22 +321,23 @@ impl Isolator {
     }
 
     /// Gives the parts of a job to the workers, one after the other.
-    fn share<P: Send>(&self, parts: impl Iterator<Item = P> + Send, work: impl Fn(&Arc<ThreadPool>, P) -> Result<(), Fault> + Sync) -> Result<(), Fault> {
+    fn share<P: Send>(&self, going: Going, parts: impl Iterator<Item = P> + Send, work: impl Fn(&Arc<ThreadPool>, P) -> Result<(), Fault> + Sync) -> Result<(), Fault> {
         let parts = Mutex::new(parts);
         let next = || parts.lock().unwrap_or_else(|p| p.into_inner()).next();
         std::thread::scope(|s| {
-            let all: Vec<_> = self.workers.iter().map(|pool| s.spawn(|| std::iter::from_fn(next).try_for_each(|p| work(pool, p)))).collect();
+            let all: Vec<_> = self.workers.iter().map(|pool| s.spawn(|| std::iter::from_fn(next).try_for_each(|p| if going() { work(pool, p) } else { Err("Stopped.".into()) }))).collect();
             all.into_iter().try_for_each(|w| w.join().unwrap_or_else(|_| Err("a worker broke off".into())))
         })
     }
 }
 
-fn one(mut made: Vec<Value>) -> Result<NdTensor<f32, 3>, Fault> {
-    Ok(made.pop().ok_or("no answer")?.try_into()?)
+fn one(mut made: Vec<Value>) -> Result<Vec<f32>, Fault> {
+    let made: Tensor<f32> = made.pop().ok_or("no answer")?.try_into()?;
+    Ok(made.into_data())
 }
 
-fn numbers(t: &NdTensor<f32, 3>) -> Result<&[f32], Fault> {
-    t.data().ok_or_else(|| "not in one piece".into())
+fn rows(x: &[f32], wide: usize) -> NdTensorView<'_, f32, 2> {
+    NdTensorView::from_data([x.len() / wide, wide], x)
 }
 
 /// Rows of `row` tokens become columns.
@@ -252,72 +350,143 @@ fn swap(from: &[f32], to: &mut [f32], row: usize) {
     }
 }
 
-/// The recurrence of Mamba over rows of `long` steps:
-/// `h = exp(delta a) h + delta u b`, `y = h . c`, for each channel with a memory of its own.
-fn remember(u: &[f32], delta: &[f32], bc: &[f32], a: &[f32], y: &mut [f32], long: usize, backwards: bool) {
-    #[cfg(target_arch = "x86_64")]
-    {
-        #[target_feature(enable = "avx2,fma")]
-        fn wide(u: &[f32], delta: &[f32], bc: &[f32], a: &[f32], y: &mut [f32], long: usize, backwards: bool) {
-            steps::<true>(u, delta, bc, a, y, long, backwards)
-        }
-        if std::arch::is_x86_feature_detected!("avx2") && std::arch::is_x86_feature_detected!("fma") {
-            // Safety: the processor has both.
-            return unsafe { wide(u, delta, bc, a, y, long, backwards) };
-        }
-    }
-    steps::<{ cfg!(target_arch = "aarch64") }>(u, delta, bc, a, y, long, backwards)
+/// Channels that go through a recurrence together.
+const SOME: usize = 64;
+
+/// What a direction of Mamba keeps from step to step.
+struct State {
+    /// Laid out like `Own::a`.
+    memory: Vec<f32>,
+    /// The three steps before, the oldest first.
+    before: [Vec<f32>; 3],
 }
 
-#[inline(always)]
-fn steps<const FUSED: bool>(u: &[f32], delta: &[f32], bc: &[f32], a: &[f32], y: &mut [f32], long: usize, backwards: bool) {
-    let mut memory = vec![[0.0f32; KEPT]; LONG];
-    let (a, _) = a.as_chunks::<KEPT>();
-    for row in 0..y.len() / long / LONG {
-        memory.fill([0.0; KEPT]);
-        for step in 0..long {
-            let at = row * long + if backwards { long - 1 - step } else { step };
+impl State {
+    fn new() -> Self {
+        State { memory: vec![0.0; KEPT * LONG], before: std::array::from_fn(|_| vec![0.0; LONG]) }
+    }
+
+    /// Each token of `wide` is two halves. The first goes through the convolution into `u`; the second stays, as the gate.
+    fn blend(&mut self, own: &Own, wide: &mut [f32], u: &mut [f32], walk: &[(usize, bool)]) {
+        #[cfg(target_arch = "x86_64")]
+        if wide::there() {
+            // Safety: the processor has what it needs.
+            return unsafe { wide::blend(self, own, wide, u, walk) };
+        }
+        self.blend_with(own, wide, u, walk, FUSED)
+    }
+
+    #[inline(always)]
+    fn blend_with(&mut self, own: &Own, wide: &mut [f32], u: &mut [f32], walk: &[(usize, bool)], fused: bool) {
+        for &(at, first) in walk {
+            if first {
+                self.before.iter_mut().for_each(|b| b.fill(0.0));
+            }
+            let (x, gate) = wide[at * 2 * LONG..][..2 * LONG].split_at_mut(LONG);
+            let u = &mut u[at * LONG..][..LONG];
+            let [k0, k1, k2, k3] = own.kernel.each_ref().map(|k| &k[..LONG]);
+            let [b0, b1, b2] = self.before.each_ref().map(|b| &b[..LONG]);
+            let bias = &own.bias[..LONG];
+            for i in 0..LONG {
+                u[i] = silu(k0[i] * b0[i] + k1[i] * b1[i] + k2[i] * b2[i] + k3[i] * x[i] + bias[i], fused);
+            }
+            for g in gate {
+                *g = silu(*g, fused);
+            }
+            self.before.rotate_left(1);
+            self.before[2].copy_from_slice(x);
+        }
+    }
+
+    /// `h = exp(delta a) h + delta u b` and `y = h . c` for each channel; `u` becomes (y + past u) gate.
+    fn remember(&mut self, own: &Own, wide: &[f32], u: &mut [f32], delta: &[f32], bc: &[f32], walk: &[(usize, bool)]) {
+        #[cfg(target_arch = "x86_64")]
+        if wide::there() {
+            // Safety: the processor has what it needs.
+            return unsafe { wide::remember(self, own, wide, u, delta, bc, walk) };
+        }
+        self.remember_with(own, wide, u, delta, bc, walk, FUSED)
+    }
+
+    #[inline(always)]
+    #[allow(clippy::too_many_arguments)]
+    fn remember_with(&mut self, own: &Own, wide: &[f32], u: &mut [f32], delta: &[f32], bc: &[f32], walk: &[(usize, bool)], fused: bool) {
+        for &(at, first) in walk {
+            if first {
+                self.memory.fill(0.0);
+            }
             let (b, c) = bc[at * 2 * KEPT..][..2 * KEPT].split_at(KEPT);
-            let (Some(b), Some(c)) = (b.first_chunk::<KEPT>(), c.first_chunk::<KEPT>()) else { return };
-            let (u, delta, y) = (&u[at * LONG..][..LONG], &delta[at * LONG..][..LONG], &mut y[at * LONG..][..LONG]);
-            for ((((h, a), u), d), y) in memory.iter_mut().zip(a).zip(u).zip(delta).zip(y) {
-                let new = d * u;
-                let mut sum = [0.0f32; KEPT];
-                for i in 0..KEPT {
-                    h[i] = fused::<FUSED>(shrink::<FUSED>(d * a[i]), h[i], new * b[i]);
-                    sum[i] = h[i] * c[i];
-                }
-                for half in [8, 4, 2, 1] {
-                    for i in 0..half {
-                        sum[i] += sum[i + half];
+            let gate = &wide[(at * 2 + 1) * LONG..][..LONG];
+            let (u, delta) = (&mut u[at * LONG..][..LONG], &delta[at * LONG..][..LONG]);
+            // A few channels at a time, so that all their memories stay in the nearest cache.
+            for from in (0..LONG).step_by(SOME) {
+                let (Some(d), Some(u)) = (delta[from..].first_chunk::<SOME>(), u[from..].first_chunk_mut::<SOME>()) else { return };
+                let new: [f32; SOME] = std::array::from_fn(|i| d[i] * u[i]);
+                let mut y: [f32; SOME] = std::array::from_fn(|i| own.past[from + i] * u[i]);
+                for k in 0..KEPT {
+                    let start = k * LONG + from;
+                    let (Some(a), Some(h)) = (own.a[start..].first_chunk::<SOME>(), self.memory[start..].first_chunk_mut::<SOME>()) else { return };
+                    let (b, c) = (b[k], c[k]);
+                    for i in 0..SOME {
+                        h[i] = add(power(d[i] * a[i], fused), h[i], new[i] * b, fused);
+                        y[i] = add(h[i], c, y[i], fused);
                     }
                 }
-                *y = sum[0];
+                for i in 0..SOME {
+                    u[i] = y[i] * gate[from + i];
+                }
             }
         }
     }
 }
 
-/// a b + c
-#[inline(always)]
-fn fused<const FUSED: bool>(a: f32, b: f32, c: f32) -> f32 {
-    if FUSED { a.mul_add(b, c) } else { a * b + c }
+/// The two loops with the widest instructions of this processor. Each must be compiled for them as a whole,
+/// or a b + c becomes a call into a library.
+#[cfg(target_arch = "x86_64")]
+mod wide {
+    use super::{Own, State};
+
+    pub fn there() -> bool {
+        std::arch::is_x86_feature_detected!("avx2") && std::arch::is_x86_feature_detected!("fma")
+    }
+    #[target_feature(enable = "avx2,fma")]
+    pub fn blend(state: &mut State, own: &Own, wide: &mut [f32], u: &mut [f32], walk: &[(usize, bool)]) {
+        state.blend_with(own, wide, u, walk, true)
+    }
+    #[target_feature(enable = "avx2,fma")]
+    pub fn remember(state: &mut State, own: &Own, wide: &[f32], u: &mut [f32], delta: &[f32], bc: &[f32], walk: &[(usize, bool)]) {
+        state.remember_with(own, wide, u, delta, bc, walk, true)
+    }
 }
 
-/// e to the power of `x`, for x up to 0.
+const FUSED: bool = cfg!(target_arch = "aarch64");
+
+/// a b + c
 #[inline(always)]
-fn shrink<const FUSED: bool>(x: f32) -> f32 {
+fn add(a: f32, b: f32, c: f32, fused: bool) -> f32 {
+    if fused { a.mul_add(b, c) } else { a * b + c }
+}
+
+#[inline(always)]
+fn silu(x: f32, fused: bool) -> f32 {
+    x / (1.0 + power(-x, fused))
+}
+
+/// e to the power of `x`.
+#[inline(always)]
+fn power(x: f32, fused: bool) -> f32 {
     let x = if x > -87.0 { x } else { -87.0 };
+    let x = if x < 87.0 { x } else { 87.0 };
     // Adding this leaves the nearest whole number in the lowest bits.
     const ROUND: f32 = 12_582_912.0;
-    let turns = fused::<FUSED>(x, std::f32::consts::LOG2_E, ROUND);
+    let turns = add(x, std::f32::consts::LOG2_E, ROUND, fused);
     let whole = turns - ROUND;
-    let r = fused::<FUSED>(whole, -1.428_606_8e-6, fused::<FUSED>(whole, -0.693_145_75, x));
-    let mut p = 1.0 / 720.0;
-    for c in [1.0 / 120.0, 1.0 / 24.0, 1.0 / 6.0, 0.5, 1.0, 1.0] {
-        p = fused::<FUSED>(p, r, c);
+    let r = add(whole, -1.428_606_8e-6, add(whole, -0.693_145_75, x, fused), fused);
+    let mut p = 1.0 / 120.0;
+    for c in [1.0 / 24.0, 1.0 / 6.0, 0.5, 1.0, 1.0] {
+        p = add(p, r, c, fused);
     }
-    p * f32::from_bits((turns.to_bits().wrapping_add(127)) << 23)
+    p * f32::from_bits(turns.to_bits().wrapping_add(127) << 23)
 }
 
 /// Sound to its spectrum every 10 ms and back.
@@ -513,48 +682,69 @@ mod tests {
     }
 
     #[test]
-    fn the_recurrence_is_right_both_ways() {
+    fn a_recurrence_goes_on_over_the_parts() {
         let long = 5;
         let wave = |n: usize, by: f32| (0..n).map(|i| (i as f32 * by).sin()).collect::<Vec<_>>();
-        let (u, bc) = (wave(2 * long * LONG, 0.37), wave(2 * long * 2 * KEPT, 0.71));
+        let own = Own::read(&wave(22 * LONG, 0.77).iter().enumerate().map(|(i, v)| if i < 16 * LONG { -v.abs() * 9.0 } else { *v }).collect::<Vec<_>>()).unwrap();
+        let (wide, bc) = (wave(2 * long * 2 * LONG, 0.37), wave(2 * long * 2 * KEPT, 0.71));
         let delta: Vec<f32> = wave(2 * long * LONG, 0.13).iter().map(|v| v * v * 0.2).collect();
-        let a: Vec<f32> = (0..LONG * KEPT).map(|i| -((i % KEPT) as f32 + 1.0)).collect();
-        for backwards in [false, true] {
-            let mut y = vec![0.0; u.len()];
-            remember(&u, &delta, &bc, &a, &mut y, long, backwards);
-            for (row, channel) in [(0, 0), (1, 700)] {
-                let mut h = [0.0f64; KEPT];
-                for step in 0..long {
-                    let at = row * long + if backwards { long - 1 - step } else { step };
-                    let (d, u) = (delta[at * LONG + channel] as f64, u[at * LONG + channel] as f64);
-                    let mut sum = 0.0;
-                    for (i, h) in h.iter_mut().enumerate() {
-                        *h = (d * a[channel * KEPT + i] as f64).exp() * *h + d * u * bc[at * 32 + i] as f64;
-                        sum += *h * bc[at * 32 + 16 + i] as f64;
-                    }
-                    assert!((y[at * LONG + channel] as f64 - sum).abs() < 1e-5, "{} {sum}", y[at * LONG + channel]);
+        // Two rows of five, in parts of seven and three.
+        let (mut state, mut out) = (State::new(), Vec::new());
+        for part in [0..7, 7..10] {
+            let (n, from) = (part.len(), part.start);
+            let mut wide = wide[from * 2 * LONG..part.end * 2 * LONG].to_vec();
+            let mut u = vec![0.0; n * LONG];
+            let walk: Vec<_> = (0..n).map(|i| (i, (from + i) % long == 0)).collect();
+            state.blend(&own, &mut wide, &mut u, &walk);
+            state.remember(&own, &wide, &mut u, &delta[from * LONG..], &bc[from * 2 * KEPT..], &walk);
+            out.extend(u);
+        }
+        let silu = |x: f64| x / (1.0 + (-x).exp());
+        for (row, channel) in [(0, 0), (1, 700)] {
+            let mut h = [0.0f64; KEPT];
+            for step in 0..long {
+                let at = row * long + step;
+                let x = |back: usize| if back > step { 0.0 } else { wide[(at - back) * 2 * LONG + channel] as f64 };
+                let u = silu((0..4).map(|k| own.kernel[k][channel] as f64 * x(3 - k)).sum::<f64>() + own.bias[channel] as f64);
+                let d = delta[at * LONG + channel] as f64;
+                let mut y = own.past[channel] as f64 * u;
+                for (i, h) in h.iter_mut().enumerate() {
+                    *h = (d * own.a[i * LONG + channel] as f64).exp() * *h + d * u * bc[at * 32 + i] as f64;
+                    y += *h * bc[at * 32 + 16 + i] as f64;
                 }
+                let want = y * silu(wide[(at * 2 + 1) * LONG + channel] as f64);
+                assert!((out[at * LONG + channel] as f64 - want).abs() < 1e-5, "{} {want}", out[at * LONG + channel]);
             }
         }
-        for x in [0.0f32, -0.001, -0.5, -3.0, -20.0, -86.0] {
-            assert!((shrink::<false>(x) / x.exp() - 1.0).abs() < 1e-5, "{x}");
+        for x in [0.0f32, -0.001, -0.5, -3.0, -20.0, -86.0, 0.7, 12.0, 80.0] {
+            assert!((power(x, false) / x.exp() - 1.0).abs() < 1e-5, "{x}");
         }
-        assert!(shrink::<false>(-1e9) < 1e-37);
+        assert!(power(-1e9, false) < 1e-37);
     }
 
-    /// Against what PyTorch gives with full numbers. `ISOLATOR` is the folder with the model and, as f32 in
-    /// little endian, `noisy.f32` and `clean.f32` at 48 kHz.
+    /// Against what the original gives with full numbers. `ISOLATOR` is the folder with the model and, as f32 in
+    /// little endian, `noisy.f32` and `clean.f32` at 48 kHz, `noisy16.f32` and `clean16.f32` at 16 kHz.
     #[test]
     #[ignore = "needs the model"]
     fn like_the_original() {
         let folder = std::path::PathBuf::from(std::env::var("ISOLATOR").unwrap());
         let read = |name: &str| -> Vec<f32> { std::fs::read(folder.join(name)).unwrap().as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect() };
         let isolator = Isolator::open(&folder).unwrap();
-        let (noisy, want) = (read("noisy.f32"), read("clean.f32"));
-        let got = isolator.clean(&noisy, 48_000, Keep::Speaker).unwrap();
-        assert_eq!(got.len(), noisy.len());
-        assert!(decibels(&want, &got) > 25.0, "{} dB", decibels(&want, &got));
-        assert!(decibels(&want, &noisy) < 15.0, "nothing was taken out");
-        assert!(isolator.clean(&noisy, 44_100, Keep::Speaker).is_err());
+        for (rate, noisy, want) in [(48_000, "noisy.f32", "clean.f32"), (16_000, "noisy16.f32", "clean16.f32")] {
+            let (noisy, want) = (read(noisy), read(want));
+            let got = isolator.clean(&noisy, rate, Keep::Speaker, &|| true).unwrap();
+            assert_eq!(got.len(), noisy.len());
+            println!("{rate}: {} dB", decibels(&want, &got));
+            assert!(decibels(&want, &got) > 25.0, "{} dB", decibels(&want, &got));
+            assert!(decibels(&want, &noisy) < 15.0, "nothing was taken out");
+        }
+        assert!(isolator.clean(&read("noisy16.f32"), 16_000, Keep::Speaker, &|| false).is_err());
+        let noise = tones(16_000.0, 3000);
+        for n in [0, 1, 159, 160, 500, 3000] {
+            let got = isolator.clean(&noise[..n], 16_000, Keep::Everyone, &|| true).unwrap();
+            assert!(got.len() == n && got.iter().all(|v| v.is_finite()), "{n}");
+        }
+        assert_eq!(isolator.clean(&[0.0; 700], 16_000, Keep::Speaker, &|| true).unwrap(), [0.0; 700]);
+        assert!(isolator.clean(&noise, 44_100, Keep::Speaker, &|| true).is_err());
     }
 }

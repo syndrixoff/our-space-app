@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 
 use crate::ai::fetch::{lock, Fetch, File, Source};
 pub use crate::ai::fetch::Stand;
+use crate::ai::isolate::{self, Isolator, Keep};
 use crate::ai::vad::{self, Vad};
 use crate::ai::whisper::{Whisper, FILES};
 use crate::api::{Fault, Result, Transport};
@@ -24,10 +25,17 @@ pub static TURNS: Source = Source {
     files: &[File { kept: vad::FILE, there: "onnx/model_int8.onnx", size: 28_556_930, sha256: "9bcd2abc22e444ca84e6205bb4ddcd27d8e14023956868c16307389eeab15b3d" }],
 };
 
+/// Takes noise out of a recording.
+pub static CLEANER: Source = Source {
+    path: "/konradjr007/voice-isolator-v1.5-q8-ONNX/resolve/main",
+    files: &[File { kept: isolate::FILE, there: "rten/isolator.onnx", size: 75_502_999, sha256: "1fecefe31bf0047299d53c850953c55d8324745843738faf5053d8838f48fc2a" }],
+};
+
 #[derive(Clone)]
 pub struct Ears {
     pub files: Fetch,
     pub turn_files: Fetch,
+    pub cleaner_files: Fetch,
     turns: Arc<Mutex<Option<Arc<Vad>>>>,
     /// Opened at the first use.
     model: Arc<Mutex<Option<Arc<Whisper>>>>,
@@ -35,7 +43,7 @@ pub struct Ears {
 
 impl Ears {
     pub fn new(folder: PathBuf, transport: Arc<dyn Transport>) -> Self {
-        Ears { turn_files: Fetch::new(&TURNS, folder.clone(), transport.clone()), turns: Arc::default(), files: Fetch::new(&SOURCE, folder, transport), model: Arc::default() }
+        Ears { cleaner_files: Fetch::new(&CLEANER, folder.clone(), transport.clone()), turn_files: Fetch::new(&TURNS, folder.clone(), transport.clone()), turns: Arc::default(), files: Fetch::new(&SOURCE, folder, transport), model: Arc::default() }
     }
     pub fn stand(&self) -> Stand {
         self.files.stand()
@@ -46,6 +54,12 @@ impl Ears {
         self.files.remove();
         *lock(&self.turns) = None;
         self.turn_files.remove();
+    }
+
+    /// A recording at 16 kHz without its noise. Slow, and it takes a lot of memory, so the model is not kept.
+    pub fn clean(&self, sound: &[f32], going: isolate::Going) -> Result<Vec<f32>> {
+        let model = Isolator::open(self.cleaner_files.folder()).map_err(|_| Fault::Other("The model could not be opened. Remove it and download it again.".into()))?;
+        model.clean(sound, crate::ai::vad::RATE, Keep::Everyone, going).map_err(|_| Fault::Other("The noise could not be taken out.".into()))
     }
 
     /// The model that hears who is done speaking. Slow at the first use.

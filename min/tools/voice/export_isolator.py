@@ -10,16 +10,19 @@ large. So the file holds the steps between the recurrences, each with inputs and
 does the recurrences and decides how much goes through at a time:
 
   enc   enc.spec [n, 1025, 2], who [1]              -> enc.out [n, 46, 512]
-  bI.t  bI.t.in [n, frames, 512], cos, sin          -> bI.t.out     I = 0 2 4 6 (attention along time)
-  bI.f  bI.f.in [n, 46, 512]                        -> bI.f.out     (attention across bands)
-  bI.t and bI.f for I = 1 3 5 (Mamba), D = f or b (forwards, backwards):
-        bI.t.in  -> bI.t.D.u, .gate, .delta [n, long, 1024], .bc [n, long, 32]; bI.t.D.a [1024, 16] from none
-        bI.t.in, bI.t.D.u, .gate, .y                -> bI.t.out
-  dec   dec.in [n, 46, 512], dec.spec, who          -> dec.out [n, 1025, 2]
+  for I = 0 2 4 6, attention along time (P = t) or across the bands (P = f):
+        bI.P.in [rows, long, 512], for t also cos, sin [long, 32]   -> bI.P.q, .k, .v
+        bI.P.some_q, .all_k, .all_v, for t also .some_v             -> bI.P.heard [rows * some, 512], to be added
+        bI.P.mid [n, 512]                                           -> bI.P.out
+  for I = 1 3 5, Mamba, D = f or b (forwards, backwards):
+        bI.P.D.in [n, 512] -> .wide [n, 2048];  .u [n, 1024] -> .delta [n, 1024], .bc [n, 32];  .y [n, 1024] -> .out [n, 512]
+        bI.P.D.own [22, 1024] from nothing: 16 rows of the recurrence, 4 of the convolution, its bias, and what goes past
+        bI.P.both [n, 1024], bI.P.mid [n, 512]                      -> bI.P.out
+  dec   dec.in [n, 46, 512], dec.spec               -> dec.out [n, 1025, 2]
 
-The large weights are 8-bit, one step size for each output; the numbers going in are rounded while running.
+The large weights are 8-bit numbers (of which 7 bits are used), one step size for each output; the numbers going in are rounded while running.
 """
-import argparse, hashlib, json, struct
+import argparse, hashlib, json, re, struct
 
 import numpy as np
 import onnx
@@ -74,7 +77,7 @@ class Maker:
     def linear(self, x, name, weight=None, bias=None):
         weight = weight or name + ".weight"
         w = self.w[weight].T
-        if any(p in name for p in self.plain):
+        if any(re.search(p, name) for p in self.plain):
             y = self.op("MatMul", x, self.const(weight, w))
         else:
             step = np.maximum(np.abs(w).max(0), 1e-9).astype("f4") / self.top
@@ -87,7 +90,8 @@ class Maker:
     def norm(self, x, name):
         return self.op("LayerNormalization", x, self.const(name + ".weight", self.w[name + ".weight"]), self.const(name + ".bias", self.w[name + ".bias"]), axis=-1, epsilon=1e-5)
 
-    def attention(self, x, name, time):
+    def attention(self, stage, name, time):
+        x = self.input(stage + ".in", ["n", "long", 512])
         x = self.norm(x, name + ".norm1")
         if time:
             qkv = self.linear(x, name + ".attn.qkv")
@@ -100,48 +104,38 @@ class Maker:
                 mul = lambda p, q: self.op("Mul", p, q)
                 parts[i] = self.op("Concat", self.op("Sub", mul(a, "cos"), mul(b, "sin")), self.op("Add", mul(a, "sin"), mul(b, "cos")), axis=-1)
         q, k, v = parts
-        near = self.op("Mul", self.op("MatMul", q, self.op("Transpose", k, perm=[0, 1, 3, 2])), self.num(0.125))
-        y = self.op("MatMul", self.op("Softmax", near, axis=-1), v)
+        self.output(stage + ".q", self.op("Mul", q, self.num(0.125)), ["n", 8, "long", 64])
+        self.output(stage + ".k", self.op("Transpose", k, perm=[0, 1, 3, 2]), ["n", 8, 64, "long"])
+        self.output(stage + ".v", v, ["n", 8, "long", 64])
+        q, k, v = self.input(stage + ".some_q", ["n", 8, "some", 64]), self.input(stage + ".all_k", ["n", 8, 64, "long"]), self.input(stage + ".all_v", ["n", 8, "long", 64])
+        y = self.op("MatMul", self.op("Softmax", self.op("MatMul", q, k), axis=-1), v)
         if time:  # what a frame says to itself is taken out
+            v = self.input(stage + ".some_v", ["n", 8, "some", 64])
             own = self.op("ReduceSum", self.op("Mul", y, v), self.ints(-1), keepdims=1)
             size = self.op("Max", self.op("ReduceSum", self.op("Mul", v, v), self.ints(-1), keepdims=1), self.num(1e-6))
             y = self.op("Sub", y, self.op("Mul", self.op("Div", own, size), v))
-        y = self.op("Reshape", self.op("Transpose", y, perm=[0, 2, 1, 3]), self.ints(0, 0, 512))
-        return self.linear(y, name + (".attn.proj" if time else ".self_attn.out_proj"))
+        y = self.op("Reshape", self.op("Transpose", y, perm=[0, 2, 1, 3]), self.ints(-1, 512))
+        self.output(stage + ".heard", self.linear(y, name + (".attn.proj" if time else ".self_attn.out_proj")), ["n", 512])
 
     def transformer(self, stage, name, time):
-        x = self.input(stage + ".in", ["n", "long", 512])
-        x = self.op("Add", x, self.attention(x, name, time))
+        self.attention(stage, name, time)
+        x = self.input(stage + ".mid", ["n", 512])
         up, down = (".ffn.0", ".ffn.3") if time else (".linear1", ".linear2")
         y = self.linear(self.op("Gelu", self.linear(self.norm(x, name + ".norm2"), name + up)), name + down)
-        self.output(stage + ".out", self.op("Add", x, y), ["n", "long", 512])
+        self.output(stage + ".out", self.op("Add", x, y), ["n", 512])
 
     def mamba(self, stage, name):
-        x = self.input(stage + ".in", ["n", "long", 512])
-        sides = []
         for d, side in (("f", "forward_blocks"), ("b", "backward_blocks")):
             p, at = f"{name}.{side}", f"{stage}.{d}"
-            shape = ["n", "long", 1024]
-            u, z = self.op("Split", self.linear(x, p + ".in_proj"), self.ints(1024, 1024), outs=2, axis=-1)
-            silu = lambda v: self.op("Mul", v, self.op("Sigmoid", v))
-            # Backwards is the same as forwards over the turned kernel, with the empty steps at the end.
-            kernel = self.w[p + ".conv1d.weight"]
-            kernel = self.const(p + ".conv", kernel if d == "f" else kernel[..., ::-1])
-            c = self.op("Conv", self.op("Transpose", u, perm=[0, 2, 1]), kernel, self.const(p + ".conv.bias", self.w[p + ".conv1d.bias"]), group=1024, kernel_shape=[4], pads=[3, 0] if d == "f" else [0, 3])
-            u = silu(self.op("Transpose", c, perm=[0, 2, 1]))
-            dt, bc = self.op("Split", self.linear(u, p + ".x_proj"), self.ints(32, 32), outs=2, axis=-1)
-            self.output(at + ".u", u, shape)
-            self.output(at + ".gate", silu(z), shape)
-            self.output(at + ".delta", self.op("Softplus", self.linear(dt, p + ".dt_proj")), shape)
-            self.output(at + ".bc", bc, ["n", "long", 32])
-            self.output(at + ".a", self.const(p + ".a", -np.exp(self.w[p + ".A_log"])), [1024, 16])
-            u, gate, y = self.input(at + ".u2", shape), self.input(at + ".gate2", shape), self.input(at + ".y", shape)
-            y = self.op("Mul", self.op("Add", y, self.op("Mul", u, self.const(p + ".D", self.w[p + ".D"]))), gate)
-            sides.append(self.op("Add", self.linear(y, p + ".out_proj"), stage + ".in"))
-        y = self.norm(self.linear(self.op("Concat", *sides, axis=-1), name + ".output_proj"), name + ".norm")
-        self.output(stage + ".out", self.op("Add", x, y), ["n", "long", 512])
-
-
+            self.output(at + ".wide", self.linear(self.input(at + ".in", ["n", 512]), p + ".in_proj"), ["n", 2048])
+            dt, bc = self.op("Split", self.linear(self.input(at + ".u", ["n", 1024]), p + ".x_proj"), self.ints(32, 32), outs=2, axis=-1)
+            self.output(at + ".delta", self.op("Softplus", self.linear(dt, p + ".dt_proj")), ["n", 1024])
+            self.output(at + ".bc", bc, ["n", 32])
+            self.output(at + ".out", self.linear(self.input(at + ".y", ["n", 1024]), p + ".out_proj"), ["n", 512])
+            own = [-np.exp(self.w[p + ".A_log"].T), self.w[p + ".conv1d.weight"][:, 0].T, self.w[p + ".conv1d.bias"][None], self.w[p + ".D"][None]]
+            self.output(at + ".own", self.const(p + ".own", np.concatenate(own).astype("f4")), [22, 1024])
+        both, x = self.input(stage + ".both", ["n", 1024]), self.input(stage + ".mid", ["n", 512])
+        self.output(stage + ".out", self.op("Add", x, self.norm(self.linear(both, name + ".output_proj"), name + ".norm")), ["n", 512])
 
 
 def build(w, path, bits, plain):
@@ -166,8 +160,9 @@ def build(w, path, bits, plain):
             m.mamba(*where) if i % 2 else m.transformer(*where, part == "t")
 
     x, spec = m.input("dec.in", ["n", 46, 512]), m.input("dec.spec", ["n", 1025, 2])
-    grow = (w["policy_embedding.weight"] @ w["denoise_decoder.condition.weight"].T + w["denoise_decoder.condition.bias"]).astype("f4")
-    scale, shift = m.op("Split", m.op("Gather", m.const("grow", grow), who, axis=0), m.ints(512, 512), outs=2, axis=-1)
+    # The decoder is told "speech" the same way for both choices of who.
+    grow = (w["denoise_decoder.condition.weight"][:, 0] + w["denoise_decoder.condition.bias"]).astype("f4")
+    scale, shift = m.const("grow", grow[:512]), m.const("shift", grow[512:])
     x = m.op("Add", m.op("Mul", x, m.op("Add", scale, m.num(1.0))), shift)
     raw = []
     for i, part in enumerate(m.op("Split", x, m.ints(*[1] * 46), outs=46, axis=1)):
@@ -195,8 +190,8 @@ if __name__ == "__main__":
     ap.add_argument("--head", required=True)
     ap.add_argument("--speech", required=True)
     ap.add_argument("--out", required=True)
-    ap.add_argument("--bits", type=int, default=8, help="7: also exact on old PCs without 8-bit dot products")
-    ap.add_argument("--plain", default="encoders,heads,dt_proj,x_proj", help="layers that keep full numbers; 'blocks,encoders,heads' for all")
+    ap.add_argument("--bits", type=int, default=7, help="8 is a little closer, but goes wrong on PCs without 8-bit dot products")
+    ap.add_argument("--plain", default=r"encoders,heads\..*\.3$", help="patterns of the layers that keep full numbers; 'blocks,encoders,heads' for all")
     a = ap.parse_args()
     build(read(a.head, a.speech), a.out, a.bits, a.plain.split(","))
     b = open(a.out, "rb").read()

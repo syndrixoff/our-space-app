@@ -13,9 +13,9 @@ use min_ui::prelude::*;
 use crate::ui::signal::{wake, Signal};
 
 use crate::api::{Attachment, Facing, Fault, Frame, Message, MessageKind, Packet, Permit, Result, Stop};
-use crate::ai::ears::Stand;
+use crate::ai::ears::{Ears, Stand};
 use crate::guard::secret;
-use crate::media::audio::Decoder;
+use crate::media::audio::{bands, level, Decoder, Encoder, SAMPLES};
 use crate::media::cache::Cache;
 use crate::media::{photo, wave};
 use crate::theme;
@@ -173,6 +173,22 @@ pub fn loose(data: &[u8]) -> Option<Vec<f32>> {
     Some(packets(data).iter().flat_map(|p| decoder.unpack(p)).map(|s| f32::from(s) / 32768.0).collect())
 }
 
+/// A recorded message once more, without its noise.
+fn cleaned(ears: &Ears, data: &[u8], going: &(dyn Fn() -> bool + Sync)) -> Result<Attachment> {
+    let sound = loose(data).ok_or(Fault::Damaged)?;
+    pack(&ears.clean(&sound, going)?).ok_or(Fault::Damaged)
+}
+
+/// Makes a voice message of sound at 16 kHz.
+fn pack(sound: &[f32]) -> Option<Attachment> {
+    let (mut encoder, mut take) = (Encoder::new()?, Take::default());
+    for part in sound.chunks_exact(SAMPLES) {
+        let part: Vec<i16> = part.iter().map(|s| (s * 32768.0).clamp(-32768.0, 32767.0) as i16).collect();
+        take.push(&Packet { opus: encoder.pack(&part)?, level: level(&part), bands: bands(&part) });
+    }
+    take.finish()
+}
+
 /// `1:05`
 pub fn clock(ms: u32) -> String {
     let s = ms / 1000;
@@ -207,6 +223,18 @@ impl Drop for Playing {
 struct Recording {
     take: Arc<Mutex<Take>>,
     held: Held,
+}
+
+/// A message whose noise is being taken out before it is sent.
+struct Cleaning {
+    original: Attachment,
+    going: Arc<AtomicBool>,
+}
+
+impl Drop for Cleaning {
+    fn drop(&mut self) {
+        self.going.store(false, SeqCst);
+    }
 }
 
 // ---------------------------------------------------------------- camera
@@ -331,6 +359,7 @@ struct Inner {
     progress: Signal<(u64, usize)>,
     played: std::cell::Cell<u64>,
     recording: RefCell<Option<Recording>>,
+    cleaning: RefCell<Option<Cleaning>>,
     asking_photo: Signal<bool>,
     camera: Shoot,
     viewing: Signal<Option<String>>,
@@ -391,6 +420,7 @@ impl Media {
             progress: Signal::new((0, 0)),
             played: Default::default(),
             recording: RefCell::new(None),
+            cleaning: RefCell::new(None),
             asking_photo: Signal::new(false),
             camera: Shoot::new(),
             viewing: Signal::new(None),
@@ -793,6 +823,9 @@ impl Media {
 
     /// The recording bar while recording, in place of the text field.
     pub fn recording(&self, sol: &Sol) -> Option<View> {
+        if self.0.cleaning.borrow().is_some() {
+            return Some(self.cleaning(sol));
+        }
         let (ms, full, levels) = {
             let recording = self.0.recording.borrow();
             let r = recording.as_ref()?;
@@ -822,27 +855,80 @@ impl Media {
                 c.line((x, (c.height - h) / 2.0), (x, (c.height + h) / 2.0), 3.0, if p.flat { p.on_theirs } else { p.on_accent });
             }
         });
-        let (me, me_send, sol) = (self.clone(), self.clone(), sol.clone());
+        let (me, me_send, me_clean, sol_clean, sol) = (self.clone(), self.clone(), self.clone(), sol.clone(), sol.clone());
         let (ground, ink) = if p.flat { (p.theirs, p.on_theirs) } else { (p.accent, p.on_accent) };
         let round = |path: &str, name: &str, ink: Color| col(icon(path).size(20.0).color(ink)).center().align(Align::Center).width(40.0).height(40.0).radius(20.0).alt(name).tooltip(name);
         let discard = round(icons::TRASH, "Discard", ink).on_click(move || {
             me.0.recording.borrow_mut().take();
         });
         let send = round(icons::SEND, "Send", ground).bg(ink).on_click(move || me_send.finish_recording(&sol));
-        Some(row((discard, meter.height(28.0).grow(), text(clock(ms)).size(14.0).color(ink).width(40.0), send)).gap(8.0).pad_xy(6.0, 4.0).height(48.0).radius(24.0).bg(ground))
+        let clean = (sol_clean.ears.cleaner_files.stand() == Stand::Ready).then(|| {
+            text("Clean").size(14.0).color(ink).pad_xy(8.0, 10.0).alt("Take out the noise, then send").on_click(move || me_clean.clean_and_send(&sol_clean))
+        });
+        Some(row((discard, meter.height(28.0).grow(), text(clock(ms)).size(14.0).color(ink).width(40.0), clean, send)).gap(8.0).pad_xy(6.0, 4.0).height(48.0).radius(24.0).bg(ground))
     }
 
     fn finish_recording(&self, sol: &Sol) {
-        let Some(r) = self.0.recording.borrow_mut().take() else { return };
+        if let Some(a) = self.recorded() {
+            send(sol, a);
+        }
+    }
+
+    /// Ends the recording and gives what was said.
+    fn recorded(&self) -> Option<Attachment> {
+        let r = self.0.recording.borrow_mut().take()?;
         // The microphone stops first.
         drop(r.held);
-        let take = std::mem::take(&mut *lock(&r.take));
-        match take.finish() {
-            Some(a) => {
-                send(sol, a);
-            }
-            None => toast("Too short. Tap the mic and talk."),
+        let said = std::mem::take(&mut *lock(&r.take)).finish();
+        if said.is_none() {
+            toast("Too short. Tap the mic and talk.");
         }
+        said
+    }
+
+    fn clean_and_send(&self, sol: &Sol) {
+        let Some(original) = self.recorded() else { return };
+        let (going, data, ears) = (Arc::new(AtomicBool::new(true)), original.data.clone(), sol.ears.clone());
+        *self.0.cleaning.borrow_mut() = Some(Cleaning { original, going: going.clone() });
+        self.0.loaded.update(|n| *n += 1);
+        let (go, inner, sol) = (going.clone(), Rc::downgrade(&self.0), sol.clone());
+        background(
+            move || cleaned(&ears, &data, &|| go.load(SeqCst)),
+            move |made| {
+                // Sent as it was, thrown away, or the page is gone.
+                let Some(inner) = inner.upgrade().filter(|_| going.load(SeqCst)) else { return };
+                let Some(waiting) = inner.cleaning.borrow_mut().take() else { return };
+                inner.loaded.update(|n| *n += 1);
+                match made {
+                    Ok(a) => {
+                        send(&sol, a);
+                    }
+                    Err(e) => {
+                        toast(format!("{e} It was sent as you recorded it."));
+                        send(&sol, waiting.original.clone());
+                    }
+                }
+            },
+        );
+    }
+
+    /// The bar while noise is taken out: the message can still go as it is, or not at all.
+    fn cleaning(&self, sol: &Sol) -> View {
+        let p = theme::now();
+        let (ground, ink) = if p.flat { (p.theirs, p.on_theirs) } else { (p.accent, p.on_accent) };
+        let (me, me_now, sol) = (self.clone(), self.clone(), sol.clone());
+        let end = |m: &Media| {
+            let waiting = m.0.cleaning.borrow_mut().take();
+            m.0.loaded.update(|n| *n += 1);
+            waiting
+        };
+        let discard = col(icon(icons::TRASH).size(20.0).color(ink)).center().align(Align::Center).width(40.0).height(40.0).alt("Discard").on_click(move || drop(end(&me)));
+        let now = text("Send as it is").size(14.0).color(ink).pad_xy(8.0, 10.0).on_click(move || {
+            if let Some(w) = end(&me_now) {
+                send(&sol, w.original.clone());
+            }
+        });
+        row((discard, text("Taking out the noise…").size(14.0).color(ink).grow(), now)).gap(8.0).pad_xy(6.0, 4.0).height(48.0).radius(24.0).bg(ground).align(Align::Center)
     }
 
     pub fn start_recording(&self, sol: &Sol) {
@@ -952,6 +1038,37 @@ mod tests {
         assert!(!held.stopped());
         drop(held);
         assert_eq!(n.load(SeqCst), 1);
+    }
+
+    #[test]
+    fn sound_becomes_a_message_of_the_same_length() {
+        let tone: Vec<f32> = (0..16_000).map(|i| (i as f32 * 0.2).sin() * if i < 8000 { 1.8 } else { 0.0 }).collect();
+        let a = pack(&tone).unwrap();
+        assert_eq!((a.kind, a.ms, packets(&a.data).len()), (MessageKind::Voice, 1000, 50));
+        assert!(a.wave.starts_with(|c| c != '0') && a.wave.ends_with('0'), "{}", a.wave);
+        assert!(pack(&tone[..3200]).is_none(), "too short");
+    }
+
+    /// `ISOLATOR` is the folder with the model and `noisy16.f32`.
+    #[test]
+    #[ignore = "needs the model"]
+    fn noise_is_taken_out_of_a_message() {
+        let folder = PathBuf::from(std::env::var("ISOLATOR").unwrap());
+        let noisy: Vec<f32> = std::fs::read(folder.join("noisy16.f32")).unwrap().as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
+        let ears = Ears::new(folder.clone(), fakes::parts(folder).transport);
+        assert_eq!(ears.cleaner_files.stand(), Stand::Ready);
+        let before = pack(&noisy).unwrap();
+        let start = std::time::Instant::now();
+        let after = cleaned(&ears, &before.data, &|| true).unwrap();
+        println!("{} ms of sound in {:?}\n{}\n{}", before.ms, start.elapsed(), before.wave, after.wave);
+        assert_eq!(after.ms, before.ms);
+        let quietest = |a: &Attachment| {
+            let mut parts: Vec<f32> = loose(&a.data).unwrap().chunks(1600).map(|c| c.iter().map(|s| s * s).sum::<f32>()).collect();
+            parts.sort_by(f32::total_cmp);
+            parts[parts.len() / 10]
+        };
+        assert!(quietest(&after) < quietest(&before) / 4.0, "the pauses are quieter");
+        assert!(cleaned(&ears, &before.data, &|| false).is_err());
     }
 
     #[test]

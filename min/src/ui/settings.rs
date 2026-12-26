@@ -99,6 +99,7 @@ impl SettingsPage {
         parts.extend(all_models(sol));
         parts.push(voice_text(sol));
         parts.push(free_talk(sol));
+        parts.push(less_noise(sol));
         parts.push(pet_words(sol));
         parts.push(photo_search(sol));
         parts.extend([alerts_text(), data(sol), lock(sol), section("About", vec![leads(sol, "About Sol", "Version, the people who made it, and the licence.", Page::About)])]);
@@ -244,7 +245,7 @@ fn alerts_text() -> View {
 
 /// All models at once, while one of them is not there.
 fn all_models(sol: &Sol) -> Option<View> {
-    let all = [sol.ears.files.clone(), sol.ears.turn_files.clone(), sol.mind.files.clone(), sol.mind.sight.clone()];
+    let all = [sol.ears.files.clone(), sol.ears.turn_files.clone(), sol.ears.cleaner_files.clone(), sol.mind.files.clone(), sol.mind.sight.clone()];
     let waiting: Vec<Fetch> = all.iter().filter(|f| matches!(f.stand(), Stand::Missing | Stand::Stopped(_))).cloned().collect();
     if waiting.len() < 2 {
         return None;
@@ -259,7 +260,7 @@ fn all_models(sol: &Sol) -> Option<View> {
         wake.send(());
     };
     Some(section("Models on this device", vec![
-        text("Speech to text, the pet's words and memory, and the search in photos. They run on this device; nothing is sent anywhere. Best on Wi-Fi.").muted(),
+        text("Speech to text, taking out noise, the pet's words and memory, and the search in photos. They run on this device; nothing is sent anywhere. Best on Wi-Fi.").muted(),
         button(format!("Download all, {size} MB")).primary().on_click(start),
     ]))
 }
@@ -278,6 +279,14 @@ fn free_talk(sol: &Sol) -> View {
     let about = "Hears when you begin to speak and when you are done, on this device; nothing is sent anywhere. With it and \"Voice messages as text\" you can talk with the pet without holding the microphone.";
     let ready = "Ready. In the pet's house, tap the microphone and just talk; tap it again to stop.";
     model(sol, "Talking without holding the button", about, ready, &sol.ears.turn_files, move || files.remove())
+}
+
+/// The model that takes noise out of recordings.
+fn less_noise(sol: &Sol) -> View {
+    let files = sol.ears.cleaner_files.clone();
+    let about = "Takes noise out of a voice message before you send it, on this device; nothing is sent anywhere.";
+    let ready = "Ready. While you record a voice message, tap \"Clean\" instead of the send button. A long message takes a while.";
+    model(sol, "Voice messages without noise", about, ready, &sol.ears.cleaner_files, move || files.remove())
 }
 
 /// The model with which the pet talks.
