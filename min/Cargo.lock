@@ -3530,25 +3530,25 @@ dependencies = [
 
 [[package]]
 name = "min-a11y"
-version = "0.1.0"
+version = "0.1.0-alpha"
 
 [[package]]
 name = "min-anim"
-version = "0.1.0"
+version = "0.1.0-alpha"
 dependencies = [
  "libm",
 ]
 
 [[package]]
 name = "min-effects"
-version = "0.1.0"
+version = "0.1.0-alpha"
 dependencies = [
  "min-scene",
 ]
 
 [[package]]
 name = "min-engine"
-version = "0.1.0"
+version = "0.1.0-alpha"
 dependencies = [
  "min-a11y",
  "min-anim",
@@ -3567,7 +3567,7 @@ dependencies = [
 
 [[package]]
 name = "min-font"
-version = "0.1.0"
+version = "0.1.0-alpha"
 dependencies = [
  "ab_glyph",
  "ttf-parser",
@@ -3575,14 +3575,14 @@ dependencies = [
 
 [[package]]
 name = "min-font-anbu"
-version = "0.1.0"
+version = "0.1.0-alpha"
 dependencies = [
  "min-font",
 ]
 
 [[package]]
 name = "min-font-renderer"
-version = "0.1.0"
+version = "0.1.0-alpha"
 dependencies = [
  "ab_glyph",
  "libm",
@@ -3592,7 +3592,7 @@ dependencies = [
 
 [[package]]
 name = "min-font-system"
-version = "0.1.0"
+version = "0.1.0-alpha"
 dependencies = [
  "memmap2",
  "min-font",
@@ -3602,7 +3602,7 @@ dependencies = [
 
 [[package]]
 name = "min-host"
-version = "0.1.0"
+version = "0.1.0-alpha"
 dependencies = [
  "accesskit",
  "accesskit_winit",
@@ -3625,14 +3625,14 @@ dependencies = [
 
 [[package]]
 name = "min-input"
-version = "0.1.0"
+version = "0.1.0-alpha"
 dependencies = [
  "min-scene",
 ]
 
 [[package]]
 name = "min-layout"
-version = "0.1.0"
+version = "0.1.0-alpha"
 dependencies = [
  "min-scene",
  "taffy",
@@ -3640,7 +3640,7 @@ dependencies = [
 
 [[package]]
 name = "min-render"
-version = "0.1.0"
+version = "0.1.0-alpha"
 dependencies = [
  "min-font",
  "min-scene",
@@ -3648,7 +3648,7 @@ dependencies = [
 
 [[package]]
 name = "min-render-soft"
-version = "0.1.0"
+version = "0.1.0-alpha"
 dependencies = [
  "libm",
  "min-font",
@@ -3660,7 +3660,7 @@ dependencies = [
 
 [[package]]
 name = "min-render-wgpu"
-version = "0.1.0"
+version = "0.1.0-alpha"
 dependencies = [
  "bytemuck",
  "min-font",
@@ -3674,11 +3674,11 @@ dependencies = [
 
 [[package]]
 name = "min-runtime"
-version = "0.1.0"
+version = "0.1.0-alpha"
 
 [[package]]
 name = "min-scene"
-version = "0.1.0"
+version = "0.1.0-alpha"
 dependencies = [
  "libm",
  "min-a11y",
@@ -3686,11 +3686,11 @@ dependencies = [
 
 [[package]]
 name = "min-state"
-version = "0.1.0"
+version = "0.1.0-alpha"
 
 [[package]]
 name = "min-system"
-version = "0.1.0"
+version = "0.1.0-alpha"
 dependencies = [
  "jni",
  "notify-rust",
@@ -3701,7 +3701,7 @@ dependencies = [
 
 [[package]]
 name = "min-text"
-version = "0.1.0"
+version = "0.1.0-alpha"
 dependencies = [
  "ab_glyph",
  "libm",
@@ -3713,7 +3713,7 @@ dependencies = [
 
 [[package]]
 name = "min-ui"
-version = "0.1.0"
+version = "0.1.0-alpha"
 dependencies = [
  "flate2",
  "min-engine",
@@ -3726,7 +3726,7 @@ dependencies = [
 
 [[package]]
 name = "min-ui-ux"
-version = "0.1.0"
+version = "0.1.0-alpha"
 dependencies = [
  "min-engine",
 ]
@@ -6049,7 +6049,7 @@ dependencies = [
 
 [[package]]
 name = "sol"
-version = "0.1.0"
+version = "0.1.0-alpha"
 dependencies = [
  "arti-client",
  "async-trait",

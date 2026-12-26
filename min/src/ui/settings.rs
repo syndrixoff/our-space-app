@@ -295,7 +295,7 @@ const ABOUT: [&str; 8] = [
     "Co-author: Haripriyan R (github.com/haripriyanr).",
     "Contributor and publisher: SYNDRIX (github.com/syndrixoff, www.syndrix.tech).",
     "Its locks and the way two devices talk follow Crypto Pigeon.",
-    "Free software under the GNU Affero General Public License, version 3 (AGPL v3). You may use, study, change and share it under that licence. It comes with no warranty.",
+    "Free software under the GNU General Public License, version 3 (GPL v3). The Signal libraries inside it are under the GNU Affero GPL, version 3 (AGPL v3), so its terms hold for the whole app too. You may use, study, change and share it under those licences. It comes with no warranty.",
     "Whoever gives you this app must also give you its source code. Ask them, or see www.syndrix.tech.",
     "It has not had an outside security review.",
 ];
@@ -329,7 +329,7 @@ mod tests {
     #[test]
     fn the_credits_and_the_licence_stay() {
         let all = ABOUT.join(" ");
-        for must in ["Mithun Kumar", "Haripriyan R", "SYNDRIX", "AGPL v3", "source code"] {
+        for must in ["Mithun Kumar", "Haripriyan R", "SYNDRIX", "(GPL v3)", "AGPL v3", "source code"] {
             assert!(all.contains(must), "{must}");
         }
     }
