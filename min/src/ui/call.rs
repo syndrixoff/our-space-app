@@ -7,6 +7,8 @@ use std::time::Duration;
 
 use min_ui::prelude::*;
 
+use crate::ui::signal::Signal;
+
 use crate::api::{CallEnd, CallState, Millis, Permit};
 use crate::call::state::Calls;
 use crate::theme::{self, Palette};

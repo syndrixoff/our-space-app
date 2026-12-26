@@ -10,6 +10,8 @@ use std::time::Duration;
 
 use min_ui::prelude::*;
 
+use crate::ui::signal::{wake, Signal};
+
 use crate::api::{Attachment, Facing, Fault, Frame, Message, MessageKind, Packet, Permit, Result, Stop};
 use crate::ai::ears::Stand;
 use crate::guard::secret;
@@ -45,7 +47,7 @@ pub struct Ticker {
 
 impl Ticker {
     pub fn new() -> Self {
-        Ticker { wake: Signal::new(()).sender(), waiting: Arc::default() }
+        Ticker { wake: wake(), waiting: Arc::default() }
     }
     pub fn after(&self, ms: u64) {
         let now = self.waiting.load(SeqCst);
@@ -72,7 +74,7 @@ pub struct Held {
 impl Held {
     pub fn new(going: Stop) -> Self {
         let held = Held { seen: Arc::default(), stop: Arc::new(Mutex::new(Some(going))) };
-        let (seen, stop, wake) = (held.seen.clone(), held.stop.clone(), Signal::new(()).sender());
+        let (seen, stop, wake) = (held.seen.clone(), held.stop.clone(), wake());
         std::thread::spawn(move || loop {
             let before = seen.load(SeqCst);
             std::thread::sleep(Duration::from_millis(400));
@@ -163,6 +165,12 @@ pub fn packets(mut data: &[u8]) -> Vec<Vec<u8>> {
         data = &rest[len..];
     }
     out
+}
+
+/// The sound of a voice message as the models want it: one channel at 16 kHz, from -1 to 1.
+pub fn loose(data: &[u8]) -> Option<Vec<f32>> {
+    let mut decoder = Decoder::new()?;
+    Some(packets(data).iter().flat_map(|p| decoder.unpack(p)).map(|s| f32::from(s) / 32768.0).collect())
 }
 
 /// `1:05`
@@ -579,9 +587,7 @@ impl Media {
                     background(
                         move || {
                             let file = store.attachment(&file)?.ok_or(Fault::Damaged)?;
-                            let mut decoder = Decoder::new().ok_or(Fault::Damaged)?;
-                            let sound: Vec<f32> = packets(&file.data).iter().flat_map(|p| decoder.unpack(p)).map(|s| f32::from(s) / 32768.0).collect();
-                            ears.words(&sound, language)
+                            ears.words(&loose(&file.data).ok_or(Fault::Damaged)?, language)
                         },
                         move |heard| match heard {
                             Ok(words) => all.update(|w| {

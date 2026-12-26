@@ -5,11 +5,12 @@ use std::sync::{Arc, Mutex};
 
 use crate::ai::fetch::{lock, Fetch, File, Source};
 use crate::ai::mochi::{prompt, Call, Memory, Mochi, Reply, State, Turn, FILES};
+use crate::ai::find::{self, Finder};
 use crate::ai::recall::{self, Recall};
 use crate::api::{Fault, Result, Transport};
 
 pub static SOURCE: Source = Source {
-    path: "/konradjr007/our-space-mochi-brain-v2-onnx/resolve/main",
+    path: "/konradjr007/mochi-brain-onnx/resolve/main",
     files: &[
         File { kept: FILES[0], there: "mochi.onnx", size: 176_215_129, sha256: "ec6c7073cda60409e37623b3a661e95371fb32abad5c021513ced7c08ce86a95" },
         File { kept: FILES[1], there: "mochi-words.bin", size: 4_151_484, sha256: "777fa53acd2beffab656945855963ed7ce4417ffae64635db4698ea849b5283a" },
@@ -20,6 +21,9 @@ pub static SOURCE: Source = Source {
 pub struct Mind {
     /// Mochi's files, and those that find earlier talks by meaning.
     pub files: Fetch,
+    /// The files that find photos by what they show. Some are the same as in `files`.
+    pub sight: Fetch,
+    pub finder: Finder,
     recall: Recall,
     model: Arc<Mutex<Option<Arc<Mochi>>>>,
 }
@@ -28,11 +32,15 @@ impl Mind {
     pub fn new(folder: PathBuf, transport: Arc<dyn Transport>) -> Self {
         let mut sources = vec![&SOURCE];
         sources.extend(Some(&recall::SOURCE).filter(|s| s.is_out()));
-        Mind { recall: Recall::new(folder.clone()), files: Fetch::all(sources, folder, transport), model: Arc::default() }
+        Mind { recall: Recall::new(folder.clone()), finder: Finder::new(folder.clone()), sight: Fetch::all(vec![&recall::SOURCE, &find::SOURCE], folder.clone(), transport.clone()), files: Fetch::all(sources, folder, transport), model: Arc::default() }
     }
     pub fn remove(&self) {
         self.close();
-        self.files.remove();
+        self.files.remove_but(&[&self.sight]);
+    }
+    pub fn remove_sight(&self) {
+        self.finder.close();
+        self.sight.remove_but(&[&self.files]);
     }
     /// Gives its memory back, with all it still holds of the talk; it opens again by itself.
     pub fn close(&self) {

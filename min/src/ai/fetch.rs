@@ -89,9 +89,10 @@ impl Fetch {
     pub fn folder(&self) -> &Path {
         &self.0.folder
     }
-    /// All of it, in MB, for the question.
+    /// What is still to be loaded, in MB, for the question.
     pub fn megabytes(&self) -> usize {
-        self.size().div_ceil(1_000_000)
+        let there = |f: &&File| fs::metadata(self.0.folder.join(f.kept)).is_ok_and(|m| m.len() == f.size as u64);
+        self.0.sources.iter().flat_map(|s| s.files).filter(|f| !there(f)).map(|f| f.size).sum::<usize>().div_ceil(1_000_000)
     }
     fn size(&self) -> usize {
         self.0.sources.iter().map(|s| s.size()).sum()
@@ -125,9 +126,14 @@ impl Fetch {
 
     /// Stops the download and deletes all of it.
     pub fn remove(&self) {
+        self.remove_but(&[]);
+    }
+    /// The same, but leaves the files that one of `others` has or is getting.
+    pub fn remove_but(&self, others: &[&Fetch]) {
+        let needed = |f: &&File| others.iter().filter(|o| o.stand() != Stand::Missing).flat_map(|o| &o.0.sources).flat_map(|s| s.files).any(|o| o.kept == f.kept);
         self.0.turn.fetch_add(1, SeqCst);
         *lock(&self.0.stand) = Stand::Missing;
-        for f in self.0.sources.iter().flat_map(|s| s.files) {
+        for f in self.0.sources.iter().flat_map(|s| s.files).filter(|f| !needed(f)) {
             let _ = fs::remove_file(self.0.folder.join(f.kept));
             let _ = fs::remove_file(self.0.folder.join(format!("{}.part", f.kept)));
         }

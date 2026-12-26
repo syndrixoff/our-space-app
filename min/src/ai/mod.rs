@@ -3,8 +3,11 @@
 pub mod cache;
 pub mod ears;
 pub mod fetch;
+pub mod find;
+mod hear;
 pub mod mind;
 pub mod mochi;
 pub mod recall;
+mod see;
 mod whisper;
 pub mod words;

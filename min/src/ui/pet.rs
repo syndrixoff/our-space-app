@@ -11,6 +11,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use min_ui::prelude::*;
 
+use crate::ui::signal::Signal;
+
 use crate::api::{kinds, Care, Change, Chat, ChatStatus, Clock, Device, MessageKind, Mood, PetBrain, PetEvent, Species, Uid};
 use crate::pet::acts::Move;
 use crate::pet::alone;

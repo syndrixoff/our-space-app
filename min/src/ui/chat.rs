@@ -10,6 +10,8 @@ use std::time::Duration;
 use chrono::NaiveDate;
 use min_ui::prelude::*;
 
+use crate::ui::signal::{wake, Signal};
+
 use crate::api::{kinds, Chat, ChatStatus, Fault, Message, MessageKind, Millis, Result, Source, Store};
 use crate::pairing::request::clean_name;
 use crate::theme;
@@ -116,7 +118,7 @@ struct Presence {
 
 impl Presence {
     fn new() -> Self {
-        Presence { frames: Arc::default(), on: Arc::default(), wake: Signal::new(()).sender() }
+        Presence { frames: Arc::default(), on: Arc::default(), wake: wake() }
     }
     fn shown(&self, chat: &Arc<dyn Chat>) {
         self.frames.fetch_add(1, SeqCst);

@@ -7,6 +7,8 @@ use std::sync::Arc;
 
 use min_ui::prelude::*;
 
+use crate::ui::signal::Signal;
+
 use crate::api::{Frame, Millis, Uid, VanishMessage, VanishState, VANISH_CHOICES};
 use crate::media::photo;
 use crate::theme;

@@ -4,6 +4,8 @@ use std::cell::Cell;
 
 use min_ui::prelude::*;
 
+use crate::ui::signal::Signal;
+
 use crate::activation::{self, Outcome};
 use crate::ui::{self, Sol};
 

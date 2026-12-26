@@ -19,12 +19,12 @@ use super::whisper::Fault;
 use super::words::Words;
 use crate::crypto;
 
-pub const FILES: [&str; 2] = ["memory.onnx", "memory-words.bin"];
+pub const FILES: [&str; 2] = ["memory-all.onnx", "memory-words.bin"];
 /// Not offered for download while a fingerprint is missing.
 pub static SOURCE: Source = Source {
     path: "/konradjr007/embeddinggemma-2-q4-ONNX/resolve/main",
     files: &[
-        File { kept: FILES[0], there: "rten/memory.onnx", size: 190_957_115, sha256: "f2aedd10c4c803e3a885f565c9c92a8c965ce4d687cd459d50cc43ace591f710" },
+        File { kept: FILES[0], there: "rten/memory-all.onnx", size: 189_389_522, sha256: "9e1381c168113f61a7fe83e80c1029ac66eca23efed1954d09623a0dae30796a" },
         File { kept: FILES[1], there: "rten/memory-words.bin", size: 4_151_307, sha256: "d12f42575a4cedf0b81855b5bd500f768a746361c4d49aba287145f8357dd635" },
     ],
 };
@@ -47,6 +47,8 @@ struct Gemma {
     model: Model,
     words: Words,
     input: NodeId,
+    /// What is seen or heard goes in here; a text has none of it.
+    features: NodeId,
     output: NodeId,
     start: u32,
     end: u32,
@@ -57,7 +59,7 @@ fn gemma(folder: &Path) -> Result<Arc<dyn Reader>, Fault> {
     let model = Model::load_file(folder.join(FILES[0]))?;
     let mark = |name| words.mark(name).ok_or("a mark is missing");
     let (start, end) = (mark("<bos>")?, mark("<eos>")?);
-    Ok(Arc::new(Gemma { input: model.node_id("input_ids")?, output: model.node_id("sentence_embedding")?, model, words, start, end }))
+    Ok(Arc::new(Gemma { input: model.node_id("input_ids")?, features: model.node_id("features")?, output: model.node_id("sentence_embedding")?, model, words, start, end }))
 }
 
 impl Reader for Gemma {
@@ -67,7 +69,8 @@ impl Reader for Gemma {
         ids.truncate(LONGEST - 1);
         ids.push(self.end);
         let ids = NdTensor::from_data([1, ids.len()], ids.iter().map(|i| *i as i32).collect::<Vec<_>>());
-        let out = self.model.run(vec![(self.input, ids.view().into())], &[self.output], None)?;
+        let none = NdTensor::from_data([0, 512], Vec::<f32>::new());
+        let out = self.model.run(vec![(self.input, ids.view().into()), (self.features, none.view().into())], &[self.output], None)?;
         let vector: NdTensor<f32, 2> = out.into_iter().next().ok_or("no vector")?.try_into()?;
         Ok(vector.iter().copied().collect())
     }

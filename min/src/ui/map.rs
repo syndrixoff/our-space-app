@@ -6,6 +6,8 @@ use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
 
 use min_ui::prelude::*;
+
+use crate::ui::signal::Signal;
 use min_ui::{Canvas, Image};
 
 use crate::api::{Fix, LinkState, Millis, MessageKind, Permit, Place, Stop, Store};

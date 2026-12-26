@@ -7,6 +7,8 @@ use std::sync::{Arc, Mutex};
 
 use min_ui::prelude::*;
 
+use crate::ui::signal::Signal;
+
 use crate::ai::fetch::{lock, Stand};
 use crate::ai::mind::Mind;
 use crate::ai::mochi::{Memory, Reply, State, Turn};

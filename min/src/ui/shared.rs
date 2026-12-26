@@ -5,6 +5,8 @@ use std::collections::BTreeMap;
 
 use chrono::{Datelike, NaiveDate};
 use min_ui::prelude::*;
+
+use crate::ui::signal::Signal;
 use serde_json::{json, Value};
 
 use crate::api::{kinds, ChatStatus, Message, SharedItem};

@@ -5,11 +5,14 @@ use std::rc::Rc;
 
 use min_ui::prelude::*;
 
+use crate::ui::signal::Signal;
+
 use crate::api::{kinds, meta, ChatStatus, Message, MessageKind, Source};
 use crate::theme;
 use crate::together::{self, day_of};
 use crate::ui::chat_format as format;
 use crate::ui::kit::{self, icons};
+use crate::ui::seek::Seek;
 use crate::ui::{self, shared, vanish, Page, Sol};
 
 /// Where the row number of the newest message that was on screen is kept.
@@ -51,6 +54,8 @@ pub struct ChatsPage {
     kind: Signal<usize>,
     /// The newest messages, and the store version they were read at.
     messages: RefCell<Option<(u64, Rc<Vec<Message>>)>>,
+    /// Photos and voice messages by what they are about.
+    seek: Seek,
 }
 
 /// One row of the list.
@@ -80,8 +85,12 @@ impl Line {
 }
 
 impl ChatsPage {
-    pub fn new(_sol: &Sol) -> Self {
-        ChatsPage { offset: Signal::new(0.0), searching: Signal::new(false), query: Signal::new(String::new()), adding: Signal::new(false), kind: Signal::new(0), messages: RefCell::default() }
+    pub fn new(sol: &Sol) -> Self {
+        ChatsPage { offset: Signal::new(0.0), searching: Signal::new(false), query: Signal::new(String::new()), adding: Signal::new(false), kind: Signal::new(0), messages: RefCell::default(), seek: Seek::new(sol) }
+    }
+    /// Another page shows.
+    pub fn leave(&self) {
+        self.seek.rest();
     }
 
     fn lines(&self, sol: &Sol, status: Option<&ChatStatus>, messages: &[Message]) -> Vec<Line> {
@@ -185,15 +194,23 @@ impl ChatsPage {
                 .collect()
             })
             .unwrap_or_default();
-        let nothing = (rows.is_empty() && found.is_empty()).then(|| text("Nothing found.").color(p.muted).center().pad_xy(14.0, 24.0));
+        if !searching {
+            self.seek.rest();
+        }
+        let alike = searching.then(|| self.seek.view(sol, self.query.get().trim())).flatten();
+        let nothing = (rows.is_empty() && found.is_empty() && alike.is_none()).then(|| text("Nothing found.").color(p.muted).center().pad_xy(14.0, 24.0));
         let found = (!found.is_empty()).then(|| col((label("Messages").pad_xy(14.0, 8.0), col(found))));
 
-        let list = col((col(rows).gap(0.0), found, nothing)).gap(0.0);
+        let list = col((col(rows).gap(0.0), found, alike, nothing)).gap(0.0);
         // Room at the end, so that the round button never lies on the last row.
         let list = scroll(&self.offset, col((list, col(()).height(84.0)))).grow();
         let above = if searching { col(search(&self.query, "Search chats and messages")).pad_xy(20.0, 0.0) } else { self.kinds() };
         let page = col((self.top(sol), above, list)).gap(14.0).grow();
-        stack((page, self.floating(sol, status.as_ref()))).max_width(640.0).grow()
+        let page = stack((page, self.floating(sol, status.as_ref()))).max_width(640.0).grow();
+        match self.seek.over(sol) {
+            Some(over) => stack((page, over)).grow(),
+            None => page,
+        }
     }
 
     /// The tabs as pills: the chosen one filled.

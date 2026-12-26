@@ -3,6 +3,8 @@
 
 use min_ui::prelude::*;
 
+use crate::ui::signal::Signal;
+
 use crate::theme;
 use crate::ui::kit::{self, icons};
 use crate::ui::Sol;

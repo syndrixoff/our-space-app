@@ -1,8 +1,9 @@
 //! Settings: how Sol looks, how it hides and locks, what is shared, history, and About.
 
-use std::sync::Arc;
 
 use min_ui::prelude::*;
+
+use crate::ui::signal::Signal;
 use min_ui::Field;
 
 use crate::api::{meta, Alert, Change, Permit};
@@ -97,6 +98,7 @@ impl SettingsPage {
         parts.push(section("Language", vec![leads(sol, now, "For voice features. Sol's own words are in English for now.", Page::Language)]));
         parts.push(voice_text(sol));
         parts.push(pet_words(sol));
+        parts.push(photo_search(sol));
         parts.extend([alerts_text(), data(sol), lock(sol), section("About", vec![leads(sol, "About Sol", "Version, the people who made it, and the licence.", Page::About)])]);
         ui::page(sol, &self.offset, "Settings", parts)
     }
@@ -131,7 +133,7 @@ impl SettingsPage {
     fn privacy(&self, sol: &Sol) -> View {
         let mut rows = vec![
             leads(sol, "Change code", "The digits you type to open Sol.", Page::ChangeCode),
-            leads(sol, "Change passphrase", "It unlocks your messages after a restart or Lock fully.", Page::ChangePassphrase),
+            leads(sol, "Change passphrase", "It unlocks your messages after a restart of the phone or of Sol.", Page::ChangePassphrase),
             self.live.view("Online, typing & seen", "Share them with your contact. Off means neither of you sees the other's."),
         ];
         if sol.store().is_ok() {
@@ -234,7 +236,7 @@ fn alerts_text() -> View {
     let (_, words) = alerts::words(Alert::Message);
     section("Messages and alerts", vec![
         text(format!("An alert only says \"{words}\". It never names a person or a message.")).muted(),
-        text("Messages arrive while Sol runs, also locked and out of sight. After Lock fully or a restart they wait until you enter your passphrase.").muted(),
+        text("Messages arrive while Sol runs, also locked and out of sight. After a restart they wait until you enter your passphrase.").muted(),
     ])
 }
 
@@ -251,6 +253,14 @@ fn pet_words(sol: &Sol) -> View {
     let mind = sol.mind.clone();
     let about = "A small language model of its own lets the pet answer you and choose its animations, on this device; nothing is sent anywhere.";
     model(sol, "Talking with the pet", about, "Ready. Open the pet's house and say something. It can be wrong, and it is no help in an emergency.", &sol.mind.files, move || mind.remove())
+}
+
+/// The model that finds photos by what they show.
+fn photo_search(sol: &Sol) -> View {
+    let mind = sol.mind.clone();
+    let about = "Type what a photo shows, like \"blue flowers\", into the search of your chats. The model looks at your photos on this device; nothing is sent anywhere.";
+    let ready = "Ready. New photos are looked at while the search is open, the newest first. With \"Voice messages as text\" it finds voice messages by what they are about, too.";
+    model(sol, "Search photos by what they show", about, ready, &sol.mind.sight, move || mind.remove_sight())
 }
 
 /// Getting and removing one of the models that run on this device.
@@ -274,7 +284,7 @@ fn model(sol: &Sol, name: &str, about: &str, ready: &str, files: &Fetch, remove:
             button("Cancel").on_click(remove),
         )),
         Stand::Stopped(why) => col((text(format!("The download stopped. {why}")).color(theme::now().warn), row((button("Go on").primary().grow().on_click(start), button("Remove").grow().on_click(remove))).gap(8.0))),
-        Stand::Ready => col((text(ready).muted(), button(format!("Remove, frees {size} MB")).on_click(remove))),
+        Stand::Ready => col((text(ready).muted(), button("Remove").on_click(remove))),
     };
     section(name, vec![below.gap(12.0)])
 }
@@ -287,11 +297,10 @@ fn data(sol: &Sol) -> View {
 }
 
 fn lock(sol: &Sol) -> View {
-    let (now, fully) = (Arc::new(sol.clone()), sol.clone());
+    let now = sol.clone();
     section("Lock", vec![
-        text("Lock now: your code opens Sol again. Lock fully: also forgets the keys, so the passphrase is needed next time.").muted(),
-        row((button("Lock now").primary().grow().on_click(move || now.lock()), button("Lock fully").danger().grow().on_click(move || fully.lock_fully()))).gap(12.0),
-        text("Sol also locks when you leave it, and when nothing was touched for two minutes.").muted(),
+        button("Lock now").primary().on_click(move || now.lock()),
+        text("Your code opens it again. Sol also locks when you leave it, and when nothing was touched for two minutes.").muted(),
     ])
 }
 
@@ -368,11 +377,11 @@ mod tests {
     }
 
     #[test]
-    fn lock_fully_from_settings() {
+    fn the_one_lock_from_settings() {
         let (sol, dir) = open("settings-lock");
         sol.draft.set("half".into());
-        draw(&sol, "click:Lock fully");
-        assert_eq!(sol.draft.get(), "");
+        draw(&sol, "click:Lock now");
+        assert_eq!(sol.draft.get(), "half", "the keys stay, so the code is enough to come back");
         assert_eq!(sol.screen(), crate::guard::route::Screen::Code);
         std::fs::remove_dir_all(dir).unwrap();
     }

@@ -8,6 +8,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use min_ui::prelude::*;
 
+use crate::ui::signal::Signal;
+
 use crate::ai::ears::Stand;
 use crate::api::{Fault, Permit, BANDS};
 use crate::media::audio::Decoder;

@@ -9,6 +9,8 @@ use std::time::Duration;
 
 use min_ui::prelude::*;
 
+use crate::ui::signal::Signal;
+
 use crate::api::{meta, Change, Chat, ChatStatus, Fault, LinkState, PairState};
 use crate::pairing::request::{clean_name, MAX_NAME};
 use crate::theme;
@@ -86,7 +88,7 @@ fn lines(code: &str) -> String {
 }
 
 fn note(words: impl Into<String>) -> View {
-    text(words).color(theme::now().muted)
+    text(words.into()).color(theme::now().muted)
 }
 
 impl PairPage {

@@ -3565,7 +3565,7 @@ dependencies = [
  "min-anim",
  "min-effects",
  "min-font",
- "min-font-anbu",
+ "min-font-open",
  "min-font-renderer",
  "min-input",
  "min-layout",
@@ -3585,7 +3585,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "min-font-anbu"
+name = "min-font-open"
 version = "0.1.0-alpha"
 dependencies = [
  "min-font",
@@ -3618,18 +3618,18 @@ dependencies = [
  "accesskit",
  "accesskit_winit",
  "min-a11y",
- "min-anim",
  "min-font",
- "min-font-anbu",
+ "min-font-open",
  "min-font-system",
  "min-input",
- "min-layout",
  "min-render",
  "min-render-soft",
  "min-render-wgpu",
- "min-runtime",
  "min-scene",
  "min-system",
+ "objc2 0.5.3",
+ "objc2-app-kit 0.2.2",
+ "objc2-foundation 0.2.2",
  "softbuffer",
  "winit",
 ]
@@ -3662,6 +3662,15 @@ name = "min-render-3d"
 version = "0.1.0-alpha"
 
 [[package]]
+name = "min-render-embedded"
+version = "0.1.0-alpha"
+dependencies = [
+ "min-font",
+ "min-render-soft",
+ "min-scene",
+]
+
+[[package]]
 name = "min-render-soft"
 version = "0.1.0-alpha"
 dependencies = [
@@ -3688,10 +3697,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "min-runtime"
-version = "0.1.0-alpha"
-
-[[package]]
 name = "min-scene"
 version = "0.1.0-alpha"
 dependencies = [
@@ -3707,9 +3712,16 @@ version = "0.1.0-alpha"
 name = "min-system"
 version = "0.1.0-alpha"
 dependencies = [
+ "block2 0.5.1",
+ "dispatch",
  "futures",
  "jni",
  "notify-rust",
+ "objc2 0.5.3",
+ "objc2-foundation 0.2.2",
+ "objc2-ui-kit 0.2.2",
+ "objc2-uniform-type-identifiers 0.2.2",
+ "objc2-user-notifications",
  "pulseaudio",
  "rfd",
  "tray-icon",
@@ -3735,6 +3747,7 @@ dependencies = [
  "flate2",
  "min-engine",
  "min-host",
+ "min-render-embedded",
  "min-system",
  "min-ui-ux",
  "minisign-verify",

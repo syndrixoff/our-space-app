@@ -2,6 +2,8 @@
 
 use min_ui::prelude::*;
 
+use crate::ui::signal::Signal;
+
 use crate::api::meta;
 use crate::theme;
 use crate::ui::kit::{self, icons};
@@ -36,7 +38,7 @@ impl MePage {
         .bg(p.surface)
         .radius(p.radius)
         .on_click(go(Page::Pair));
-        let (now, fully) = (sol.clone(), sol.clone());
+        let now = sol.clone();
         let body = col((
             title("Me"),
             profile,
@@ -47,7 +49,6 @@ impl MePage {
             ]),
             kit::group(vec![
                 kit::entry(icons::LOCK, kit::hue(1), "Lock now", "Your code opens it again", None).on_click(move || now.lock()),
-                kit::entry(icons::LOCK, p.sos, "Lock fully", "Needs the passphrase next time", None).on_click(move || fully.lock_fully()),
             ]),
         ))
         .gap(14.0)

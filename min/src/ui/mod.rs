@@ -33,8 +33,10 @@ pub mod pet;
 pub mod pet_room;
 pub mod pet_talk;
 pub mod qr;
+pub mod seek;
 pub mod settings;
 pub mod shared;
+pub mod signal;
 pub mod sos;
 pub mod talk;
 pub mod vanish;
@@ -44,6 +46,8 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
 use min_ui::prelude::*;
+
+use crate::ui::signal::Signal;
 
 use crate::ai::ears::Ears;
 use crate::ai::mind::Mind;
@@ -317,6 +321,7 @@ impl Sol {
     pub fn lock(&self) {
         self.locks.set(self.locks.get() + 1);
         self.mind.close();
+        self.mind.finder.close();
         self.session.quick_lock();
         self.unlocked.set(false);
         *self.pages.borrow_mut() = None;
@@ -395,6 +400,7 @@ impl Sol {
 
     /// The whole window.
     pub fn view(&self) -> View {
+        signal::new_picture();
         self.hear();
         let alone = self.clone();
         min_ui::every(5_000, move || alone.left_alone(min_ui::idle().as_millis() as i64));
@@ -419,6 +425,10 @@ impl Sol {
                 }
                 if page != Page::Pet {
                     self.mind.close();
+                }
+                if page != Page::Chats {
+                    p.chats.leave();
+                    self.mind.finder.close();
                 }
                 if page != Page::Import {
                     p.import.leave();

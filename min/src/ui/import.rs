@@ -8,6 +8,8 @@ use std::sync::Arc;
 use chrono::{DateTime, Local};
 use min_ui::prelude::*;
 
+use crate::ui::signal::Signal;
+
 use crate::api::{Fault, Millis, Source, Store};
 use crate::import::{self, Export};
 use crate::theme;
@@ -46,7 +48,7 @@ pub struct ImportPage {
 }
 
 fn note(words: impl Into<String>) -> View {
-    text(words).color(theme::now().muted)
+    text(words.into()).color(theme::now().muted)
 }
 
 fn source_name(source: Source) -> &'static str {

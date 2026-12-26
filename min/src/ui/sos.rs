@@ -8,6 +8,8 @@ use std::time::Duration;
 
 use min_ui::prelude::*;
 
+use crate::ui::signal::Signal;
+
 use crate::api::{meta, Change, Fault, Permit, Status, Store, Uid};
 use crate::map::{clean_number, share, EMERGENCY};
 use crate::pet::whims;

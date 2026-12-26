@@ -1,6 +1,8 @@
 //! Letters that open on a chosen day.
 
 use min_ui::prelude::*;
+
+use crate::ui::signal::Signal;
 use serde_json::json;
 
 use crate::api::kinds;

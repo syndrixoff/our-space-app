@@ -2,6 +2,8 @@
 
 use min_ui::prelude::*;
 
+use crate::ui::signal::Signal;
+
 use crate::theme;
 
 pub const CHEVRON: &str = "M8.6 5.4L10 4l8 8-8 8-1.4-1.4L13.800 12z";

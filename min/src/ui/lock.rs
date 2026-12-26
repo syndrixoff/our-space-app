@@ -4,6 +4,8 @@ use std::thread;
 use std::time::Duration;
 
 use min_ui::prelude::*;
+
+use crate::ui::signal::Signal;
 use min_ui::Field;
 
 use crate::api::Result;
@@ -316,7 +318,7 @@ impl LockPage {
         };
         let enter = create.clone();
         let lock = sol.clone();
-        alone(&self.offset, icons::LOCK, "Choose a passphrase", "It protects everything here. You type it only after a restart or a full lock; the rest of the time your code is enough.", vec![
+        alone(&self.offset, icons::LOCK, "Choose a passphrase", "It protects everything here. You type it only after a restart; the rest of the time your code is enough.", vec![
             phrase_field(&f.new, "Passphrase"),
             phrase_field(&f.again, "Repeat passphrase").on_submit(enter),
             f.problem(phrase_problem(&new, &again)),
@@ -382,7 +384,7 @@ impl LockPage {
         };
         let enter = open.clone();
         let lock = sol.clone();
-        alone(&self.offset, icons::LOCK, "Welcome back", "Your passphrase opens your messages after a restart or a full lock.", vec![
+        alone(&self.offset, icons::LOCK, "Welcome back", "Your passphrase opens your messages after a restart, or after five wrong codes.", vec![
             phrase_field(&f.current, "Passphrase").on_submit(enter),
             f.problem(None),
             kit::main_button("Unlock", !f.current.get().is_empty(), f.busy.get(), open),

@@ -1,6 +1,8 @@
 //! Makes and restores the backup file. Both ask for the passphrase and the secret code.
 
 use min_ui::prelude::*;
+
+use crate::ui::signal::Signal;
 use zeroize::Zeroizing;
 
 use crate::api::Fault;
