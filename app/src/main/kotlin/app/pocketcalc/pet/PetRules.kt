@@ -30,10 +30,12 @@ object PetRules {
         "hungry" to ("hungry" to "eat look_around wiggle"),
         "sleepy" to ("sleepy" to "yawn sleep"),
         "location_shared" to ("happy calm loving" to "look_around wave bounce"),
+        "chat_tense" to ("worried calm loving sad" to "nuzzle look_around hide wave"),
+        "made_up" to ("happy loving excited" to "dance heart_eyes spin jump"),
     )
     private val PARTY = setOf("streak_milestone", "anniversary", "level_up", "hungry", "sleepy")
 
-    fun allowed(event: String, time: String, hunger: Int, happiness: Int, energy: Int, bond: Int): Allowed {
+    fun allowed(event: String, time: String, hunger: Int, happiness: Int, energy: Int, bond: Int, chat: String? = null): Allowed {
         if (event in PetBrain.SOS) return Allowed(listOf("worried"), listOf("look_around"))
         val b = BASE.getValue(event)
         val m = b.first.split(" ").toMutableList(); val a = b.second.split(" ").toMutableList()
@@ -46,6 +48,8 @@ object PetRules {
         if (happiness < 25 && event in setOf("opened_app", "petted", "hugged")) m += listOf("sad", "calm")
         if (event in PetBrain.CARE && bond < 25) { m += "shy"; a += listOf("hide", "blush") }
         if (event in PetBrain.CARE && bond >= 80) m += "loving"
+        // While the chat is tense she may be worried and cuddle up, whatever happened.
+        if (chat == "tense" && event !in PetBrain.CHAT) { m += "worried"; a += "nuzzle" }
         return Allowed(m.distinct(), a.distinct())
     }
 
@@ -75,6 +79,14 @@ object PetRules {
             likes.none { it.lowercase() in s }) return false
         return !Regex("\\b(he|she|him|her|his|hers)\\b").containsMatchIn(s)
     }
+
+    private val SIDES = Regex("\\b(fault|blame\\w*|started it|fight\\w*|argu\\w*|quarrel\\w*)\\b")
+
+    /**
+     * True if the line calls it a fight or blames someone. The chat's mood is only a guess from words, and she never
+     * takes sides: she can be worried, cuddle up or ask for a break, never judge.
+     */
+    fun takesSides(say: String): Boolean = SIDES.containsMatchIn(say.lowercase())
 
     private val SLEEPY = Regex("\\b(sleepy power|a little sleepy|i'm (so )?sleepy|ya+wn|eyes are getting heavy|it's (so )?late|moon is up|stars look sleepy|be dreaming|blanket time)\\b")
     private val HUNGRY = Regex("\\b(rumbling|use a snack|belly growling|snack after this|i'm (so )?hungry|bowl looks)\\b")

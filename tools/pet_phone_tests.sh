@@ -14,7 +14,7 @@ ADB="$ANDROID_HOME/platform-tools/adb"; [ -f "$ADB.exe" ] && ADB="$ADB.exe"
 AAPT=$(ls -d "$ANDROID_HOME"/build-tools/*/ | tail -1)aapt2; [ -f "$AAPT.exe" ] && AAPT="$AAPT.exe"
 APK="$ROOT/app/build/outputs/apk"
 OUT="$ROOT/app/build/pet-phone"
-MODEL="$ROOT/pet_model/pet-brain-q4_k_m.gguf"
+MODEL="$ROOT/test_model/pet-brain-1.5b-q4_k_m.gguf"
 PIN=3a99a8d53ee20257ec95363a1c066286d25a828ae5ebbb9a4167911970779269
 RUNNER=app.pocketcalc.debug.test/androidx.test.runner.AndroidJUnitRunner
 mkdir -p "$OUT"

@@ -26,7 +26,7 @@ import kotlinx.coroutines.withContext
 
 /*
  * Debug builds only: Mochi's voice in Bunny lab, the same way her screen does it (PetTalk): her body reacts at once,
- * the words follow from the AI brain, or a built-in line after 4 s. A made-up pet and made-up names, no vault, no
+ * the words follow from the AI brain, or a built-in line after 7 s. A made-up pet and made-up names, no vault, no
  * memory. Timings go to logcat under "MochiVoice" (numbers and where the line came from, never the words).
  */
 internal class LabVoice(private val context: Context) {
@@ -61,7 +61,8 @@ internal class LabVoice(private val context: Context) {
         val now = rules.react(state, cue, by, LocalTime.now().hour, emptyList())
         mochi3d.play(now.anim, motion)
         val heard = Heard(cue.id, by.id, System.currentTimeMillis(), state, Names("Sunny", "Kiwi"), "both")
-        val spoken = withContext(voice.dispatcher) { voice.line(heard, null) }
+        val turn = voice.next()
+        val spoken = withContext(voice.dispatcher) { voice.line(heard, null, turn) }
         val ms = SystemClock.elapsedRealtime() - started
         info = "${cue.id}: ${spoken.source.name.lowercase()} line after $ms ms (brain ${if (PetModelHost.loaded) "loaded" else "not loaded"})"
         Log.i(TAG, "first words after $ms ms, ${spoken.source.name.lowercase()}, brain loaded ${PetModelHost.loaded}")

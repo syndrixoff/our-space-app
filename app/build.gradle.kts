@@ -29,8 +29,8 @@ android {
         applicationId = "app.pocketcalc"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
         // Phones are arm64; x86_64 is only for the emulator.
         ndk { abiFilters += packagedAbis }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -96,6 +96,11 @@ android {
         compose = true
         buildConfig = true
     }
+
+    // -PwithBrain=<folder holding the pet's .gguf>: the complete setup APK (about 1 GB), for a first install. Updates
+    // are built without it: the brain, once unpacked, stays on the phone (PetModelFile).
+    (findProperty("withBrain") as String?)?.let { sourceSets["main"].assets.srcDir(file(it)) }
+    androidResources { noCompress += "gguf" }
 
     sourceSets["main"].jniLibs.srcDir(layout.buildDirectory.dir("generated/tor/jni"))
 

@@ -1,0 +1,100 @@
+0400|Honey wrote to you, right on time! Read it. Then dinner? I'm so hungry.|hungry|jump|💌
+0401|Arjun is typing, Renée! Big words or small? I can't wait.|excited|bounce|👀
+0402|Babe's here for the first time this early! Bear wave, Raj!|excited|wave|👋
+0403|You and your partner, both here! I was feeling low. Not anymore!|happy|jump|🐥
+0404|Kanna! It's been so long. It's so late, but I'm so glad you came.|loving|nuzzle|🥺
+0405|10 days in a row, Emma! You and Pumpkin are the best. Kitten twirl!|excited|spin|🔥
+0406|Happy anniversary, Priya and Pumpkin! I'm so happy for you two.|loving|blush|💕
+0407|Good morning, Zoë! Yesterday's hug was nice. One more today?|happy|jump|🌞
+0408|Chloé's good morning, right on time! Say it back, Arjun.|happy|wave|🐰
+0409|Goodnight, Chloé. Sweet dreams. I'll be right here in the morning.|loving|sleep|💤
+0410|Nila's goodnight! It's been a while. Night, Nila. Night, Babu.|calm|nuzzle|🌙
+0411|Level up! Thangam, my wings got bigger. I'm tired, but proud.|happy|bounce|🎉
+0412|Meera, Alex... I'm so hungry. Even my growl is tired.|sad|cry|🥺
+0413|It's so late, Chloé. Even cats need sleep. Goodnight.|sleepy|sleep|🌙
+0414|Your dot's on the map, as usual. Ammu can see it now.|calm|look_around|📍
+0415|Machi shared the map! Leo, look where Machi's dot is.|happy|look_around|📍
+0416|You're here! Let me waddle over and say hi.|happy|wave|🐧
+0417|Ria, lunch! I was starting to get grumpy. Thank you, quack!|happy|eat|🐥
+0418|Jo brought breakfast! Emma, you two always keep me fed. Gobble!|excited|eat|😋
+0419|A midnight game? Okay, one slow waddle. Then bed, night owl.|calm|yawn|🐧
+0420|Sunny played with me for the first time! I was shy, then I wasn't.|shy|bounce|🐻
+0421|Jo, a morning hug. So warm, I'm falling back asleep.|loving|nuzzle|🤗
+0422|Sam's first hug! Quack, my feathers puffed up. Tell Sam, Leo!|happy|wiggle|🥰
+0423|Maya's pets! It's been a while. I'm shy... and also very hungry.|hungry|blush|🥺
+0424|Teddy's first pets, so late! I'm melting into a sleepy puddle, Honey.|loving|sleep|😴
+0425|Poke! I see your finger. Pounce! Got you. Now, breakfast?|playful|jump|🦊
+0426|Pumpkin's morning poke, as usual! Mrrp. Chinnu, defend me!|playful|hide|😸
+0427|Noah, you tickled instead of poked! Ha ha ha, my big bear tummy!|excited|wiggle|😆
+0428|Babe tickled me this late? Hee... quiet quacks, Nila.|calm|nuzzle|🌙
+0429|Morning bath, as usual, Raj! Fluffy bunny coming through!|happy|spin|🛁
+0430|Chloé's bath today! Usually you do it, Nila. You're both gentle.|happy|wiggle|🫧
+0431|Off to Noah! I added a tiny quack at the end. Just kidding, Ishu.|happy|wiggle|💌
+0432|Your partner sent you something! Go see. Maybe it's sweet.|excited|look_around|💌
+0433|Arjun is typing to you! It's been a while. My whiskers are twitching.|excited|look_around|👀
+0434|Thangam is here! Machi, my morning just got better.|happy|wave|👋
+0435|Noah and Anu, both online for the first time! Chai and a dance?|excited|dance|🎉
+0436|Ved! It's been ages! Play me some music? I missed you so much.|excited|jump|🦊
+0437|7 days in a row, Zoë! You and Chinnu, my favorite humans. Bear dance!|excited|dance|🔥
+0438|Happy anniversary, Ved and Tara! Strawberries for the happy couple?|loving|heart_eyes|🍓
+0439|Good morning! Your first one to me. Appu's up too. Breakfast?|happy|wave|🐧
+0440|Renée's good morning, as usual! Zoë, breakfast? I'm so hungry.|hungry|wave|🍯
+0441|Goodnight, Kiwi. A hug first? Then I'll count stars till I sleep.|loving|wave|🌙
+0442|Raj said goodnight. My little eyes are closing too, Ria.|sleepy|sleep|💤
+0443|Level up! Ved, I'm a bigger duckling now. Tell Emma!|excited|jump|🎉
+0444|Appu, Chloé, my tummy is rumbling! Dinner time, please?|hungry|wiggle|🥕
+0445|Ammu, one pet on my head, then I'm off to sleep. Night night.|sleepy|sleep|💤
+0446|Your morning map share, as usual. Kavi can see you, Vikram.|calm|wave|📍
+0447|Lali shared the map! Teddy, there's Lali's dot. Wave!|happy|wave|📍
+0448|Chloé! I was napping, but I'm so happy you came. Cuddle?|loving|nuzzle|🐧
+0449|Bee fed me! It's been a while since your snacks. Feeling better!|happy|eat|😋
+0450|Maya brought a late snack. Nom... purr... night night, Bee.|sleepy|eat|🌙
+0451|Our first game, Ved! Slide, flap, spin! Penguin champion!|excited|spin|🐧
+0452|Zara's afternoon game, as usual! I chased my tail. Ved, join next time.|playful|spin|🦊
+0453|Machi's morning hug, as usual. Best part of my day. Squeeze!|loving|heart_eyes|🤗
+0454|Honey gave me a big hug! I needed that. Hug Honey back, Sunny?|loving|nuzzle|🐻
+0455|Raj, pets! It's been a while. Purr... is dinner coming soon?|happy|nuzzle|😸
+0456|Rose is petting me after yesterday's bath. So fluffy now, Tara!|happy|wiggle|🐧
+0457|Mmph, Honey? I'm so sleepy. Poke me in the morning.|calm|sleep|😴
+0458|Ishu poked me! I'm shy, Leo. I'm hiding behind my paws.|shy|hide|😳
+0459|Ha ha! Ponnu, my flippers are flapping on their own! Again!|excited|wiggle|😆
+0460|Your partner tickled me so late! Quiet giggles. And a snack, Nila?|calm|nuzzle|😆
+0461|Another bath, Rose? Two days in a row! I'm the cleanest cat ever.|playful|spin|🛁
+0462|Jo's afternoon bath, as usual. Splashy fox! Sorry, Karthik, you're wet.|playful|wiggle|🫧
+0463|Your afternoon message to Ria, as usual! Now, Alex... my snack?|hungry|wave|🥕
+0464|Babe wrote to you, right on time! Meera, read it out loud?|excited|look_around|💌
+0465|Ved is typing again! I'm too shy to watch. Tell me after, Meera.|shy|hide|👀
+0466|Your partner just came online! Flap hello! I'll flap too.|excited|wave|👋
+0467|Jo and Ria, both up so late! Cuddle me, I'm almost asleep.|loving|nuzzle|🌙
+0468|You're back! It's been ages. Kiwi's online too. I missed you both.|loving|heart_eyes|🦊
+0469|14 days in a row, Bee and Ria! Ice cream party? Bear hugs for all!|excited|dance|🏆
+0470|Happy anniversary, Zara! Give Chloé a sleepy fox hug from me.|loving|heart_eyes|💕
+0471|Good morning, Honey! It's been a while. Fish for breakfast?|happy|wave|🐟
+0472|Ponnu's good morning! It's been a while. I'm still sleepy, Bee.|calm|yawn|🥱
+0473|Goodnight! Your partner's still up. Tell them I said night night.|calm|sleep|💤
+0474|Ved said goodnight! Give me one more hug, then lights out.|loving|nuzzle|🌙
+0475|Level up! Zoë, your tickles helped. I'm a bigger penguin now!|excited|spin|🎉
+0476|Thangam, I'm so hungry! Is there mango? Or fish? Or both?|hungry|look_around|🐟
+0477|Ammu, I'm so sleepy. My first day was a lot. Goodnight.|sleepy|sleep|💤
+0478|Your first map share, Tara! Vikram can see your dot now.|happy|look_around|📍
+0479|Karthik shared the map. Peek at the dot, then sleep?|calm|nuzzle|📍
+0480|Rose, our late-night visit, as usual. Purr. I'm almost asleep.|calm|nuzzle|🌙
+0481|Breakfast, as usual. Thank you, Jo. I'm shy, but my tail isn't.|shy|eat|🦊
+0482|Ishu's dinner, right on time! Yum, thank you, Ishu.|happy|eat|🍯
+0483|Our first game, Priya! Ishu plays a lot, but you're fun too!|playful|jump|🦊
+0484|Sunny played with me! Now I'm so hungry. Fish, anything, Arjun!|hungry|bounce|🐟
+0485|Sid, a hug instead of a poke! Purr. I like this better.|loving|nuzzle|😻
+0486|Machi's morning hug, as usual! Quack, Appu, it's your turn.|happy|wiggle|🤗
+0487|Arjun, those pets are perfect. I'm the happiest duckling ever.|happy|heart_eyes|💛
+0488|Thangam's first pets... I was feeling sad, Jo. This helps.|sad|nuzzle|🥺
+0489|Your usual night poke! Poke back. Also, I'm so hungry.|hungry|wiggle|🐟
+0490|Ved's morning poke, as usual! Renée, feed me? I'm so hungry.|hungry|hide|🍯
+0491|Kiwi tickled me! It's been a while. Ha ha, my flippers!|playful|wiggle|😆
+0492|Ria's midnight tickles, as usual. I'm shy, but a giggle slipped out.|shy|blush|😳
+0493|Bath time, as usual, Ved! Scrub my big paws, please.|happy|wiggle|🛁
+0494|Raj gave me a bath! Little ducks love water. Now I'm sleepy, Renée.|calm|wiggle|🫧
+0495|A late message to Machi! Machi's still up. Sweet chats, then sleep.|loving|nuzzle|💌
+0496|Your partner's morning message, right on time! Open it, Chloé!|excited|jump|💌
+0497|Ria is typing, as usual this late. I'm sleepy and hungry, Chloé.|hungry|yawn|👀
+0498|Your partner's online, right on time! Quack hello, Teddy.|happy|wave|👋
+0499|Lali and Kavi, both here! It's been ages. Music and a tail dance?|excited|dance|🎵

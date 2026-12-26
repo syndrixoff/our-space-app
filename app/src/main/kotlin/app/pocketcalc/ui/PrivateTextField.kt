@@ -4,6 +4,7 @@ import android.graphics.Color
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
+import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import androidx.compose.runtime.Composable
@@ -11,6 +12,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
+import android.content.Context
+import android.view.autofill.AutofillValue
 
 /**
  * A text field that asks the keyboard not to learn from what is typed (Gboard's incognito mode),
@@ -35,17 +38,20 @@ fun PrivateTextField(
     AndroidView(
         modifier = modifier,
         factory = { context ->
-            EditText(context).apply {
+            UnfillableEditText(context).apply {
                 imeOptions = imeOptions or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+                // No password manager may offer to save the passphrase, or read what's typed.
+                importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
                 // Never persist typed text (codes included) into saved instance state.
                 isSaveEnabled = false
+                // Before inputType: set after it, it would undo the dots that hide a code or passphrase.
+                isSingleLine = singleLine
                 inputType = when {
                     numericSecret -> InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
                     textSecret -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
                     singleLine -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
                     else -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
                 }
-                isSingleLine = singleLine
                 setHint(hint)
                 textSize = textSizeSp
                 setTextColor(Color.WHITE)
@@ -66,4 +72,13 @@ fun PrivateTextField(
             field.isEnabled = enabled
         },
     )
+}
+
+/**
+ * A field no password manager is ever asked about. "Not important for autofill" is only advice (Android 14 and later may
+ * ask about such a field all the same); a field of no autofill type at all has nothing to ask about, or to save.
+ */
+private class UnfillableEditText(context: Context) : EditText(context) {
+    override fun getAutofillType(): Int = View.AUTOFILL_TYPE_NONE
+    override fun getAutofillValue(): AutofillValue? = null
 }

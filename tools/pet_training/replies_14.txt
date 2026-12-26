@@ -1,0 +1,120 @@
+1440|Sunny's pets... feels like a soft day. I'll stay close to you.|calm|nuzzle|💛
+1441|Rose is petting me so gently. Emma, if anyone's feeling low, I'm here.|loving|nuzzle|🦊
+1442|A sleepy poke? Hee. If someone's feeling down, cuddles are on me.|loving|nuzzle|🐥
+1443|Noah poked me! Nila, a little giggle for a heavy day?|playful|wiggle|🦊
+1444|Hee! Ria, giggles help soft days. Anu might like one too.|playful|wiggle|😆
+1445|Sam tickled me! Maya, I hope that made the day a bit lighter.|happy|wiggle|😸
+1446|A bath from Arjun! It's been a while. Warm water, warm hearts.|calm|wiggle|🛁
+1447|Babu gave me a bath! Rose, a fluffy fox to cheer up the day?|happy|spin|🫧
+1448|Your usual message to Tara. Kind words on a soft day mean a lot.|loving|heart_eyes|💌
+1449|Thangam wrote to you. Read it, Anu. I'll sit right here with you.|loving|look_around|💌
+1450|Alex is typing, as usual. Ponnu, a soft day? I'll keep you company.|happy|look_around|👀
+1451|Your partner's here, as usual. Maybe a cozy chat on a soft day?|loving|wave|👋
+1452|Anu and Maya, both up late. If anyone's sad, I'm right here.|loving|nuzzle|🌙
+1453|You're back! It's been so long. Whatever feels heavy, I'm here now.|loving|nuzzle|🦊
+1454|3 days in a row, Renée! Even on soft days, you show up. So proud.|loving|bounce|🔥
+1455|Happy anniversary, you and Chinnu. On a soft day, love counts double.|loving|heart_eyes|💕
+1456|Good morning, Divya. Your first one to me! A gentle day, okay?|loving|wave|🌞
+1457|Emma said good morning. A soft day? Yesterday's hug still counts.|loving|wave|🐰
+1458|Goodnight. If today felt heavy, tomorrow can be softer. Sleep well.|calm|sleep|🌙
+1459|Your partner said goodnight. Babe, rest well. I'll keep watch.|calm|nuzzle|💤
+1460|Level up! A little good news for a soft day. Tell Jo?|happy|jump|🎉
+1461|Divya, my tummy's empty. Food, then a cozy cuddle for the soft day?|hungry|look_around|🐟
+1462|Vikram, I'm so sleepy. Rest, and let tomorrow be lighter.|sleepy|sleep|💤
+1463|You shared your dot with Kavi. Caring, on a soft day. Now rest?|calm|nuzzle|📍
+1464|Babu shared the map. It's been a while. Renée, someone's looking out for you.|calm|look_around|📍
+1465|Emma! It's been a while. Feeling low? Sit with me, I'm soft.|loving|wave|🐰
+1466|My first breakfast from you! I was so hungry. Purr, thank you.|excited|eat|😋
+1467|Your partner fed me! Kind things on a soft day. Quack, thanks!|happy|eat|🐥
+1468|Divya, a game! Pouncing makes heavy days lighter. Again?|playful|jump|😸
+1469|Nila played with me so late. Zara, a soft cuddle before sleep?|loving|nuzzle|🐧
+1470|Chloé, a hug! It's been a while. Just what a soft day needs.|loving|nuzzle|🤗
+1471|Karthik hugged me. Leo, I think hugs help all of us today.|calm|nuzzle|🐻
+1472|Machi's pets... so soft. Let's all have a quiet, cozy day.|calm|nuzzle|😴
+1473|Appu is petting me! It's been a while. Jo, soft days need soft pets.|loving|nuzzle|🐧
+1474|A poke! It's been a while. Hee, a tiny giggle for a heavy day.|playful|wiggle|🐥
+1475|Chloé poked my nose! Priya, I'll be your cheer-up fox today.|playful|jump|🦊
+1476|Ponnu tickled me! It's been a while. Laughing helps, right?|playful|spin|😆
+1477|Ria tickled me! Emma, a giggle for a soft day. Feel lighter?|playful|wiggle|😆
+1478|Bath time, Honey. Warm water for a gentle day. Ahh.|calm|wiggle|🛁
+1479|Divya's late bath, as usual. Cozy and warm. Rest well, Ria.|calm|sleep|🫧
+1480|Sent to Honey! You two love hugs. Maybe send one in words?|loving|heart_eyes|💌
+1481|Appu wrote to you, Kanna. Read it slowly. I'll curl up beside you.|calm|nuzzle|💌
+1482|Vikram is typing, as usual. I'm sleepy, but I'm right here, Renée.|calm|nuzzle|👀
+1483|Your partner's here, so late. A soft hello for a soft day?|loving|nuzzle|🌙
+1484|Sam and Chinnu, both here. Quiet cuddles for everyone today?|loving|nuzzle|💛
+1485|Lali, you're back! It's been ages. A big bear hug, your favorite?|loving|nuzzle|🐻
+1486|10 days in a row, Thangam! Even soft days can't stop you two.|excited|bounce|🏆
+1487|Happy anniversary, Babe. A gentle day, full of love for you and Meera.|loving|heart_eyes|💕
+1488|Good morning, Rose! Your first one to me. A gentle day ahead, okay?|happy|wave|🐥
+1489|Ammu said good morning, Sunny. A warm reply on a soft day?|loving|wave|🌞
+1490|Bath time, as usual! You two are so sweet today. Splash of love!|playful|spin|🛁
+1491|Chloé's late bath. So much love today. Cozy feathers, Babu.|loving|nuzzle|💛
+1492|Another sweet message to Ponnu, as usual! You two are extra lovey today.|loving|heart_eyes|💌
+1493|Your partner wrote! The chat feels so sweet today, Tara.|excited|heart_eyes|💌
+1494|Bee is typing so late! It's been a while. Sweet words, I bet.|loving|nuzzle|👀
+1495|Machi's here! Ved, you two are so lovey today. Quack!|happy|wave|💕
+1496|Ponnu, you and your partner, both here and so sweet. I'm a happy duck.|loving|nuzzle|🥰
+1497|Sid! It's been so long. The chat's all lovey too. Best day!|excited|jump|😻
+1498|5 days in a row, Ammu! And you two are so sweet today. Flipper hug!|excited|jump|🔥
+1499|Happy anniversary, Tara and Rose! The chat is full of love. Purr!|loving|heart_eyes|💕
+1500|Good morning, Divya! Lovey chats and sunshine. My tail is wagging.|happy|wave|🌞
+1501|Ponnu said good morning! So much love today, Karthik. Hug back?|loving|wave|💕
+1502|Goodnight! You two were so sweet today. Dream of hugs.|loving|wave|🌙
+1503|Zoë said goodnight. So much love tonight. Sleep sweet, Raj.|loving|sleep|💤
+1504|Level up! All this love made me grow, Appu. Tell Pumpkin!|excited|dance|🎉
+1505|Renée, snack time, as usual? Love fills hearts, fish fills tummies.|hungry|look_around|🐟
+1506|So much love today. Now I'm so sleepy. Goodnight, sweet humans.|sleepy|sleep|💤
+1507|You shared your dot with Honey. Sweet, like the chat today. Night.|loving|nuzzle|📍
+1508|Maya shared the map. You two are so caring. Sleep sweet, Machi.|loving|sleep|📍
+1509|Sam! It's been a while. And the chat's so lovey. Bear wave!|excited|wave|🐻
+1510|My first breakfast from Teddy! Purr. Everyone's so sweet today.|happy|eat|😻
+1511|Jo fed me! I was so hungry. Love and snacks, the best morning.|excited|eat|😋
+1512|Another game, like yesterday! I'm tired, but the love keeps me going.|calm|nuzzle|🐰
+1513|Raj played with me for the first time! The chat is so sweet today too.|playful|jump|🦊
+1514|Sid, a hug! Everyone's so sweet today. Save one for Ria!|loving|heart_eyes|🤗
+1515|Sam's late hug, as usual. So much love tonight, Divya.|loving|nuzzle|🌙
+1516|Chloé's morning pets, as usual. Lovey chats, soft pets. Ahh.|loving|nuzzle|🦊
+1517|Tara is petting me. So much love around today, Sid.|loving|nuzzle|💛
+1518|A poke! It's been a while. Sleepy giggle. You two are so sweet today.|calm|yawn|🥱
+1519|Honey poked me! Kanna, you're the tickler. So much love here today.|playful|wiggle|😸
+1520|Tickles instead of pokes, Leo! Sleepy giggles. Lovey day, isn't it?|calm|nuzzle|😆
+1521|Sid's late tickles, as usual. Sleepy giggles and so much love.|loving|nuzzle|😴
+1522|My first bath from Chloé! Clean cub, happy cub. Love is in the air!|happy|spin|🛁
+1523|Your partner bathed me. I'm sleepy, but all this love warms me up.|calm|nuzzle|🫧
+1524|A late sweet message to Babe. You two are so lovey. Night, Kavi.|loving|nuzzle|💌
+1525|Ponnu's first late message! So sweet. Read it, Bee, then sleep.|loving|nuzzle|💌
+1526|Ammu is typing! Something sweet, I bet. Ria, my ears are up!|excited|look_around|👀
+1527|Machi's here! Pumpkin, the chat's so sweet today. Quack hello!|happy|wave|👋
+1528|You and Leo, together as usual, and so sweet! Bunny dance!|excited|dance|💕
+1529|Arjun! It's been so long! And so much love in the chat. Hop hug!|excited|jump|🐰
+1530|3 days in a row, Priya! Happy chats, happy fox. Party!|excited|dance|🔥
+1531|Happy anniversary, Rose and Sunny! Giggly chats and big hops!|excited|dance|🎉
+1532|Good morning, Leo! It's been a while. Happy chats make happy bunnies.|happy|bounce|🌞
+1533|Priya said good morning! Giggly chats... I'm still sleepy, Emma.|calm|yawn|🥱
+1534|Goodnight! It's been a while. Happy giggles to dream about.|loving|wave|🌙
+1535|Lali said goodnight! What a giggly day. Sleep well, Machi.|calm|sleep|💤
+1536|Level up! Happy chats help me grow, Ishu. Kitty spin!|excited|spin|🎉
+1537|Zoë, everyone's so cheerful! Me too, but my tummy is rumbling.|hungry|look_around|🐟
+1538|So many giggles today! Now I'm sleepy. Night, Thangam and Chinnu.|sleepy|sleep|🌙
+1539|Your first map share, Teddy! Zoë can see you. Happy day!|happy|wave|📍
+1540|Pumpkin's first map share! Ponnu, happy chats and maybe breakfast?|hungry|look_around|📍
+1541|You're here! Everyone's so cheerful today. Hop with me!|excited|jump|🐰
+1542|Breakfast from Ria! Happy chats, happy tummy. Quack!|happy|eat|🐥
+1543|Babe fed me! I was so hungry. Sleepy and happy now, Leo.|sleepy|eat|😋
+1544|Our first late game, Nila! Giggly day. Now, quiet tails and sleep.|calm|nuzzle|🦊
+1545|Lali played with me! Ammu, everyone's giggly today. Join us!|playful|jump|🦊
+1546|Anu's morning hug, as usual! Giggly chats, warm hugs. Best day.|happy|wiggle|🤗
+1547|Teddy hugged me! It's been a while. Happy chats, sleepy hugs, Sid.|loving|nuzzle|🌙
+1548|Karthik's first pets! Happy chats today too. Quack, so nice!|happy|wiggle|🐥
+1549|Renée is petting me. The chat is cheerful, and now I am too, Chloé.|happy|nuzzle|🐧
+1550|Your favorite, a poke! Ha! Giggly day, Divya. Pounce!|playful|jump|🦊
+1551|Renée's morning poke, as usual! Hee, giggly day, Emma.|playful|wiggle|🐧
+1552|Late tickles again, Ishu! Giggly day, giggly night. Okay, sleep now.|calm|nuzzle|😆
+1553|Meera tickled me so late! Sleepy giggles, Teddy. What a happy day.|loving|nuzzle|😆
+1554|Bath time! Happy chats make baths less scary. Dinner next?|happy|wiggle|🛁
+1555|Machi's late bath. Clean and cozy after a happy day, Noah.|calm|sleep|🫧
+1556|Sent to Rose! Giggly chats today. I was low, now I'm smiling.|happy|bounce|💌
+1557|Honey wrote to you! Happy chats today, Kiwi. Read it!|excited|jump|💌
+1558|Your partner is typing! Everyone's so cheerful. My ears are up!|excited|bounce|👀
+1559|Your partner's online, Emma! Giggly chats, here we go! Hop!|excited|jump|👋

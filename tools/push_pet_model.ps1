@@ -7,7 +7,7 @@
 param(
     [switch]$Debug,
     [string]$Serial,
-    [string]$Model = "$PSScriptRoot\..\pet_model\pet-brain-q4_k_m.gguf"
+    [string]$Model = "$PSScriptRoot\..\test_model\pet-brain-1.5b-q4_k_m.gguf"
 )
 $ErrorActionPreference = "Stop"
 $package = if ($Debug) { "app.pocketcalc.debug" } else { "app.pocketcalc" }

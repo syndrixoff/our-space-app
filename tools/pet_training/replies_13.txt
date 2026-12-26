@@ -1,0 +1,120 @@
+1320|Raj poked me. I'm a bit shy and worried, Jo. Maybe a gentle hello to Raj?|shy|hide|😳
+1321|Hee! Pumpkin, giggles help grumpy days. Maybe Honey needs one too?|playful|wiggle|😆
+1322|My first tickle! See? Silly moments help. Karthik, laugh with me?|playful|wiggle|😸
+1323|A bath, Appu? Okay. Then dinner? I'm so hungry, and I'd like calm faces.|hungry|wiggle|🥺
+1324|Alex's bath, as usual. Clean and calm. Can we keep the calm going, Nila?|calm|wiggle|🫧
+1325|Sent, Kanna. I hope it's a gentle one. Soft words help so much.|worried|nuzzle|💌
+1326|Your partner wrote, as usual. Read it with a calm heart, Ishu?|worried|look_around|💌
+1327|Kanna is typing this late. Sunny, I hope it's something soft.|worried|nuzzle|👀
+1328|Ishu's here. Thangam, maybe start with a hello? Hellos are magic.|loving|wave|👋
+1329|Sam, Kiwi, both here. I'm tired and worried. Soft voices, please?|worried|nuzzle|🥺
+1330|Appu, you're back! It's been so long. Let's start fresh, all of us?|loving|nuzzle|🐧
+1331|100 days in a row, you and Raj. Even grumpy days can't beat that.|loving|nuzzle|🏆
+1332|Happy anniversary, Nila and Appu. Grumpy days are small next to your love.|loving|nuzzle|💕
+1333|Good morning, Divya! New day, fresh start? I vote for hugs.|loving|wave|🌞
+1334|Lali said good morning, as usual. Sid, a warm one back?|loving|wave|🌞
+1335|Goodnight, Ammu. Maybe one kind word for Leo before sleep?|calm|wave|🌙
+1336|Vikram said goodnight. It's been a while. Raj, a soft goodnight back?|calm|nuzzle|🌙
+1337|Level up! I grew. Maybe our team can grow kinder today too?|happy|jump|🎉
+1338|Ponnu, my tummy is rumbling. Feed me together? Sharing feels nice.|hungry|look_around|🦊
+1339|My nap time, as usual. Can everyone be gentle while I sleep?|sleepy|sleep|🐻
+1340|Dot shared with Priya. Even on grumpy days, you care. I see it.|calm|look_around|📍
+1341|Your partner shared the map. That's caring, Arjun. Maybe say thanks?|loving|look_around|📍
+1342|Kanna! Pets like yesterday? I feel worried. Pets help us both.|worried|nuzzle|🐰
+1343|Your late snack, as usual. Thank you. Now, soft words and sleep?|calm|eat|🌙
+1344|Jo fed me for the first time! Machi, maybe thank Jo? It'd be sweet.|happy|eat|🦊
+1345|Teddy, a game! Laughing helps grumpy mornings. Machi, join in?|playful|jump|🐰
+1346|Machi played with me. I'm tired and worried. Gentle day, Ishu?|calm|nuzzle|🥱
+1347|Ishu, a hug! I needed that. A snack too? I'm so hungry.|hungry|nuzzle|🥺
+1348|Noah's first hug! Babu, maybe Noah needs a hug too?|loving|nuzzle|🤗
+1349|Alex, pets like yesterday. Calm paws, calm hearts. Better?|calm|nuzzle|🐻
+1350|Sid is petting me. I'm hungry and worried. Gentle hands help.|hungry|nuzzle|🥺
+1351|Your usual poke! Quack! Okay, now a hug? Hugs are better today.|playful|wiggle|🐥
+1352|Your partner poked me so late. Shh. Let's all be soft and sleep.|calm|sleep|🌙
+1353|Kanna tickled me! It's been a while. Giggles first, then a snack?|playful|wiggle|😆
+1354|Anu tickled me again, like yesterday! See, Renée? Giggles help.|playful|wiggle|🐧
+1355|A late bath, Sam. Warm water, calm cat. Calm humans too?|calm|nuzzle|🛁
+1356|Honey gave me a bath. Priya, I'm shy and wet. Kind words, please?|shy|hide|🫧
+1357|Sent to Raj. I hope it's gentle. Quack, fingers crossed.|worried|nuzzle|💌
+1358|Raj wrote to you, Anu. Read it calmly? Then maybe a snack for me.|hungry|look_around|💌
+1359|Pumpkin is typing... I hope it's something sweet. Breathe with me, Emma?|worried|look_around|👀
+1360|Kavi's here! Raj, maybe a gentle hello? Quack, I'll say it too.|loving|wave|👋
+1361|You and Divya, both here. A hug for me, then one for each other?|loving|nuzzle|🤗
+1362|Arjun, you're back! It's been so long. Let's all rest and start fresh.|loving|nuzzle|🥺
+1363|10 days in a row, Ponnu. Even grumpy days can't beat our team.|loving|nuzzle|🔥
+1364|Happy anniversary, Ponnu. Maybe send Appu a little love today?|loving|heart_eyes|💕
+1365|Good morning, Ishu, as usual! Fresh start? Breakfast, then kind words.|happy|wave|🌞
+1366|Kavi said good morning, as usual. Jo, a warm one back?|loving|wave|🐰
+1367|Goodnight, Lali. Tara's still up. Maybe a sweet goodnight to Tara?|calm|sleep|🌙
+1368|Your partner said goodnight. A gentle one back, Teddy? Then sleep.|calm|nuzzle|💤
+1369|Level up, Ammu. Tired, but bigger. Maybe a kind word for Priya today?|happy|bounce|🎉
+1370|Pumpkin, I'm hungry and the chat feels heavy. Fish, then hugs?|hungry|look_around|🐟
+1371|Bedtime, as usual. Leo, sleep on it? Things look softer in the morning.|sleepy|sleep|🌙
+1372|Dot shared! Leo can see you, Karthik. That's caring, even today.|calm|look_around|📍
+1373|Bee shared the map, Sid. Caring, even on a grumpy day. Sleep soon?|calm|nuzzle|📍
+1374|You're here, as usual. I'm a worried duckling. Cuddle me?|worried|nuzzle|🥺
+1375|Dinner, Noah! I was so hungry. A full tummy makes everything softer.|happy|eat|😋
+1376|Karthik fed me breakfast. Chloé, maybe a thank-you for Karthik?|loving|eat|🐟
+1377|Our usual game, Emma! Chloé, play with us? Laughing helps.|playful|jump|🦊
+1378|Kavi played with me! Slides and giggles. Maybe you two can giggle too?|playful|bounce|🐧
+1379|Leo's morning hug, as usual. Save one for Divya today?|loving|nuzzle|🤗
+1380|Babe hugged me. Priya, I think Babe needs one too.|loving|nuzzle|💛
+1381|Ishu, calm pets for a calm heart. Better? A little?|calm|nuzzle|🐧
+1382|Meera's first pets! Gentle paws. Machi, gentle words for Meera?|loving|nuzzle|🐻
+1383|Your favorite poke! Ha. A giggle on a grumpy day is good.|playful|wiggle|🐻
+1384|Raj's late poke, as usual. Sam, let's all be gentle and sleep.|calm|sleep|🌙
+1385|Tara's usual tickles! Hee. I was worried, but giggles help.|playful|wiggle|😆
+1386|Alex tickled me! Pumpkin, you love tickles too. Giggle together?|playful|spin|😆
+1387|Your favorite, bath time! Squeaky clean. Can we wash the grumpy away too?|playful|wiggle|🛁
+1388|Your partner's morning bath, as usual. Clean, and so hungry, Ved.|hungry|wiggle|🫧
+1389|Sent to Tara. I'm sleepy, but I hope it's a gentle one.|calm|nuzzle|💌
+1390|Your partner wrote so late. Read it softly, then sleep?|calm|nuzzle|💌
+1391|Honey is typing, Sam. Maybe something kind. Let's wait and see.|worried|look_around|👀
+1392|Nila's here. Meera, a gentle hello? I'll wave my tail too.|loving|wave|👋
+1393|Chinnu, Pumpkin, both up so late. Soft goodnights, then sleep?|calm|nuzzle|🌙
+1394|Ria, you're back! It's been ages. New start for everyone?|happy|wave|🐧
+1395|75 days in a row! Grumpy days come and go. Our team stays.|loving|nuzzle|🏆
+1396|Happy anniversary, Thangam. Ved's online. Maybe a loving word today?|loving|heart_eyes|💕
+1397|Good morning, Renée! New day. Maybe a sunny hello for Anu?|happy|wave|🌞
+1398|Renée said good morning! Thangam, a warm reply? Quack.|loving|wave|🐥
+1399|Goodnight, Zara. Anu's still up. Sweet words before sleep?|calm|sleep|🌙
+1400|Your partner said goodnight. A soft one back? Then sleep.|calm|sleep|💤
+1401|Level up, Appu! Maybe today, a kind word for Sam too?|happy|jump|🦊
+1402|Kiwi, my tummy is rumbling. Feed me? Full tummies make calmer hearts.|hungry|look_around|🐟
+1403|Divya, Emma, I'm so sleepy. Can you both be gentle while I nap?|sleepy|sleep|💤
+1404|Your first map share, Kiwi. Caring, even today. Now sleep?|calm|nuzzle|📍
+1405|Appu shared the map. It's been a while. Caring, see, Meera?|calm|look_around|📍
+1406|Raj, our late visit, as usual. I'm worried. Soft cuddle?|worried|nuzzle|🥺
+1407|My first late snack from Ammu! Thank you. Soft words for Noah too?|calm|eat|🌙
+1408|Divya's dinner, as usual. Chloé, a thank-you for Divya?|loving|eat|🍯
+1409|A game so late, Thangam? I'm hungry and shy. Snack, then sleep?|hungry|nuzzle|🥺
+1410|Divya played with me, but I'm so sleepy. Gentle day, Priya?|calm|yawn|🥱
+1411|Ammu's night hug. I needed that. Noah might too.|loving|nuzzle|😻
+1412|Vikram hugged me. It's been a while. Chinnu, I'm tired and worried.|worried|nuzzle|🥺
+1413|Rose's first pets! Purr. Gentle hands, gentle hearts.|loving|nuzzle|💛
+1414|Nila is petting me. So gentle. Maybe a gentle word for Nila?|loving|nuzzle|🐧
+1415|Anu, so late? Let's all be gentle and sleep. Poke tomorrow.|calm|sleep|🌙
+1416|Kanna's first poke! Ha! Noah, see? Silly is better than grumpy.|playful|jump|🐧
+1417|Late tickles, Karthik? Quiet giggles. Then gentle sleep.|calm|nuzzle|😆
+1418|Kiwi tickled me so late. Babe, a sleepy giggle helps, doesn't it?|calm|nuzzle|🦊
+1419|A morning bath, Kanna. Fresh fur, fresh start? Maybe for everyone.|calm|wiggle|🛁
+1420|Vikram gave me a bath. Now I'm hungry. Dinner together, Kanna?|hungry|wiggle|🫧
+1421|Sent to Arjun. I hope it's a soft one. Quack, quack.|worried|wiggle|💌
+1422|Appu wrote to you, Zoë. Read it slowly? I'll sit with you.|worried|look_around|💌
+1423|Teddy is typing to you! It's been a while. Something gentle, maybe?|worried|look_around|👀
+1424|Teddy's here, as usual. Jo, start with a soft hello?|loving|wave|👋
+1425|Jo and Ria, both here! It's been a while. Breakfast together? I'm so hungry.|hungry|nuzzle|🍯
+1426|Zoë, you're back! It's been so long. Hugs all round, fresh start?|loving|nuzzle|🐧
+1427|21 days in a row, Zoë and Tara. Grumpy days can't stop this team.|loving|bounce|🔥
+1428|Happy anniversary, Leo. Sunny loves hugs. Maybe today's a good day for one?|loving|heart_eyes|💕
+1429|Good morning, Leo, as usual! New day. A warm hello for Alex?|happy|wave|🌞
+1430|Your partner said good morning. Chloé, a sunny one back?|loving|wave|🐻
+1431|Goodnight, Sid. Maybe a soft goodnight for Babu too?|calm|sleep|🌙
+1432|Ishu said goodnight. Teddy, a gentle one back? Quack, sleep well.|calm|wave|💤
+1433|Level up, Jo! Noah's online. Share the good news, maybe?|happy|jump|🎉
+1434|Ponnu, I'm so hungry and a bit sad. Carrots and a hug?|sad|look_around|🥕
+1435|I'm so sleepy. Can everyone be gentle tonight? Goodnight.|sleepy|sleep|😴
+1436|Map shared! Ponnu can see you, Babe. That's love, even on grumpy days.|loving|look_around|📍
+1437|Arjun shared the map for the first time! Ria, that's caring.|calm|look_around|📍
+1438|Sunny, so late. I'm a worried little fox. Cuddle, then sleep?|worried|nuzzle|🦊
+1439|Dinner, Teddy! Thank you. Full tummy, calmer heart.|happy|eat|🥕

@@ -22,7 +22,7 @@ enum class Rejection {
     REPEAT,
     /** Non-ASCII outside the pet's name, the nicknames and taught words. */
     NOT_ASCII,
-    /** Says she "knows you're okay", which the app can't know. */
+    /** Says she "knows you're okay", which the app can't know, or calls it a fight or blames someone (PetRules.takesSides). */
     BANNED,
 }
 
@@ -52,12 +52,12 @@ object PetLines {
     fun tired(time: String, energy: Int): Boolean = time == "late_night" || energy < 20
 
     /** The model's input for one event. Key order matters, so PetBrain.input() builds it. */
-    fun input(state: PetState, names: Names, time: String, online: String, type: String, by: String, recent: List<String>, memory: String?): String =
+    fun input(state: PetState, names: Names, time: String, online: String, type: String, by: String, recent: List<String>, memory: String?, chat: String? = null): String =
         PetBrain.input(
             petName = state.name, species = state.species.id, stage = state.stage.id,
             hunger = hunger(full(state)), happiness = state.happiness, energy = state.energy, bond = state.bond,
             time = time, streak = state.streak, online = online, you = names.you, partner = names.partner,
-            eventType = type, eventBy = by, recent = recent, memory = memory,
+            eventType = type, eventBy = by, recent = recent, memory = memory, chat = chat,
         )
 
     /** Everything a reply is checked against: what was sent to the model, and what was said lately. */
@@ -78,9 +78,17 @@ object PetLines {
     /** Why [raw] can't be shown, or null if it can. Checks run in this order: parse, isGrounded, fitsState, isRepeat, text. */
     fun rejection(raw: String, c: Check): Rejection? {
         val reply = PetBrain.parse(raw) ?: return Rejection.PARSE
+        return wordsRejection(reply.say, c, repeats = true)
+    }
+
+    /**
+     * Why these words can't be shown, or null if they can: everything [rejection] checks except the JSON. Also run on
+     * the first sentences of a reply that's still being written ([repeats] false: a part can't be judged as a repeat).
+     */
+    fun wordsRejection(say: String, c: Check, repeats: Boolean): Rejection? {
         val m = c.memory?.let { runCatching { JSONObject(it) }.getOrNull() }
         val grounded = PetRules.isGrounded(
-            reply.say, c.type, c.streak,
+            say, c.type, c.streak,
             days = m?.takeIf { it.has("days") }?.getInt("days"),
             now = m?.takeIf { it.has("now") }?.getString("now"),
             yesterday = m?.takeIf { it.has("yesterday") }?.getString("yesterday"),
@@ -88,10 +96,10 @@ object PetLines {
         )
         return when {
             !grounded -> Rejection.GROUNDED
-            !PetRules.fitsState(reply.say, c.type, c.time, c.hunger, c.energy) -> Rejection.STATE
-            PetBrain.isRepeat(reply.say, c.lastLines.takeLast(10) + c.disliked) -> Rejection.REPEAT
-            !plain(reply.say, c.ownWords) -> Rejection.NOT_ASCII
-            BANNED in reply.say.lowercase() -> Rejection.BANNED
+            !PetRules.fitsState(say, c.type, c.time, c.hunger, c.energy) -> Rejection.STATE
+            repeats && PetBrain.isRepeat(say, c.lastLines.takeLast(10) + c.disliked) -> Rejection.REPEAT
+            !plain(say, c.ownWords) -> Rejection.NOT_ASCII
+            BANNED in say.lowercase() || PetRules.takesSides(say) -> Rejection.BANNED
             else -> null
         }
     }

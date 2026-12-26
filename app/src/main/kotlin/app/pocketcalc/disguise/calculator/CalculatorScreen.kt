@@ -16,6 +16,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -27,6 +29,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pocketcalc.disguise.SecretCode
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 private val keys = listOf(
     listOf("AC", "(", ")", "÷"),
@@ -45,22 +49,32 @@ private val digitColor = Color(0xFF333333)
  * every other input behaves like an ordinary calculator.
  */
 @Composable
-fun CalculatorScreen(isSecretCode: (String) -> Boolean, onSecretCode: () -> Unit) {
+fun CalculatorScreen(isSecretCode: suspend (String) -> Boolean, onSecretCode: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    // A code being checked by the phone's security chip, which can be slow when other apps keep it busy: the
+    // calculator shows its result and carries on meanwhile, and any other key means you've moved on.
+    var checking by remember { mutableStateOf<Job?>(null) }
     // Internal minus is ASCII '-'; the keypad and display use the typographic '−'.
     var input by rememberSaveable { mutableStateOf("") }
     var result by rememberSaveable { mutableStateOf<String?>(null) }
 
     fun onKey(label: String) {
+        checking?.cancel()
+        checking = null
         when (label) {
             "AC" -> { input = ""; result = null }
             "⌫" -> { input = input.dropLast(1); result = null }
             "=" -> {
                 // Only plain digit strings of a valid length are checked, so normal sums never touch the key.
-                if (SecretCode.isValid(input) && isSecretCode(input)) {
-                    input = ""
-                    result = null
-                    onSecretCode()
-                    return
+                val code = input
+                if (SecretCode.isValid(code)) {
+                    checking = scope.launch {
+                        if (isSecretCode(code)) {
+                            input = ""
+                            result = null
+                            onSecretCode()
+                        }
+                    }
                 }
                 result = runCatching { Calculator.format(Calculator.evaluate(input)) }.getOrElse { "Error" }
             }

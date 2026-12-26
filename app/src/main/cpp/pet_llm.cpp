@@ -125,8 +125,12 @@ JNIEXPORT void JNICALL Java_app_pocketcalc_pet_Llama_init(JNIEnv *env, jobject, 
     llama_backend_init();
 }
 
-/** [mode]: 0 llama.cpp's choice, 1 memory-mapped from the file, 2 read fully into RAM. */
-JNIEXPORT jlong JNICALL Java_app_pocketcalc_pet_Llama_load(JNIEnv *env, jobject, jstring path, jint nCtx, jint nThreads, jint mode) {
+/**
+ * [mode]: 0 llama.cpp's choice, 1 memory-mapped from the file, 2 read fully into RAM. [nThreads] write the reply,
+ * [nThreadsBatch] read the prompt: reading is compute-bound and gains from more cores, writing waits on memory.
+ */
+JNIEXPORT jlong JNICALL Java_app_pocketcalc_pet_Llama_load(
+        JNIEnv *env, jobject, jstring path, jint nCtx, jint nThreads, jint nThreadsBatch, jint mode) {
     auto *p = new Pet();
     const char *file = env->GetStringUTFChars(path, nullptr);
     llama_model_params modelParams = llama_model_default_params();
@@ -144,7 +148,7 @@ JNIEXPORT jlong JNICALL Java_app_pocketcalc_pet_Llama_load(JNIEnv *env, jobject,
     params.n_ubatch = nCtx;
     params.n_seq_max = 1;
     params.n_threads = nThreads;
-    params.n_threads_batch = nThreads;
+    params.n_threads_batch = nThreadsBatch;
     params.no_perf = true;
     // Checked between steps of every computation: also the heartbeat that tells slow from stuck.
     params.abort_callback = [](void *data) {
@@ -170,12 +174,20 @@ JNIEXPORT jlong JNICALL Java_app_pocketcalc_pet_Llama_load(JNIEnv *env, jobject,
  * assistant header. Returns the raw reply as UTF-8, or null if it failed, was stopped or didn't finish.
  * It never clears the stop flag itself: the caller does that with stop(false) before deciding to generate,
  * so a stop that arrives in between still counts.
+ *
+ * [partial] (a Llama.Partial, or null) is handed the reply so far, as UTF-8, after every token, on this thread;
+ * when it answers false the reply ends there (and null is returned).
  */
 JNIEXPORT jbyteArray JNICALL Java_app_pocketcalc_pet_Llama_generate(
         JNIEnv *env, jobject, jlong handle, jbyteArray jprefix, jbyteArray jrest, jbyteArray jgrammar,
-        jint seed, jfloat temp, jfloat topP, jint topK, jfloat minP, jint maxTokens) {
+        jint seed, jfloat temp, jfloat topP, jint topK, jfloat minP, jint maxTokens, jobject partial) {
     Pet &p = *reinterpret_cast<Pet *>(handle);
     if (p.stop) return nullptr;
+    jmethodID onText = partial ? env->GetMethodID(env->GetObjectClass(partial), "onText", "([B)Z") : nullptr;
+    if (partial && !onText) {
+        env->ExceptionClear();
+        return nullptr;
+    }
     p.made = 0;
     mark(p, TOKENIZE);
     std::string prefix = text(env, jprefix), rest = text(env, jrest);
@@ -235,6 +247,18 @@ JNIEXPORT jbyteArray JNICALL Java_app_pocketcalc_pet_Llama_generate(
             if (n < 0) break;
             out.append(piece, n);
             p.n_reply++;
+            if (onText) {
+                jbyteArray soFar = env->NewByteArray((jsize) out.size());
+                if (!soFar) break;
+                env->SetByteArrayRegion(soFar, 0, (jsize) out.size(), reinterpret_cast<const jbyte *>(out.data()));
+                const jboolean more = env->CallBooleanMethod(partial, onText, soFar);
+                env->DeleteLocalRef(soFar);
+                if (env->ExceptionCheck()) {
+                    env->ExceptionClear();
+                    break;
+                }
+                if (!more) break;
+            }
             mark(p, DECODE);
             if (!feed(p, {id}, pos++, true)) break;
         }

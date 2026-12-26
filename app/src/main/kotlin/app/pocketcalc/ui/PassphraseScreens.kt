@@ -29,14 +29,30 @@ import app.pocketcalc.ui.theme.PrimaryButton
 import app.pocketcalc.ui.theme.SecurePage
 import app.pocketcalc.ui.theme.shake
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.compose.runtime.LaunchedEffect
 
-/** While the vault is busy deriving its key (a second or two of Argon2), a spinner and a word on what's happening. */
+/**
+ * While the vault is busy deriving its key (a second or two of Argon2), a spinner and a word on what's happening. The
+ * phone's security chip has a say too, and other apps can keep it busy for minutes: then that's said, with what helps.
+ */
 @Composable
 private fun Working(text: String) {
+    var slow by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(12_000)
+        slow = true
+    }
     CircularProgressIndicator(color = Palette.Rose, strokeWidth = 3.dp, modifier = Modifier.size(36.dp))
     Text(text, color = Palette.TextDim, fontSize = 14.sp)
+    if (slow) {
+        Text(
+            "Your phone's security chip is busy with other apps. It usually clears by itself; if it doesn't in a few minutes, restart the phone. Nothing is lost.",
+            color = Palette.Butter, fontSize = 14.sp,
+        )
+    }
 }
 
 /**
@@ -97,6 +113,7 @@ fun CreatePassphraseScreen(migrating: Boolean, onCreated: () -> Unit) {
 @Composable
 fun UnlockScreen(onUnlocked: () -> Unit) {
     val context = LocalContext.current
+    val gate = LocalAppGate.current
     val scope = rememberCoroutineScope()
     var passphrase by remember { mutableStateOf("") }
     var working by remember { mutableStateOf(false) }
@@ -123,12 +140,14 @@ fun UnlockScreen(onUnlocked: () -> Unit) {
                     when {
                         result.getOrNull() == true -> {
                             Throttle.reset(context)
+                            gate?.passphraseTried?.invoke(true)
                             onUnlocked()
                         }
                         result.isFailure -> message = "This phone can't open the vault."
                         else -> {
                             passphrase = ""
                             wrongTries++
+                            gate?.passphraseTried?.invoke(false)
                             val delay = Throttle.recordFailure(context)
                             message = if (delay > 0) "Wrong passphrase. Wait ${seconds(delay)} before trying again." else "Wrong passphrase."
                         }

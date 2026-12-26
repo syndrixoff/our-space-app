@@ -49,6 +49,7 @@ class VoiceRecorder {
 
     fun start() {
         running = true
+        active = true
         startedAt = SystemClock.elapsedRealtime()
         worker = thread(name = "voice-record") {
             try {
@@ -56,6 +57,7 @@ class VoiceRecorder {
             } catch (broken: Exception) {
                 failed = true
             } finally {
+                active = false
                 if (discarded) packets.reset()
             }
         }
@@ -184,6 +186,10 @@ class VoiceRecorder {
         const val MIN_MS = 600L
         /** Fits one envelope with room to spare (see WirePayload.MAX_MEDIA_CHARS), even if the encoder runs above its bitrate. */
         private const val MAX_BYTES = 290_000
+        /** A voice message is being recorded right now: the app mustn't lock for lying still meanwhile. */
+        @Volatile var active = false
+            private set
+
         internal const val MIME = MediaFormat.MIMETYPE_AUDIO_OPUS
         internal const val RATE = 16_000
         private const val BITRATE = 16_000

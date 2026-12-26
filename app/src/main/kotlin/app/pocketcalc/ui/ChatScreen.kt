@@ -1,7 +1,10 @@
 package app.pocketcalc.ui
 
+import android.app.Activity
+import android.net.Uri
 import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -54,7 +57,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -136,6 +142,10 @@ import app.pocketcalc.ui.theme.inkHeader
 import app.pocketcalc.ui.theme.inkShape
 import app.pocketcalc.ui.theme.moved
 import app.pocketcalc.ui.theme.press
+import app.pocketcalc.pet.SosCalm
+import app.pocketcalc.together.WordMagic
+import app.pocketcalc.ui.theme.MagicLayer
+import app.pocketcalc.ui.theme.MagicState
 import app.pocketcalc.ui.theme.rememberFountain
 import app.pocketcalc.ui.theme.rememberInk
 import app.pocketcalc.ui.theme.rememberJelly
@@ -209,13 +219,20 @@ fun ChatScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var draft by remember { mutableStateOf("") }
+    var draft by remember { mutableStateOf(Session.draft) }
+    SideEffect { Session.draft = draft }
     var messenger by remember { mutableStateOf<Messenger?>(null) }
     var status by remember { mutableStateOf<ChatStatus?>(null) }
     var renaming by remember { mutableStateOf(false) }
     var partnerSosAt by remember { mutableStateOf<Long?>(null) }
     var recorder by remember { mutableStateOf<VoiceRecorder?>(null) }
     var viewing by remember { mutableStateOf<String?>(null) }
+    // Adding a photo: asking camera or gallery, the app's own camera open, and a sent photo's original in the gallery.
+    var choosingPhoto by remember { mutableStateOf(false) }
+    var shooting by remember { mutableStateOf(false) }
+    // Disappearing mode covers the chat with its own room (VanishScreen); nothing of it is ever part of the chat.
+    var vanishing by remember { mutableStateOf(false) }
+    var original by remember { mutableStateOf<Uri?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
     var lastTouch by remember { mutableLongStateOf(0L) }
     var replyingTo by remember { mutableStateOf<StoredMessage?>(null) }
@@ -242,6 +259,7 @@ fun ChatScreen(
     // Which messages were here when the chat opened, and which came in since and haven't popped in yet.
     val known = remember { HashSet<Long>() }
     val arrived = remember { HashSet<Long>() }
+    val magic = remember { MagicState() }
     LaunchedEffect(Unit) {
         val chat = withContext(Dispatchers.IO) { Session.messenger(context) }
         messenger = chat
@@ -259,11 +277,21 @@ fun ChatScreen(
                 if (messages.isEmpty()) reachedStart = newest.size < PAGE
                 (older + newest) to newest
             }
-            if (!loadedOnce) {
+            // Words that set off a moment (WordMagic): in messages that just came or went, or that waited here for you
+            // (theirs since your last one). They take turns, oldest first.
+            val fresh = if (!loadedOnce) {
                 loadedOnce = true
                 newest.forEach { known += it.id }
+                newest.takeWhile { !it.fromMe }
             } else {
-                newest.forEach { if (known.add(it.id)) arrived += it.id }
+                newest.filter { known.add(it.id) }.onEach { arrived += it.id }
+            }
+            for (m in fresh.asReversed()) {
+                if (m.kind == null && !m.media && m.source == null && !SosCalm.active() &&
+                    System.currentTimeMillis() - m.sentAt < MAGIC_FRESH_MS && m.uid?.let(magicPlayed::add) == true
+                ) {
+                    WordMagic.of(m.text)?.let(magic::play)
+                }
             }
             messages = all
         }
@@ -315,16 +343,16 @@ fun ChatScreen(
     val canSend = status?.canSend == true
     val verified = status?.partner?.verified == true
     LaunchedEffect(verified) { if (verified) onPartnerVerified() }
-    DisposableEffect(messenger) {
+    // Online, and no alerts, only while it can really be seen: not behind a picker or a sleeping screen.
+    LifecycleStartEffect(messenger) {
         val chat = messenger
         chat?.setActive(true)
-        onDispose { chat?.setActive(false) }
-    }
-    // Leaving the app locks it, which removes this screen: so while it exists, the chat is on screen.
-    DisposableEffect(Unit) {
         Alerts.chatOnScreen = true
         Alerts.clear(context)
-        onDispose { Alerts.chatOnScreen = false }
+        onStopOrDispose {
+            chat?.setActive(false)
+            Alerts.chatOnScreen = false
+        }
     }
 
     val partnerCalled = importedName?.takeIf { it.isNotBlank() } ?: "Your partner"
@@ -370,23 +398,34 @@ fun ChatScreen(
     val view = LocalView.current
     val byUid = remember(messages) { messages.filter { it.uid != null }.associateBy { it.uid!! } }
 
-    fun sendMedia(attachment: Attachment) {
+    fun sendMedia(attachment: Attachment, onSent: () -> Unit = {}) {
         val chat = messenger ?: return
         scope.launch {
             val sent = withContext(Dispatchers.IO) { runCatching { chat.sendMedia(attachment) }.isSuccess }
-            if (!sent) notice = "Couldn't send that. Try again."
+            if (!sent) notice = "Couldn't send that. Try again." else onSent()
             listState.animateScrollToItem(0)
         }
     }
 
-    // The system photo picker: no storage permission, and only the photo you pick is shared with the app.
+    // Android's own "delete this photo?" prompt, for the original of a photo sent from the gallery.
+    val deleteOriginal = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+        afterPicker()
+        if (result.resultCode == Activity.RESULT_OK) notice = "Original deleted from your gallery."
+    }
+
+    // The system photo picker: no storage permission, and only the photo you pick is shared with the app. Once it's
+    // sent (and so kept in the vault), you're offered to delete the original from the gallery.
     val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         afterPicker()
         if (uri != null) scope.launch {
             notice = "Preparing photo…"
             val photo = withContext(Dispatchers.Default) { Photos.prepare(context, uri) }
             notice = null
-            if (photo == null) notice = "Couldn't open that photo." else sendMedia(Attachment("photo", photo.jpeg, width = photo.width, height = photo.height))
+            if (photo == null) {
+                notice = "Couldn't open that photo."
+            } else {
+                sendMedia(Attachment("photo", photo.jpeg, width = photo.width, height = photo.height)) { original = uri }
+            }
         }
     }
 
@@ -437,9 +476,9 @@ fun ChatScreen(
     val newestFromPartner = remember(messages) { messages.lastOrNull { !it.fromMe && it.uid != null }?.uid }
     val atBottom by remember { derivedStateOf { listState.firstVisibleItemIndex <= 3 } }
     LaunchedEffect(atBottom) { if (atBottom) unseen = 0 }
-    LaunchedEffect(newestFromPartner, atBottom, messenger) {
+    LaunchedEffect(newestFromPartner, atBottom, messenger, vanishing) {
         val uid = newestFromPartner
-        if (uid != null && atBottom) messenger?.seen(uid)
+        if (uid != null && atBottom && !vanishing) messenger?.seen(uid)
     }
     // Reversed list: "forward" is towards older messages, so this is true only at the very top.
     val nearTop by remember { derivedStateOf { !listState.canScrollForward } }
@@ -453,12 +492,54 @@ fun ChatScreen(
 
     val typing = status?.partnerTyping == true && status?.online == true
 
+    if (choosingPhoto) {
+        ChoosePhoto(
+            onDismiss = { choosingPhoto = false },
+            onCamera = {
+                choosingPhoto = false
+                shooting = true
+            },
+            onGallery = {
+                choosingPhoto = false
+                beforePicker()
+                runCatching { pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+                    .onFailure { afterPicker() }
+            },
+        )
+    }
+    if (shooting) {
+        InAppCamera(onClose = { shooting = false }) { photo ->
+            shooting = false
+            sendMedia(Attachment("photo", photo.jpeg, width = photo.width, height = photo.height))
+        }
+    }
+    original?.let { uri ->
+        DeleteOriginal(onDismiss = { original = null }) {
+            original = null
+            val request = Photos.deleteRequest(context, uri)
+            if (request == null) {
+                notice = "Android won't let the app delete it. You can delete it in your gallery."
+            } else {
+                beforePicker()
+                runCatching { deleteOriginal.launch(IntentSenderRequest.Builder(request).build()) }.onFailure {
+                    afterPicker()
+                    notice = "Android won't let the app delete it. You can delete it in your gallery."
+                }
+            }
+        }
+    }
     if (renaming) {
         RenameContact(importedName.orEmpty(), onDismiss = { renaming = false }) { newName ->
             renaming = false
             scope.launch { withContext(Dispatchers.IO) { messenger?.setContactName(newName) } }
         }
     }
+    val secretChat = messenger
+    if (vanishing && secretChat != null) {
+        VanishScreen(secretChat, importedName ?: "your partner", online = status?.partnerOnline == true) { vanishing = false }
+        return
+    }
+    val hidden by remember(messenger) { messenger?.vanish?.messages ?: kotlinx.coroutines.flow.MutableStateFlow(emptyList()) }.collectAsState()
     Box(Modifier.fillMaxSize().background(Palette.Night)) {
         // The wallpaper drifts at a third of the list's speed, so the bubbles seem to float above it.
         DoodleWallpaper(Palette.Doodle, drift = { jelly.travel * 0.33f })
@@ -470,9 +551,12 @@ fun ChatScreen(
                 // Tap the name to change what you call your partner (once you're paired).
                 onRename = if (status?.partner != null) ({ renaming = true }) else null,
                 onCall = onCall,
+                onVanish = { vanishing = true },
                 onSettings = onOpenSettings,
             )
             Banner(status, onPair)
+            val unread = hidden.count { !it.fromMe && it.goesAt == null }
+            if (unread > 0) VanishBanner(unread) { vanishing = true }
             partnerSosAt?.let { SosBanner(onOpenMap) }
 
             Box(Modifier.fillMaxWidth().weight(1f)) {
@@ -599,11 +683,7 @@ fun ChatScreen(
                 draft = draft,
                 enabled = canSend,
                 partner = partnerCalled,
-                onPhoto = {
-                    beforePicker()
-                    runCatching { pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
-                        .onFailure { afterPicker() }
-                },
+                onPhoto = { choosingPhoto = true },
                 onMic = ::startRecording,
                 onDraft = {
                     draft = it
@@ -627,9 +707,14 @@ fun ChatScreen(
             )
         }
         HeartLayer(fountain, Modifier.fillMaxSize())
+        MagicLayer(magic, Modifier.fillMaxSize())
     }
     viewing?.let { uid -> PhotoViewer(uid, onClose = { viewing = null }) }
 }
+
+/** A message's words set off their moment only while it's fairly new, and once: reopening the chat doesn't replay it. */
+private const val MAGIC_FRESH_MS = 12 * 60 * 60_000L
+private val magicPlayed = HashSet<String>()
 
 /** Messages from the same person, a few minutes apart, on the same day, run together as one group. */
 private fun together(earlier: StoredMessage, later: StoredMessage, zone: ZoneId): Boolean =
@@ -664,7 +749,7 @@ private const val ONLINE = "Online, just the two of you"
 
 /** The plum header with its hand-drawn edge: your partner's name in brush lettering, how they are, call and settings. */
 @Composable
-private fun Header(title: String, status: ChatStatus?, canCall: Boolean, onRename: (() -> Unit)?, onCall: () -> Unit, onSettings: () -> Unit) {
+private fun Header(title: String, status: ChatStatus?, canCall: Boolean, onRename: (() -> Unit)?, onCall: () -> Unit, onVanish: () -> Unit, onSettings: () -> Unit) {
     Row(
         verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -693,6 +778,8 @@ private fun Header(title: String, status: ChatStatus?, canCall: Boolean, onRenam
             }
         }
         if (canCall) {
+            // The ghost fades out and back.
+            InkButton(InkIcons.Ghost, "Disappearing mode", flourish = listOf(Key(), Key(y = -8f, sx = 0.7f), Key(y = 3f, sx = 1.1f), Key()), ms = 620, seed = 15, onClick = onVanish)
             // The phone rings: a quick shake either way.
             InkButton(InkIcons.Phone, "Call", flourish = listOf(Key(), Key(turn = -22f), Key(turn = 22f), Key(turn = -18f), Key(turn = 18f), Key()), ms = 720, seed = 17, onClick = onCall)
         }
@@ -735,6 +822,21 @@ private fun InkButton(
             }
             .inkShape(fill, InkCream, ink, size / 2, seed),
     ) { InkIcon(icon, tint, ink, Modifier.moved(moves), size = size * 0.56f, width = 2.4f) }
+}
+
+/** Something disappearing is waiting: that, and nothing about what it says. */
+@Composable
+private fun VanishBanner(count: Int, onOpen: () -> Unit) {
+    Text(
+        if (count == 1) "👻  A disappearing message is waiting" else "👻  $count disappearing messages are waiting",
+        color = Palette.Ink, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+        modifier = Modifier
+            .padding(start = 20.dp, end = 20.dp, top = 10.dp)
+            .press(onClick = onOpen)
+            .clip(RoundedCornerShape(16.dp))
+            .background(Palette.Violet)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+    )
 }
 
 /** What needs doing before messages can be sent: pair, or confirm (or re-confirm) the safety number. */
@@ -1262,6 +1364,32 @@ private const val GROUP_MS = 3 * 60_000L
 private const val TOUCH_GAP_MS = 2_500L
 
 /** What you call your partner on this phone. Kept in the vault; they never see it. */
+/** Adding a photo: the app's own camera (it never reaches the gallery), or one from the gallery. */
+@Composable
+private fun ChoosePhoto(onDismiss: () -> Unit, onCamera: () -> Unit, onGallery: () -> Unit) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        GlassCard(Modifier.fillMaxWidth(), padding = 22.dp) {
+            Text("Add a photo", color = Palette.Text, fontSize = 30.sp, fontFamily = Hand)
+            Text("Take it here and it's only ever in this app, never in your gallery.", color = Palette.TextDim, fontSize = 15.sp)
+            PrimaryButton("Take a photo", Modifier.fillMaxWidth(), onClick = onCamera)
+            app.pocketcalc.ui.theme.SecondaryButton("From the gallery", Modifier.fillMaxWidth(), onClick = onGallery)
+        }
+    }
+}
+
+/** After a gallery photo is sent: it's in the vault now, so the original can go. Android asks once more before it does. */
+@Composable
+private fun DeleteOriginal(onDismiss: () -> Unit, onDelete: () -> Unit) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        GlassCard(Modifier.fillMaxWidth(), padding = 22.dp) {
+            Text("Delete the original?", color = Palette.Text, fontSize = 30.sp, fontFamily = Hand)
+            Text("The photo is kept in this app now. Delete the one in your gallery so it's only here?", color = Palette.TextDim, fontSize = 15.sp)
+            PrimaryButton("Delete original", Modifier.fillMaxWidth(), onClick = onDelete)
+            app.pocketcalc.ui.theme.SecondaryButton("Keep it", Modifier.fillMaxWidth(), onClick = onDismiss)
+        }
+    }
+}
+
 @Composable
 private fun RenameContact(current: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
     var name by remember { mutableStateOf(current) }

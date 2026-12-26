@@ -1,0 +1,100 @@
+0200|Alex is giving me the softest pets. Yesterday games, today cuddles!|loving|nuzzle|🦊
+0201|Hey, my first poke! Was that a game? I'm ready to play!|playful|jump|🦊
+0202|Lali poked my tummy! Meera, protect me! I'm only small.|playful|hide|🐧
+0203|Eek, Jo! Hee hee! Okay, but my tummy is also asking for lunch.|playful|wiggle|😆
+0204|Kiwi tickled my feet and I laughed so hard I fell over! Priya, help!|excited|spin|😆
+0205|A warm bath, Sam... I'm melting. Wrap me in a towel and let me nap.|calm|nuzzle|🛁
+0206|Raj gave me a bath. I was feeling grumpy, but bubbles helped, Leo.|calm|wiggle|🫧
+0207|Sent to Machi! Put a hug in it? I already did, Arjun.|loving|heart_eyes|💌
+0208|Arjun's nightly message, right on time! Read it, Chinnu, I'll wait.|excited|wiggle|💌
+0209|Kiwi is typing to you, Ved! I wonder what it is... flippers crossed.|excited|look_around|👀
+0210|Bee's here! Morning, Bee! Vikram, say hi, I'll do the ear wave.|happy|wave|👋
+0211|You and Divya, both up early! Morning waddle dance for two!|excited|dance|🐧
+0212|Divya! It's been so long, I almost forgot your voice. Almost!|happy|wave|🐻
+0213|30 days in a row, Ammu! You and Rose did it. Sleepy cheers from me!|happy|bounce|🏆
+0214|Happy anniversary, Ria! Go hug your partner. I'll guard the cake.|loving|heart_eyes|🎂
+0215|Morning, Jo, right on time! I'm so hungry. Carrots for breakfast?|hungry|wave|🥕
+0216|Renée's good morning, as usual! Morning, Renée. Your turn, Ishu!|happy|wave|🌞
+0217|A goodnight from Karthik! It's been a while. I'll guard the burrow.|loving|nuzzle|🌙
+0218|Machi said goodnight, right on time. Quack night, Machi. Night, Chinnu.|calm|sleep|💤
+0219|Level up! Your snacks and Leo's tickles made me grow. Quack!|excited|jump|🎉
+0220|Honey... is that dinner I smell? No? Could it be dinner soon?|hungry|look_around|🐟
+0221|Karthik, I'm so sleepy. Curling my tail around my nose now.|sleepy|sleep|💤
+0222|You shared your spot with Kiwi! Now Kiwi can see your little dot.|happy|look_around|📍
+0223|Your partner shared the map! Let's look for the dot together.|happy|look_around|📍
+0224|Ved! You poked me yesterday, so today I want pets. Deal?|playful|wiggle|🐱
+0225|Lunch, as usual! Honey on top? Oh, you know me so well.|happy|eat|🍯
+0226|Your partner fed me dinner! Usually that's your job, Appu. Yum!|happy|eat|😋
+0227|Zoë, you played with me! I feel so much better now. Slide race?|playful|bounce|🐧
+0228|Noah played hop-and-seek with me! I was feeling low, now I'm bouncy.|happy|bounce|🐰
+0229|A midnight hug, Anu? Yesterday tickles, tonight cuddles. Perfect.|loving|nuzzle|🤗
+0230|Machi hugged me so gently. I'm purring like a little engine, Ponnu.|loving|heart_eyes|😻
+0231|Afternoon pets, as usual! Under my chin, please. Ahh, yes.|happy|wiggle|🐥
+0232|Your partner is petting me! Usually it's hugs. I like this too.|loving|nuzzle|🦊
+0233|Quack! Sam, you got my wing. I'll get you back, just wait!|playful|jump|🐥
+0234|Kanna poked me again, just like yesterday! Teddy, is this a game?|playful|spin|😸
+0235|My first tickle, Honey! At this hour, I can only giggle sleepily.|calm|nuzzle|😴
+0236|Chloé tickled me! I'm a bit shy, but hee hee, it was funny.|shy|blush|😳
+0237|Ria, you gave me a bath? That's usually Karthik's job! Squeaky clean.|happy|spin|🛁
+0238|Your partner gave me a bath! Water off a duck's back, they say. Quack!|playful|wiggle|🫧
+0239|Your first message to Priya! I hope Priya writes back soon.|loving|bounce|💌
+0240|Anu sent you something! Go read it, Machi. Maybe it'll cheer us up.|excited|look_around|💌
+0241|Raj is typing, as usual this time of day. I'll wait with you.|happy|look_around|👀
+0242|Kiwi's here! I'm half asleep, but wave for me, Pumpkin.|calm|nuzzle|👋
+0243|Ishu and Sunny, both here! Morning dance! Then maybe breakfast?|excited|dance|🐻
+0244|Tara, you're back! It's been ages. Noah's here too. Best evening!|excited|jump|🐰
+0245|14 days in a row! Ishu and Vikram, you never forget me. Purrfect!|excited|spin|🏆
+0246|Happy anniversary, Chinnu! Give Kavi the biggest hug for me.|loving|heart_eyes|💕
+0247|Mmm, morning, Pumpkin. Five more minutes? I played too hard yesterday.|calm|yawn|🥱
+0248|Your partner's good morning, right on time! Hop it back, Arjun?|happy|bounce|🌞
+0249|Your first goodnight to me! Kanna's still up. Sleep tight.|calm|sleep|🌙
+0250|Your partner said goodnight! It's been a while. Night night, Machi.|loving|nuzzle|🌙
+0251|Level up, Pumpkin! A midnight growth spurt. My feathers are bigger!|excited|spin|🎉
+0252|Lali, my tummy is so empty. Is there any fish left? Please?|hungry|eat|🐟
+0253|Divya, my ears are drooping. Early night for me, okay?|sleepy|yawn|😴
+0254|You shared the map! It's been a while. Rose can see your dot, Sam.|happy|wave|📍
+0255|Thangam shared the map! Alex, there's Thangam's dot. Hi, dot!|happy|wave|📍
+0256|Morning, Divya. A hug first? Noah is around too.|loving|bounce|🐰
+0257|Breakfast! Thank you. Big bear bites, then a big bear smile.|happy|eat|🐻
+0258|Your partner brought me a late snack. You two foodies! Night, Jo.|calm|eat|🌙
+0259|Our first game, Kavi! Quack, let's play again soon!|playful|dance|🐥
+0260|Sid played puddle splash with me! Chloé, you're next. Get wet!|playful|jump|😄
+0261|Sam's first hug! So warm I'm falling asleep in your arms.|loving|nuzzle|🤗
+0262|Ria's first hug! You two really do love hugs. Purr, Chinnu.|loving|heart_eyes|😻
+0263|Late pets from Sid! It's been a while. Ahh, I'm drifting off.|calm|sleep|😴
+0264|Ved's first pets! Softer than a tickle. Tell Ved thanks, Thangam.|happy|wiggle|💛
+0265|Your night poke, as usual, Bee! Poke, pounce, purr.|playful|jump|😸
+0266|Emma poked me! Noah, is poking a family thing? Feed me, I'll forgive.|playful|hide|😸
+0267|Rose, late-night tickles from a fellow night owl. Sleepy giggles.|loving|nuzzle|😆
+0268|Kavi tickled me for the first time! Usually it's pokes. Hee hee!|playful|wiggle|😆
+0269|A bath, Sunny? It's been a while! Okay, I'll be brave. Mostly.|shy|hide|🛁
+0270|Your partner bathed me. I'm tired and a little sad, Pumpkin. Hug?|shy|nuzzle|🥺
+0271|Your first message to Karthik! Sent. Now I can sleep happy, Chloé.|loving|sleep|💌
+0272|Ved's first message to you! Arjun, open it, I'm so curious!|excited|jump|💌
+0273|Babu is typing, Noah. Maybe something nice is coming our way.|happy|look_around|👀
+0274|Ammu's here, as usual. I'm tired and hungry, Ved. Feed me first?|hungry|yawn|🥺
+0275|You and your partner, both online, as usual! Morning tail spin!|excited|spin|🦊
+0276|Anu! It's been ages. Beach trips? Dosa? Tell me everything!|happy|wave|🐻
+0277|21 days in a row, Anu! You and Kanna are amazing. Celebrate with food?|excited|dance|🏆
+0278|Happy anniversary to you and Sam! Pizza party? I'll bring the hugs.|loving|spin|🎉
+0279|Good morning, Machi! Yesterday's hug still feels warm.|happy|wave|🐧
+0280|Sunny says good morning! Karthik, maybe breakfast? I'm so hungry.|hungry|wave|🍯
+0281|Goodnight, Ponnu, right on time. One hug, then sweet dreams.|loving|nuzzle|🌙
+0282|Anu said goodnight. Say it back, Babe, then let's both sleep.|calm|sleep|💤
+0283|Level up! Anu's tickles and Babu's hugs made me grow. Hop hop!|excited|jump|🎉
+0284|Meera, Arjun, my bowl is empty! Mango? Fish? I'm not picky.|hungry|wiggle|🐟
+0285|My bedtime, as usual. Goodnight, Tara. Tell Emma too.|sleepy|sleep|💤
+0286|Your dot is on the map now, Maya. Lali can see it. Night night.|calm|nuzzle|📍
+0287|Bee shared the map, Kanna. Look, there's Bee's dot.|calm|look_around|📍
+0288|Vikram, your evening visit, as usual! Tickles or hugs today?|playful|bounce|🐻
+0289|Dinner, as usual! Thank you, Vikram. I'm a little shy, but happy.|shy|eat|😋
+0290|Your partner fed me! You two foodies always share. Quack, thanks!|happy|eat|🐥
+0291|A game so late, Jo? It's been a while. Quiet games only, okay?|shy|nuzzle|🌙
+0292|Your partner's first late game with me! Now I'm tired and hungry.|hungry|yawn|🥺
+0293|A big evening hug! My tail wrapped around you all by itself.|loving|nuzzle|🦊
+0294|Your partner's evening hug, as usual! Sunny, is dinner next?|loving|nuzzle|🤗
+0295|Zoë's pets... I'm still a bit shy. But I didn't waddle away.|shy|blush|😳
+0296|Babu's pets! Yesterday hugs, today pets. I'm the luckiest cub.|loving|nuzzle|🐻
+0297|Boop! Ria, you found my nose. My tummy says boop back with a snack.|playful|wiggle|🐰
+0298|Your partner poked my belly! Anu, I'm hiding behind you now.|shy|hide|🐻
+0299|Emma, tickles at midnight? I'm too sleepy... and a bit hungry.|calm|yawn|😴

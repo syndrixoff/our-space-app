@@ -84,7 +84,7 @@ data class ChatStatus(
  *  - Sending is refused until the safety number has been confirmed, and blocked again if the
  *    partner's identity key ever changes.
  */
-private data class Outgoing(val envelopeId: String, val messageId: String?, val ciphertext: ByteArray, val createdAt: Long)
+private data class Outgoing(val envelopeId: String, val messageId: String?, val createdAt: Long, val vanishing: VanishRoom.Waiting? = null)
 
 class Messenger(private val context: Context, store: MessageStore) : TorTransport.Host {
     private val db = store.db
@@ -94,6 +94,11 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
     // Pings run apart from sending, so a ping to a phone that's offline never holds up a message.
     private val pinger = Executors.newSingleThreadScheduledExecutor()
     private var failures = 0
+    private val outboxOrder = OutboxOrder()
+
+    /** Disappearing messages: in memory only, on both phones. */
+    val vanish = VanishRoom { SystemClock.elapsedRealtime() }
+    private val sweeper = Executors.newSingleThreadScheduledExecutor()
     @Volatile private var pinging = false
     private val answering = AtomicBoolean(false)
 
@@ -477,15 +482,16 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
 
     /** [uid] is the newest message from the partner that is on screen. */
     fun seen(uid: String) {
-        if (uid == seenUid) return
+        if (!active || uid == seenUid) return
         seenUid = uid
         sendLive()
     }
 
     private fun liveBody(): ByteArray {
+        // What this version can do goes along even when "online" isn't shared.
         if (!LiveSignals.enabled(context)) return PING_BODY
         val typing = typingSentAt != 0L && SystemClock.elapsedRealtime() - typingSentAt < TYPING_SHOW_MS
-        return JSONObject().put("active", active).put("typing", typing).apply { seenUid?.let { put("seen", it) } }
+        return JSONObject().put(CAN, CAN_VANISH).put("active", active).put("typing", typing).apply { seenUid?.let { put("seen", it) } }
             .toString().encodeToByteArray()
     }
 
@@ -506,6 +512,7 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
 
     private fun hearLive(body: ByteArray) {
         val json = runCatching { JSONObject(body.decodeToString()) }.getOrNull() ?: return
+        if (json.optString(CAN) == CAN_VANISH && !partnerCanVanish) setMeta(PARTNER_CAN, CAN_VANISH)
         if (!LiveSignals.enabled(context)) return
         val now = SystemClock.elapsedRealtime()
         partnerHeardAt = now
@@ -538,14 +545,18 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
         worker.shutdownNow()
         pinger.shutdownNow()
         signals.shutdownNow()
+        sweeper.shutdownNow()
+        vanish.clear()
         tor?.close()
         tor = null
     }
 
     fun status(): ChatStatus {
         val transport = tor
-        val pending = db.rawQuery("SELECT COUNT(*) FROM outbox", arrayOf<String>()).use { if (it.moveToFirst()) it.getInt(0) else 0 }
-        val waitingSince = if (pending == 0) 0L else db.rawQuery("SELECT MIN(created_at) FROM outbox", arrayOf<String>()).use { if (it.moveToFirst()) it.getLong(0) else 0L }
+        val stored = db.rawQuery("SELECT COUNT(*) FROM outbox", arrayOf<String>()).use { if (it.moveToFirst()) it.getInt(0) else 0 }
+        val vanishing = vanish.line()
+        val pending = stored + vanishing.size
+        val waitingSince = if (stored == 0) vanishing.firstOrNull()?.createdAt ?: 0L else db.rawQuery("SELECT MIN(created_at) FROM outbox", arrayOf<String>()).use { if (it.moveToFirst()) it.getLong(0) else 0L }
         val now = SystemClock.elapsedRealtime()
         val sharing = LiveSignals.enabled(context)
         return ChatStatus(
@@ -851,10 +862,12 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
             db.execSQL("DELETE FROM signal_identities")
             db.execSQL("DELETE FROM outbox")
             db.delete("meta", "key = ?", arrayOf(CONTACT_NAME))
+            db.delete("meta", "key = ?", arrayOf(PARTNER_CAN))
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
         }
+        vanish.clear()
         changed()
     }
 
@@ -922,6 +935,55 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
         changed()
         flushSoon(0)
         return id
+    }
+
+    /** The partner's version has disappearing mode (their phone says so whenever it's online). */
+    val partnerCanVanish: Boolean get() = meta(PARTNER_CAN) == CAN_VANISH
+
+    /** Sends a disappearing message: words, or a photo. Nothing of it is written to this phone, waiting or sent. */
+    @Synchronized
+    fun sendVanishing(body: String, photo: app.pocketcalc.media.PreparedPhoto? = null) {
+        val partner = partner()
+        require(partner != null && partner.verified && !partner.identityChanged) { "Confirm the safety number first." }
+        require(partnerCanVanish) { "their version can't" }
+        require(body.isNotBlank() || photo != null) { "empty message" }
+        val encoded = photo?.let { java.util.Base64.getEncoder().encodeToString(it.jpeg) }
+        require(encoded == null || encoded.length <= WirePayload.MAX_MEDIA_CHARS) { "too large" }
+        val now = System.currentTimeMillis()
+        val payload = WirePayload.Vanish(UUID.randomUUID().toString(), now, vanish.seconds, body, encoded, photo?.width ?: 0, photo?.height ?: 0)
+        vanish.sent(payload, photo?.jpeg, sealInMemory(partner, payload, payload.id, now))
+        sweepVanished()
+        changed()
+        flushSoon(0)
+    }
+
+    /** You've read one of theirs: its time starts, here and on their phone. */
+    @Synchronized
+    fun vanishRead(id: String) {
+        if (!active || !vanish.read(id)) return
+        sweepVanished()
+        val partner = partner() ?: return
+        val now = System.currentTimeMillis()
+        vanish.queue(sealInMemory(partner, WirePayload.VanishRead(UUID.randomUUID().toString(), now, listOf(id)), null, now))
+        flushSoon(0)
+    }
+
+    /** Encrypts for the partner without storing the result: only the ratchet's own step is saved. */
+    private fun sealInMemory(partner: Partner, payload: WirePayload, messageId: String?, at: Long): VanishRoom.Waiting {
+        db.beginTransaction()
+        try {
+            val sealed = Protocol.encrypt(signal, identity.deviceId, partner.deviceId, payload.encode())
+            db.setTransactionSuccessful()
+            return VanishRoom.Waiting(UUID.randomUUID().toString(), messageId, sealed, at)
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    /** Takes away the disappearing messages that are due, and comes back when the next one is. */
+    private fun sweepVanished() {
+        val next = vanish.sweep() ?: return
+        runCatching { sweeper.schedule(::sweepVanished, (next - SystemClock.elapsedRealtime()).coerceAtLeast(20L), TimeUnit.MILLISECONDS) }
     }
 
     /** A media message's bytes, or null if it has none (or they're gone). */
@@ -992,19 +1054,25 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
         val transport = tor ?: return
         val partner = partner() ?: return
         if (!transport.ready) return flushSoon(NOT_READY_RETRY_SECONDS)
-        // An SOS goes before anything else waiting; then oldest first.
-        val waiting = db.rawQuery(
-            "SELECT envelope_id, message_uid, ciphertext, created_at FROM outbox ORDER BY " +
-                "CASE WHEN message_uid IN (SELECT uid FROM messages WHERE from_me = 1 AND body = ?) THEN 0 ELSE 1 END, created_at",
-            arrayOf(SOS_TEXT),
-        ).use { c ->
-            buildList { while (c.moveToNext()) add(Outgoing(c.getString(0), c.getString(1), c.getBlob(2), c.getLong(3))) }
-        }
-        for ((envelopeId, messageId, ciphertext, createdAt) in waiting) {
+        // One at a time, looking again each time: an SOS sent meanwhile goes next, not after the whole backlog, and a
+        // pile of photos is never in memory at once.
+        val refusedNow = HashSet<String>()
+        while (!closed) {
+            val (envelopeId, messageId, createdAt, vanishing) = nextWaiting(refusedNow) ?: break
+            // Gone meanwhile: replaced by a newer location or call signal.
+            val ciphertext = vanishing?.sealed ?: db.rawQuery("SELECT ciphertext FROM outbox WHERE envelope_id = ?", arrayOf(envelopeId))
+                .use { if (it.moveToFirst()) it.getBlob(0) else null } ?: continue
             val body = JSONObject().put("envelopeId", envelopeId).put("ciphertext", Base64.encodeToString(ciphertext, Base64.NO_WRAP))
                 .toString().encodeToByteArray()
             val accepted = try {
                 JSONObject(transport.post(partner.onion, PeerAuth.ENVELOPE_PATH, body, SEND_TIMEOUT_MS).decodeToString()).optBoolean("accepted")
+            } catch (no: TorTransport.Refused) {
+                // Their phone is there but won't take this one: it steps back, and the rest go on.
+                lastContactAt = System.currentTimeMillis()
+                outboxOrder.refused(envelopeId)
+                refusedNow += envelopeId
+                if (refusedNow.size >= OutboxOrder.PAUSE_AFTER) break
+                continue
             } catch (unreachable: Exception) {
                 false
             }
@@ -1015,6 +1083,11 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
             failures = 0
             lastContactAt = System.currentTimeMillis()
             if (BuildConfig.DEBUG) Log.d(TAG, "delivered ${System.currentTimeMillis() - createdAt} ms after send")
+            if (vanishing != null) {
+                vanish.delivered(envelopeId)
+                changed()
+                continue
+            }
             db.beginTransaction()
             try {
                 db.execSQL("DELETE FROM outbox WHERE envelope_id = ?", arrayOf<Any>(envelopeId))
@@ -1026,6 +1099,22 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
             }
             changed()
         }
+        // Tried again now and then, and whenever they come online (their app may have been updated).
+        if (refusedNow.isNotEmpty()) flushSoon(REFUSED_RETRY_SECONDS)
+    }
+
+    /**
+     * Whose turn it is, leaving out [skip]: first in, first out (rowid: a message and its photo can share a
+     * millisecond), an SOS before all (OutboxOrder).
+     */
+    private fun nextWaiting(skip: Set<String>): Outgoing? {
+        val oldestFirst = db.rawQuery("SELECT envelope_id, message_uid, created_at FROM outbox ORDER BY created_at, rowid", arrayOf<String>())
+            .use { c -> buildList { while (c.moveToNext()) add(Outgoing(c.getString(0), c.getString(1), c.getLong(2))) } }
+        val sos = db.rawQuery("SELECT uid FROM messages WHERE uid IN (SELECT message_uid FROM outbox) AND from_me = 1 AND body = ?", arrayOf(SOS_TEXT))
+            .use { c -> buildSet { while (c.moveToNext()) add(c.getString(0)) } }
+        // Disappearing ones wait in memory, in the same line.
+        val all = oldestFirst + vanish.line().map { Outgoing(it.envelopeId, it.messageId, it.createdAt, it) }
+        return outboxOrder.line(all.sortedBy { it.createdAt }, { it.envelopeId }) { it.messageId in sos }.firstOrNull { it.envelopeId !in skip }
     }
 
     // Receiving
@@ -1057,6 +1146,7 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
         var call: CallSignal? = null
         var sharedChanged = false
         var touched = false
+        var vanishing: WirePayload? = null
         db.beginTransaction()
         try {
             val seen = db.rawQuery("SELECT 1 FROM seen_envelopes WHERE envelope_id = ?", arrayOf(envelopeId)).use { it.moveToFirst() }
@@ -1134,6 +1224,8 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
                         }
                     }
                     is WirePayload.CallEnd -> call = CallSignal.End(payload.id, payload.reason)
+                    // Never stored: into memory once the envelope counts as received.
+                    is WirePayload.Vanish, is WirePayload.VanishRead -> vanishing = payload
                     is WirePayload.Unknown -> Unit
                     is WirePayload.Delivered ->
                         db.execSQL("UPDATE messages SET status = 'delivered' WHERE uid = ? AND from_me = 1", arrayOf<Any>(payload.id))
@@ -1146,6 +1238,18 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
             return null
         } finally {
             db.endTransaction()
+        }
+        when (val payload = vanishing) {
+            is WirePayload.Vanish -> {
+                vanish.received(payload, payload.data?.let { java.util.Base64.getDecoder().decode(it) })
+                sweepVanished()
+                onReceived?.invoke()
+            }
+            is WirePayload.VanishRead -> {
+                vanish.readByThem(payload.of.toSet())
+                sweepVanished()
+            }
+            else -> Unit
         }
         changed()
         if (receivedText) onReceived?.invoke()
@@ -1245,6 +1349,7 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
         // Retries start fast and back off; the partner's "I'm online" ping also triggers an immediate retry.
         private val RETRY_STEPS = longArrayOf(1, 2, 4, 8, 15, 30)
         private const val NOT_READY_RETRY_SECONDS = 2L
+        private const val REFUSED_RETRY_SECONDS = 60L
         /** Well inside the partner's idle timeout (TorTransport), so the connection never goes cold. */
         private const val PING_SECONDS = 75L
         // An unreachable partner shouldn't tie up the pinger for long; they ping us when they're back.
@@ -1254,7 +1359,11 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
         private const val TYPING_SHOW_MS = 6_000L
         // "online" lasts through two missed pings (they come every 75 s).
         private const val ONLINE_FOR_MS = 150_000L
-        private val PING_BODY = "{}".encodeToByteArray()
+        /** What a version can do, said along with every ping. */
+        private const val CAN = "can"
+        private const val CAN_VANISH = "vanish"
+        private const val PARTNER_CAN = "partner_can"
+        private val PING_BODY = """{"$CAN":"$CAN_VANISH"}""".encodeToByteArray()
         private val PONG = """{"online":true}""".encodeToByteArray()
         private const val SEND_TIMEOUT_MS = 90_000
         // Reaching a phone for the first time over Tor can take a while.

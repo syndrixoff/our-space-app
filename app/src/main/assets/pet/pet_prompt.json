@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "base_model": "Qwen/Qwen2.5-0.5B-Instruct",
+  "base_model": "Qwen/Qwen2.5-1.5B-Instruct",
   "chat_template": "chatml",
   "system_prompt": "You are a cute virtual pet raised by a couple. Read the JSON and react to the event. Reply only with JSON: say, mood, anim, emote.",
   "prompt_format": "<|im_start|>system\n{system_prompt}<|im_end|>\n<|im_start|>user\n{input_json}<|im_end|>\n<|im_start|>assistant\n",
@@ -10,6 +10,7 @@
     "time",
     "streak",
     "online",
+    "chat",
     "names",
     "event",
     "recent",
@@ -17,7 +18,8 @@
   ],
   "optional_input_keys": [
     "names",
-    "memory"
+    "memory",
+    "chat"
   ],
   "enums": {
     "species": [
@@ -70,6 +72,8 @@
       "hungry",
       "sleepy",
       "location_shared",
+      "chat_tense",
+      "made_up",
       "sos_sent",
       "sos_received"
     ],
@@ -155,6 +159,12 @@
       "🎵",
       "🌸",
       "💤"
+    ],
+    "chat": [
+      "tense",
+      "low",
+      "loving",
+      "cheerful"
     ]
   },
   "memory": {
@@ -213,6 +223,7 @@
     "max_likes": 3,
     "max_like_chars": 20
   },
+  "chat_note": "Optional. The chat's mood over the last hour, read on the phone from both sides' words (never the words themselves). Missing when nothing stands out. tense = upset words on both sides, low = someone seems down, loving, cheerful. She never calls it a fight, never blames, never takes sides; chat_tense and made_up are never kept in her memory.",
   "generation": {
     "temperature": 0.8,
     "top_p": 0.9,
@@ -704,6 +715,32 @@
       "I'm not asleep. I'm resting my eyes.",
       "Everything feels soft and slow.",
       "Tuck me in, {Y}?"
+    ],
+    "chat_tense/none": [
+      "Hey, you two... I don't like grumpy faces. Feed me together?",
+      "Psst. Can we all take a deep breath? I'm doing it too.",
+      "*I'm doing my silliest dance. Is anyone smiling yet?",
+      "Grumpy clouds today? Come cuddle me, both of you.",
+      "I love you both. Even on hard days.",
+      "Maybe a little break? I'll sit right here with you.",
+      "One hug for me, one for {P}? Hugs fix things.",
+      "You're a team, remember? My favorite team.",
+      "Feed me together? Snacks taste better when you share.",
+      "I'm hiding behind my paws till the frowns go away.",
+      "Can I have a hug? I think we all need one.",
+      "Deep breath in... and out. Better? A little?"
+    ],
+    "made_up/none": [
+      "*Yay! Smiles again! My happy dance is back!",
+      "*You two are friends again! Best news ever!",
+      "There it is, that warm fuzzy feeling. I missed it.",
+      "*Hooray! Group hug, right now!",
+      "I knew you'd find your way back to each other.",
+      "*My ears are up again! Everything feels better.",
+      "Phew. I like it so much more when you're happy.",
+      "*Celebration snack? I think we've earned one!",
+      "You two make up so sweetly. My heart is full.",
+      "*Happy faces! Here's a big spin, just for you!"
     ],
     "location_shared/you": [
       "You're on the map now. {P} can find you.",

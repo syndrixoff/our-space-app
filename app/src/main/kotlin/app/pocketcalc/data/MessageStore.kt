@@ -158,6 +158,8 @@ class MessageStore private constructor(internal val db: SQLiteDatabase) {
                 db.execSQL("CREATE INDEX IF NOT EXISTS messages_by_time ON messages(sent_at, id)")
                 db.execSQL("CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL)")
                 migrate(db)
+                // The line of what's waiting to go, without reading (and decrypting) past every waiting photo to see it.
+                db.execSQL("CREATE INDEX IF NOT EXISTS outbox_line ON outbox(created_at, envelope_id, message_uid)")
                 return MessageStore(db)
             } finally {
                 Crypto.wipe(rawKey)
@@ -284,7 +286,7 @@ class MessageStore private constructor(internal val db: SQLiteDatabase) {
         }
 
         /** SQLCipher's raw-key form `x'<64 hex digits>'`, which skips its passphrase stretching: the key is already random. */
-        private fun sqlCipherRawKey(key: ByteArray): ByteArray {
+        internal fun sqlCipherRawKey(key: ByteArray): ByteArray {
             val hex = "0123456789abcdef"
             val raw = ByteArray(key.size * 2 + 3)
             raw[0] = 'x'.code.toByte()

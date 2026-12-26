@@ -1,5 +1,7 @@
 package app.pocketcalc.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -34,10 +36,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,9 +59,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import app.pocketcalc.chat.Attachment
 import app.pocketcalc.data.Session
+import app.pocketcalc.disguise.SecretCode
 import app.pocketcalc.media.MediaCache
 import app.pocketcalc.media.Photos
 import app.pocketcalc.media.VoicePlayer
@@ -65,20 +69,27 @@ import app.pocketcalc.media.VoiceRecorder
 import app.pocketcalc.media.Waveform
 import androidx.compose.ui.graphics.StrokeCap
 import app.pocketcalc.ui.theme.AppIcons
+import app.pocketcalc.ui.theme.Field
+import app.pocketcalc.ui.theme.FormMessage
+import app.pocketcalc.ui.theme.GlassCard
 import app.pocketcalc.ui.theme.Hand
 import app.pocketcalc.ui.theme.InkCream
 import app.pocketcalc.ui.theme.InkIcon
 import app.pocketcalc.ui.theme.InkIcons
 import app.pocketcalc.ui.theme.Key
 import app.pocketcalc.ui.theme.Palette
+import app.pocketcalc.ui.theme.PrimaryButton
 import app.pocketcalc.ui.theme.RoundIcon
+import app.pocketcalc.ui.theme.SecondaryButton
 import app.pocketcalc.ui.theme.inkShape
 import app.pocketcalc.ui.theme.moved
 import app.pocketcalc.ui.theme.press
 import app.pocketcalc.ui.theme.rememberInk
 import app.pocketcalc.ui.theme.rememberMoves
+import app.pocketcalc.ui.theme.shake
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** A media message's bytes, from memory if seen recently, otherwise from the encrypted database. */
@@ -193,18 +204,41 @@ internal fun PhotoContent(uid: String, maxWidth: androidx.compose.ui.unit.Dp, on
     }
 }
 
-/** A photo on its own, black around it: pinch to zoom, double tap to zoom in or out, tap X to close. */
+/**
+ * A photo on its own, black around it: pinch to zoom, double tap to zoom in or out, tap X to close. Photos never leave
+ * the vault by themselves: the save button writes a copy, where you choose, only after the secret code.
+ */
 @Composable
 internal fun PhotoViewer(uid: String, onClose: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val image = rememberPhoto(uid, 2_048)
+    val attachment = rememberAttachment(uid)
+    val gate = LocalAppGate.current
+    var asking by remember { mutableStateOf(false) }
+    var note by remember { mutableStateOf<String?>(null) }
+    // Android's own "Save as" screen: you choose where the copy goes.
+    val saveAs = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/jpeg")) { uri ->
+        gate?.afterPicker()
+        val jpeg = attachment?.data
+        if (uri != null && jpeg != null) scope.launch {
+            val saved = withContext(Dispatchers.IO) { Photos.writeCopy(context, uri, jpeg) }
+            note = if (saved) "Saved." else "Couldn't save it."
+        }
+    }
+    LaunchedEffect(note) {
+        if (note != null) {
+            delay(2_500)
+            note = null
+        }
+    }
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
     val transform = rememberTransformableState { zoom, pan, _ ->
         scale = (scale * zoom).coerceIn(1f, 5f)
         offset = if (scale == 1f) Offset.Zero else offset + pan
     }
-    // A dialog window inherits the app's no-screenshot flag.
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    FullScreenDialog(onDismiss = onClose) {
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             if (image == null) {
                 CircularProgressIndicator(color = Palette.Rose, modifier = Modifier.align(Alignment.Center))
@@ -234,6 +268,74 @@ internal fun PhotoViewer(uid: String, onClose: () -> Unit) {
                 )
             }
             RoundIcon(AppIcons.Close, "Close", size = 46.dp, modifier = Modifier.safeDrawingPadding().padding(12.dp).align(Alignment.TopStart), onClick = onClose)
+            if (gate != null && attachment != null) {
+                RoundIcon(AppIcons.Download, "Save a copy", size = 46.dp, modifier = Modifier.safeDrawingPadding().padding(12.dp).align(Alignment.TopEnd)) {
+                    asking = true
+                }
+            }
+            note?.let {
+                Text(
+                    it, color = Palette.Text, fontSize = 16.sp,
+                    modifier = Modifier
+                        .safeDrawingPadding()
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 28.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(Palette.PlumHigh)
+                        .padding(horizontal = 18.dp, vertical = 10.dp),
+                )
+            }
+        }
+        if (asking && gate != null) {
+            SaveWithCode(gate.checkCode, onDismiss = { asking = false }) {
+                asking = false
+                gate.beforePicker()
+                runCatching { saveAs.launch(Photos.copyName()) }.onFailure {
+                    gate.afterPicker()
+                    note = "Couldn't save it."
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Saving takes a copy out of the vault, so it asks for the code typed on the cover first. A wrong code counts with the
+ * cover's ([AppGate.checkCode]): too many lock the app fully, and this closes with it.
+ */
+@Composable
+private fun SaveWithCode(checkCode: suspend (String) -> Boolean, onDismiss: () -> Unit, onRightCode: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var checking by remember { mutableStateOf(false) }
+    // Plain remember, never saveable: codes must not reach saved instance state.
+    var code by remember { mutableStateOf("") }
+    var wrong by remember { mutableIntStateOf(0) }
+    Dialog(onDismissRequest = onDismiss) {
+        GlassCard(Modifier.fillMaxWidth(), padding = 22.dp) {
+            Text("Save a copy?", color = Palette.Text, fontSize = 30.sp, fontFamily = Hand)
+            Text(
+                "The copy leaves the vault: anyone who opens the folder you save it in can see it, and so can other apps. " +
+                    "Type your secret code to save it.",
+                color = Palette.TextDim, fontSize = 15.sp,
+            )
+            Field(Modifier.shake(wrong), error = wrong > 0) {
+                PrivateTextField(value = code, onValueChange = { code = it }, hint = "Secret code", numericSecret = true, modifier = Modifier.fillMaxWidth())
+            }
+            FormMessage(if (wrong > 0) "That's not the code." else null)
+            PrimaryButton(if (checking) "Checking…" else "Save", Modifier.fillMaxWidth(), enabled = !checking && SecretCode.isValid(code)) {
+                checking = true
+                scope.launch {
+                    val right = checkCode(code)
+                    checking = false
+                    if (right) {
+                        onRightCode()
+                    } else {
+                        wrong++
+                        code = ""
+                    }
+                }
+            }
+            SecondaryButton("Cancel", Modifier.fillMaxWidth(), onClick = onDismiss)
         }
     }
 }

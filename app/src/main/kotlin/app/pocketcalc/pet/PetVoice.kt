@@ -20,6 +20,8 @@ enum class PetCue(val id: String) {
     LONG_ABSENCE("long_absence"), STREAK_MILESTONE("streak_milestone"), GOODNIGHT("goodnight"),
     GOOD_MORNING("good_morning"), LEVEL_UP("level_up"), HUNGRY("hungry"), SLEEPY("sleepy"),
     SOS_RECEIVED("sos_received"), SOS_SENT("sos_sent"),
+    // The chat between you turned tense, and later sweet again (ChatMood): never kept in her memory.
+    CHAT_TENSE("chat_tense"), MADE_UP("made_up"),
 }
 
 /** Who caused the cue. */
@@ -67,6 +69,8 @@ class RuleBrain(private val random: Random = Random.Default) : PetVoice {
             PetCue.HUNGRY -> listOf("My tummy is rumbling…", "Is it snack time? Please?") to Triple(Mood.HUNGRY, Anim.LOOK_AROUND, "🍓")
             PetCue.SLEEPY -> listOf("So… sleepy…", "Can we nap a little?") to Triple(Mood.SLEEPY, Anim.YAWN, "💤")
             // Never playful here.
+            PetCue.CHAT_TENSE -> listOf("Soft voices, please? I'm right here.", "Hug break? I'll wait right here.", "Can we all be gentle for a bit?") to Triple(Mood.WORRIED, Anim.NUZZLE, "💛")
+            PetCue.MADE_UP -> listOf("You two are sweet again! My ears are so happy.", "Yay, cuddles are back!", "That's better! I love it when you're cozy.") to Triple(Mood.HAPPY, Anim.DANCE, "💕")
             PetCue.SOS_RECEIVED -> listOf("I'm right here. Check the map and reach them now.") to Triple(Mood.WORRIED, Anim.LOOK_AROUND, "")
             PetCue.SOS_SENT -> listOf("Help is on the way. Your partner can see where you are.") to Triple(Mood.WORRIED, Anim.LOOK_AROUND, "")
             PetCue.OPENED_APP -> opening(state, mood)

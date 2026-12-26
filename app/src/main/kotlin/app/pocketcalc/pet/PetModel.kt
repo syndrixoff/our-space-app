@@ -1,17 +1,24 @@
 package app.pocketcalc.pet
 
 import android.content.Context
+import android.content.res.AssetManager
 import java.io.File
+import java.io.InputStream
 import java.security.MessageDigest
 
 /** llama.cpp, through src/main/cpp/pet_llm.cpp. Text crosses as UTF-8 bytes. */
 internal object Llama {
     external fun init(libDir: String)
-    external fun load(path: String, nCtx: Int, nThreads: Int, mode: Int): Long
+    external fun load(path: String, nCtx: Int, nThreads: Int, nThreadsBatch: Int, mode: Int): Long
     external fun generate(
         handle: Long, prefix: ByteArray, rest: ByteArray, grammar: ByteArray,
-        seed: Int, temp: Float, topP: Float, topK: Int, minP: Float, maxTokens: Int,
+        seed: Int, temp: Float, topP: Float, topK: Int, minP: Float, maxTokens: Int, partial: Partial?,
     ): ByteArray?
+
+    /** The reply so far, after every token, on the generating thread. False ends the reply there. */
+    fun interface Partial {
+        fun onText(utf8: ByteArray): Boolean
+    }
     external fun stop(handle: Long, stop: Boolean)
     external fun free(handle: Long)
     external fun stats(handle: Long): LongArray
@@ -51,16 +58,22 @@ class PetModel private constructor(private var handle: Long, private val samplin
     private val lock = Any()
 
     /** The raw reply (JSON), or null if it failed or was cancelled. [prompt] is PetBrain.prompt()'s output. */
-    override fun generate(prompt: String, grammar: String, seed: Int): String? {
+    override fun generate(prompt: String, grammar: String, seed: Int): String? = run(prompt, grammar, seed, null)
+
+    override fun generateStreaming(prompt: String, grammar: String, seed: Int, soFar: (String) -> Boolean): String? =
+        run(prompt, grammar, seed, soFar)
+
+    private fun run(prompt: String, grammar: String, seed: Int, soFar: ((String) -> Boolean)?): String? {
         val split = prompt.indexOf(USER_TURN)
         require(split > 0) { "not a pet prompt" }
         // The system part is the same every time, so llama.cpp keeps it in its cache and reads only the event.
         val prefix = prompt.substring(0, split).toByteArray()
         val rest = prompt.substring(split).toByteArray()
         val h = synchronized(lock) { handle }.takeIf { it != 0L } ?: return null
+        val partial = soFar?.let { f -> Llama.Partial { bytes -> f(PetText.complete(bytes)).also { bytes.fill(0) } } }
         val out = Llama.generate(
             h, prefix, rest, grammar.toByteArray(), seed,
-            sampling.temperature, sampling.topP, sampling.topK, sampling.minP, sampling.maxTokens,
+            sampling.temperature, sampling.topP, sampling.topK, sampling.minP, sampling.maxTokens, partial,
         )
         rest.fill(0)
         return out?.let { bytes -> String(bytes, Charsets.UTF_8).also { bytes.fill(0) } }
@@ -94,17 +107,26 @@ class PetModel private constructor(private var handle: Long, private val samplin
 
     companion object {
         /**
-         * Threads llama.cpp uses. Temporary: the Snapdragon 695 has 2 fast cores. Open item: time 2, 4 and 6 on the
-         * phone (tools/pet_phone_tests.sh) and keep the fastest.
+         * Threads that write the reply: on the vivo V2422 (Snapdragon 695, 2 fast cores) 2 were fastest (22 tokens/s
+         * with the 0.5B brain, 14 with 4): writing waits on memory, and slow cores only add waiting.
          */
         const val THREADS = 2
+
+        /** [THREADS] on a phone with 2 fast cores, up to 4 on one with more (Cores): each phone at its own best. */
+        val threads: Int by lazy { Cores.fast() }
+
+        /** Threads that read the prompt: reading is plain arithmetic, so more cores help there. To time on the phone. */
+        const val PROMPT_THREADS = 4
 
         private const val USER_TURN = "<|im_start|>user\n"
         private var ready: Boolean? = null
 
         /** Null if this device can't run it or the file won't load. Slow. */
         @Synchronized
-        fun load(context: Context, file: File, sampling: Sampling, threads: Int = THREADS, mode: ModelLoad = ModelLoad.AUTO): PetModel? {
+        fun load(
+            context: Context, file: File, sampling: Sampling, threads: Int = Companion.threads, mode: ModelLoad = ModelLoad.AUTO,
+            promptThreads: Int = PROMPT_THREADS,
+        ): PetModel? {
             if (ready == null) {
                 ready = runCatching {
                     System.loadLibrary("petllm")
@@ -112,28 +134,31 @@ class PetModel private constructor(private var handle: Long, private val samplin
                 }.isSuccess
             }
             if (ready != true) return null
-            val handle = Llama.load(file.path, sampling.contextSize, threads, mode.code)
+            val handle = Llama.load(file.path, sampling.contextSize, threads, promptThreads, mode.code)
             return if (handle == 0L) null else PetModel(handle, sampling)
         }
     }
 }
 
 /**
- * The model file: too big for the APK, and llama.cpp needs a real file. It's pushed over adb into this app's
- * folder in shared storage (tools/push_pet_model.ps1), moved into private storage the first time it's needed,
- * and checked against [SHA256] before it's ever used.
+ * The model file. llama.cpp needs a real file, so it's put into private storage the first time it's needed and
+ * checked against [SHA256] before it's ever used. It comes from the complete setup APK, which has it inside
+ * (-PwithBrain), or is pushed over adb into this app's folder in shared storage (tools/push_pet_model.ps1). Once here
+ * it stays: a small update APK without it doesn't take it away.
  */
 object PetModelFile {
     const val NAME = "pet-brain-q4_k_m.gguf"
-    const val SHA256 = "3a99a8d53ee20257ec95363a1c066286d25a828ae5ebbb9a4167911970779269"
+    /** Qwen2.5-1.5B-Instruct, tuned on Mochi's moments (tools/pet_training), Q4_K_M. */
+    const val SHA256 = "4be29979bd694c28b2a13e3e4bdc421fa754f45d0adc1a388542adad6c15eb61"
 
-    /** The verified model, or null if it isn't on this phone. Reads all 400 MB the first time: call off the main thread. */
+    /** The verified model, or null if it isn't on this phone. Reads all 940 MB the first time: call off the main thread. */
     @Synchronized
     fun ready(context: Context): File? {
         val dir = File(context.noBackupFilesDir, "pet").apply { mkdirs() }
         val file = File(dir, NAME)
         val checked = File(dir, "$NAME.ok")
-        fun stamp() = "${file.length()}:${file.lastModified()}"
+        // Which brain was checked, too: a new SHA256 means the old file is checked again (and goes).
+        fun stamp() = "$SHA256:${file.length()}:${file.lastModified()}"
 
         if (file.exists()) {
             if (checked.exists() && checked.readText() == stamp()) return file
@@ -141,15 +166,15 @@ object PetModelFile {
             file.delete()
             checked.delete()
         }
-        val pushed = context.getExternalFilesDir(null)?.let { File(it, NAME) }?.takeIf { it.isFile } ?: return null
-        val part = File(dir, "$NAME.part")
+        val pushed = context.getExternalFilesDir(null)?.let { File(it, NAME) }?.takeIf { it.isFile }
+        val part = File(dir, "$NAME.part").apply { delete() }   // half unpacked, if the app was closed meanwhile
         val sum = runCatching {
-            pushed.inputStream().use { input -> part.outputStream().use { out -> hash(input) { b, n -> out.write(b, 0, n) } } }
+            (pushed?.inputStream() ?: bundled(context, dir) ?: return null).use { input -> part.outputStream().use { out -> hash(input) { b, n -> out.write(b, 0, n) } } }
         }.getOrElse {
             part.delete()  // most likely out of space: keep the pushed copy for another try
             return null
         }
-        pushed.delete()
+        pushed?.delete()
         if (sum != SHA256 || !part.renameTo(file)) {
             part.delete()
             return null
@@ -158,7 +183,17 @@ object PetModelFile {
         return file
     }
 
-    private inline fun hash(input: java.io.InputStream, each: (ByteArray, Int) -> Unit): String {
+    /** The one inside the setup APK, or null if this APK has none, or there's no room to unpack it. */
+    private fun bundled(context: Context, dir: File): InputStream? {
+        val size = runCatching { context.assets.openFd(BUNDLED).use { it.length } }.getOrNull() ?: return null
+        return if (dir.usableSpace > size + SPARE_BYTES) context.assets.open(BUNDLED, AssetManager.ACCESS_STREAMING) else null
+    }
+
+    private const val BUNDLED = "pet-brain-1.5b-q4_k_m.gguf"
+    /** Never fill the phone up for her sake. */
+    private const val SPARE_BYTES = 500L * 1024 * 1024
+
+    private inline fun hash(input: InputStream, each: (ByteArray, Int) -> Unit): String {
         val digest = MessageDigest.getInstance("SHA-256")
         val buffer = ByteArray(1 shl 20)
         while (true) {

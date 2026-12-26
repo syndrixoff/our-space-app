@@ -378,6 +378,9 @@ class TorTransport(
         }
     }
 
+    /** The partner's phone answered but wouldn't take the request. */
+    class Refused(status: String) : IOException("partner refused: $status")
+
     private fun exchange(link: Link, path: String, body: ByteArray): ByteArray {
         val time = System.currentTimeMillis()
         val nonce = PeerAuth.newNonce()
@@ -389,6 +392,8 @@ class TorTransport(
         link.output.flush()
 
         val status = line(link.input) ?: throw EOFException()
+        // Reached them, and they said no to this very request (not "slow down" or "your clock is off").
+        if (status.matches(Regex("HTTP/1\\.[01] (403|413) .*"))) throw Refused(status.take(16))
         if (!status.matches(Regex("HTTP/1\\.[01] 200 .*"))) throw IOException("partner refused: ${status.take(16)}")
         val headers = headers(link.input)
         val size = headers["content-length"]?.toIntOrNull() ?: throw IOException("no length")

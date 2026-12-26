@@ -29,6 +29,12 @@ object Session {
     @Volatile private var messenger: Messenger? = null
     @Volatile private var pet: PetKeeper? = null
 
+    /**
+     * The message being typed, in memory only: a quick lock (the phone put down, a look at another app) keeps it, a
+     * full one doesn't.
+     */
+    @Volatile var draft: String = ""
+
     val isUnlocked: Boolean get() = dataKey != null
 
     fun vaultExists(context: Context): Boolean = vault(context).exists
@@ -51,6 +57,10 @@ object Session {
 
     /** Slow: call off the main thread. */
     fun changePassphrase(context: Context, old: String, new: String): Boolean = vault(context).changePassphrase(old, new)
+
+    /** True if [passphrase] is the vault's. Changes nothing. Slow: call off the main thread. */
+    fun checkPassphrase(context: Context, passphrase: String): Boolean =
+        vault(context).unlock(passphrase)?.also { Crypto.wipe(it) } != null
 
     /** The message database. Only while unlocked. */
     @Synchronized
@@ -109,6 +119,7 @@ object Session {
         ShareService.stop(context)
         DeliveryService.stop(context)
         dropPet()
+        draft = ""
         messenger?.close()
         messenger = null
         store?.close()

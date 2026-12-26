@@ -1,6 +1,9 @@
 package app.pocketcalc.ui
 
+import android.Manifest
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -26,18 +29,24 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pocketcalc.disguise.Disguise
+import app.pocketcalc.disguise.PutDownLock
+import app.pocketcalc.media.PeekAlert
 import app.pocketcalc.ui.theme.GlassCard
 import app.pocketcalc.ui.theme.GlowBackground
 import app.pocketcalc.ui.theme.LoveGradient
@@ -56,6 +65,7 @@ fun SettingsScreen(
     onChooseVideo: () -> Unit,
     onDefaultVideo: () -> Unit,
     onImportChats: () -> Unit,
+    onRestored: () -> Unit,
     onChangeCode: () -> Unit,
     onChangePassphrase: () -> Unit,
     onLock: () -> Unit,
@@ -66,9 +76,30 @@ fun SettingsScreen(
     onAllowBackground: () -> Unit,
     liveShared: Boolean,
     onLiveShared: (Boolean) -> Unit,
+    onPutDownLock: (Boolean) -> Unit,
     onBack: () -> Unit,
 ) {
     BackHandler(onBack = onBack)
+    val backups = rememberBackups(onRestored)
+    val context = LocalContext.current
+    var putDownOn by remember { mutableStateOf(PutDownLock.isOn(context)) }
+    fun setPutDown(on: Boolean) {
+        onPutDownLock(on)
+        putDownOn = on
+    }
+    var peekOn by remember { mutableStateOf(PeekAlert.isOn(context)) }
+    val askCamera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        PeekAlert.set(context, allowed)
+        peekOn = allowed
+    }
+    fun setPeek(on: Boolean) {
+        if (on && !PeekAlert.cameraAllowed(context)) {
+            askCamera.launch(Manifest.permission.CAMERA)
+        } else {
+            PeekAlert.set(context, on)
+            peekOn = on
+        }
+    }
     GlowBackground(calm = true) {
         Column(Modifier.fillMaxSize().safeDrawingPadding()) {
             ScreenTitle("Settings", onBack)
@@ -108,6 +139,32 @@ fun SettingsScreen(
                         },
                         onClick = { onLiveShared(!liveShared) },
                     )
+                    Divider()
+                    Setting(
+                        "Lock when put down",
+                        "Lay the phone flat and still for 5 seconds and it's the ${stringResource(disguise.label)} again.",
+                        trailing = {
+                            Switch(
+                                checked = putDownOn,
+                                onCheckedChange = ::setPutDown,
+                                colors = SwitchDefaults.colors(checkedTrackColor = Palette.Rose, checkedThumbColor = Color.White),
+                            )
+                        },
+                        onClick = { setPutDown(!putDownOn) },
+                    )
+                    Divider()
+                    Setting(
+                        "Catch who's peeking",
+                        "3 wrong codes or passphrases in a row take a quiet front-camera photo and send it to your partner as a threat warning.",
+                        trailing = {
+                            Switch(
+                                checked = peekOn,
+                                onCheckedChange = ::setPeek,
+                                colors = SwitchDefaults.colors(checkedTrackColor = Palette.Rose, checkedThumbColor = Color.White),
+                            )
+                        },
+                        onClick = { setPeek(!peekOn) },
+                    )
                 }
 
                 SectionLabel("Messages & alerts")
@@ -121,7 +178,7 @@ fun SettingsScreen(
                     Status("Alerts", alertsOn, "Turn on", onAlerts)
                     Status("Runs in the background", runsInBackground, "Allow", onAllowBackground)
                     Text(
-                        "Vivo, Xiaomi and Oppo: also allow ${stringResource(disguise.label)} in phone Settings → Battery.",
+                        "Many phones stop apps you're not looking at, and messages then come late. If that happens, find ${stringResource(disguise.label)} in the phone's Settings → Battery and let it run in the background.",
                         color = Palette.TextFaint,
                         fontSize = 12.sp,
                     )
@@ -140,6 +197,20 @@ fun SettingsScreen(
                     }
                     Divider()
                     Setting("Import chat history", "From WhatsApp or Instagram, each message at its original time.", onClick = onImportChats)
+                }
+
+                SectionLabel("Backup")
+                GlassCard(Modifier.fillMaxWidth(), padding = 6.dp) {
+                    Setting("Back up", "One encrypted file to keep anywhere: Google Drive, a USB stick. Only this app opens it.") {
+                        if (!backups.busy) backups.backUp()
+                    }
+                    Divider()
+                    Setting("Restore a backup", "Add the history from a backup to this phone. Pair first on a new phone.") {
+                        if (!backups.busy) backups.restore()
+                    }
+                    backups.note?.let {
+                        Text(it, color = Palette.TextDim, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
+                    }
                 }
 
                 SectionLabel("Lock")

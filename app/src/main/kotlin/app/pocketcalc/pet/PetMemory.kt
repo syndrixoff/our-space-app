@@ -44,12 +44,12 @@ class PetMemory(private val store: Store, private val zone: ZoneId = ZoneId.syst
     }
 
     /**
-     * Record an event. SOS events are never stored. For partner events pass the time they happened, not the
+     * Record an event. SOS and chat-mood events are never stored. For partner events pass the time they happened, not the
      * time they arrived: late and out-of-order events are fine, and the same event twice is ignored.
      */
     fun log(type: String, by: String, at: Long = System.currentTimeMillis()) {
         require(type in PetBrain.EVENTS) { "unknown event type: $type" }
-        if (type in PetBrain.SOS) return
+        if (type in PetBrain.SOS || type in PetBrain.CHAT) return
         val ev = Ev(type, by, at)
         val i = events.indexOfLast { it.at <= at } + 1
         if (events.subList(0, i).asReversed().takeWhile { it.at == at }.contains(ev)) return
@@ -70,6 +70,8 @@ class PetMemory(private val store: Store, private val zone: ZoneId = ZoneId.syst
     /** The memory block for this event, or null when there is nothing to say yet. Key order matters. */
     fun build(type: String, now: Long = System.currentTimeMillis()): String? {
         if (!meta.has("born") || type in PetBrain.SOS) return null
+        // A tense chat is never "usual" or "first": she doesn't keep count of those.
+        if (type in PetBrain.CHAT) return "{\"days\":${maxOf(1L, ChronoUnit.DAYS.between(day(meta.getLong("born")), day(now)) + 1)}}"
         val today = day(now)
         if (habitsDay != today) { habits = learnHabits(today); habitsDay = today }   // the daily learning step
         val p = ArrayList<String>()
@@ -168,8 +170,14 @@ object PetBrain {
     val SOS = setOf("sos_sent", "sos_received")
     val CARE = setOf("fed", "played", "hugged", "petted", "poked", "tickled", "bathed")
 
-    val EVENTS = CARE + SOS + setOf("opened_app", "message_sent", "message_received", "partner_typing", "partner_came_online", "both_online",
+    /** The chat's mood turned tense, or warm again after that. Never kept in her memory. */
+    val CHAT = setOf("chat_tense", "made_up")
+
+    val EVENTS = CARE + SOS + CHAT + setOf("opened_app", "message_sent", "message_received", "partner_typing", "partner_came_online", "both_online",
         "long_absence", "streak_milestone", "anniversary", "good_morning", "goodnight", "level_up", "hungry", "sleepy", "location_shared")
+
+    /** The chat's mood, read on the phone from the last hour of messages (never the words): sent as "chat" when not neutral. */
+    val CHAT_MOODS = setOf("tense", "low", "loving", "cheerful")
 
     /** Use this everywhere so "time" means the same thing in the input and in the memory. */
     fun timeOfDay(hour: Int) = when (hour) { in 5..11 -> "morning"; in 12..16 -> "afternoon"; in 17..20 -> "evening"; in 21..22 -> "night"; else -> "late_night" }
@@ -177,12 +185,13 @@ object PetBrain {
     /** Compact JSON in the exact key order the model was trained on. JSONObject can reorder keys, so this is built by hand. */
     fun input(petName: String, species: String, stage: String, hunger: Int, happiness: Int, energy: Int, bond: Int,
               time: String, streak: Int, online: String, you: String?, partner: String?, eventType: String, eventBy: String,
-              recent: List<String>, memory: String?): String {
+              recent: List<String>, memory: String?, chat: String? = null): String {
         val names = listOfNotNull(you?.let { "\"you\":" + quote(it) }, partner?.let { "\"partner\":" + quote(it) })
         return buildString {
             append("{\"pet\":{\"name\":${quote(petName)},\"species\":\"$species\",\"stage\":\"$stage\"},")
             append("\"state\":{\"hunger\":$hunger,\"happiness\":$happiness,\"energy\":$energy,\"bond\":$bond},")
             append("\"time\":\"$time\",\"streak\":$streak,\"online\":\"$online\",")
+            if (chat != null) append("\"chat\":\"$chat\",")
             if (names.isNotEmpty()) append("\"names\":{${names.joinToString(",")}},")
             append("\"event\":{\"type\":\"$eventType\",\"by\":\"$eventBy\"},")
             append("\"recent\":[${recent.takeLast(3).joinToString(",") { "\"$it\"" }}]")

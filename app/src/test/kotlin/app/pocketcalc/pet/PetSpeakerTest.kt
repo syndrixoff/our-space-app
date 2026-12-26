@@ -121,6 +121,48 @@ class PetSpeakerTest {
         assertFalse("no nicknames, no names key", "\"names\"" in PetLines.input(state(), Names(null, null), "evening", "both", "fed", "you", emptyList(), null))
     }
 
+    // The chat's mood: a word, never the messages
+
+    @Test
+    fun theChatMoodGoesAfterOnlineAndOnlyWhenThereIsOne() {
+        val input = PetLines.input(state(), Names("Sunny", "Kiwi"), "evening", "both", "fed", "partner", listOf("hugged"), """{"days":3}""", "tense")
+        val keys = listOf("\"online\"", "\"chat\"", "\"names\"", "\"event\"")
+        assertEquals(keys.sortedBy { input.indexOf(it) }, keys)
+        assertTrue(input, "\"chat\":\"tense\"" in input)
+        assertFalse("\"chat\"" in PetLines.input(state(), Names("Sunny", "Kiwi"), "evening", "both", "fed", "partner", emptyList(), null))
+        val order = JSONObject(File("src/main/assets/pet/pet_prompt.json").readText()).getJSONArray("input_key_order")
+        assertEquals("the prompt file agrees", 5, (0 until order.length()).map { order.getString(it) }.indexOf("chat"))
+    }
+
+    @Test
+    fun aTenseChatIsNeverKeptInHerMemory() {
+        val saved = Saved()
+        val memory = PetMemory(saved, zone)
+        memory.log("fed", "you", at(18, 9))
+        val before = saved.text
+        speaker().speak(heard("chat_tense", "none").copy(chat = "tense"), Fake(reply("Hey you two, a hug for me?", "worried", "nuzzle")), memory)
+        assertEquals("nothing logged", before, saved.text)
+        val block = memory.build("chat_tense", now)!!
+        assertFalse("never first, usual or rare: $block", "\"now\"" in block)
+        assertEquals(setOf("days"), JSONObject(block).keys().asSequence().toSet())
+    }
+
+    @Test
+    fun sheNeverCallsItAFightOrBlamesAnyone() {
+        for (say in listOf("Please stop fighting, you two.", "It was Kiwi's fault!", "Who started it?", "No more arguing, okay?")) {
+            assertEquals(say, Rejection.BANNED, rejectedFor(reply(say), good).rejected.first())
+        }
+        assertNull(PetLines.rejection(reply("Grumpy faces? Feed me together, please!"), PetLines.Check("chat_tense", 3, "evening", 30, 80, null, emptyList(), emptyList(), emptyList())))
+    }
+
+    @Test
+    fun whileTheChatIsTenseSheMayBeWorried() {
+        assertFalse("worried" in PetRules.allowed("fed", "evening", 30, 70, 80, 50).moods)
+        assertTrue("worried" in PetRules.allowed("fed", "evening", 30, 70, 80, 50, chat = "tense").moods)
+        assertEquals(listOf("worried", "calm", "loving", "sad"), PetRules.allowed("chat_tense", "evening", 30, 70, 80, 50, chat = "tense").moods)
+        assertTrue(prompt.fallback.getValue("chat_tense/none").none { PetRules.takesSides(it) })
+    }
+
     // Memory: build before log, and partner events at the time they happened
 
     @Test
@@ -401,5 +443,88 @@ class PetSpeakerTest {
         speaker.speak(heard(), model, memory)
         assertTrue(model.prompts[0], "\"recent\":[]" in model.prompts[0])
         assertFalse(model.prompts[0], "sos" in model.prompts[0])
+    }
+
+    // A newer event takes over (PetTalk): the older one stays quiet
+
+    @Test
+    fun anEventNoLongerWantedIsLoggedButNeverAskedNorAnswered() {
+        val saved = Saved()
+        val memory = PetMemory(saved, zone)
+        val model = Fake(good)
+        val spoken = speaker().speak(heard("hugged"), model, memory, wanted = { false })
+        assertEquals(Source.SKIPPED, spoken.source)
+        assertNull("not even a built-in line", spoken.reply)
+        assertEquals("the model was never asked", 0, model.prompts.size)
+        assertTrue("still in her memory", "hugged" in saved.text!!)
+    }
+
+    @Test
+    fun aNewerEventStopsTheModelMidReplyAndNoBuiltInLineFollows() {
+        val model = Slow()
+        val newest = java.util.concurrent.atomic.AtomicInteger(1)
+        // The newer event: marks itself newest, then stops the model (as PetTalk.next does).
+        Thread {
+            Thread.sleep(150)
+            newest.set(2)
+            model.cancel()
+        }.start()
+        val started = System.nanoTime()
+        val spoken = speaker(timeoutMs = 5_000).speak(heard(), model, null, wanted = { newest.get() == 1 })
+        val tookMs = (System.nanoTime() - started) / 1_000_000
+        assertEquals(Source.SKIPPED, spoken.source)
+        assertNull(spoken.reply)
+        assertEquals("no retry for an event nobody wants", 1, model.calls)
+        assertTrue("stopped soon, not at the timeout: took $tookMs ms", tookMs < 1_500)
+    }
+
+    @Test
+    fun sosIsNeverSkipped() {
+        val spoken = speaker().speak(heard("sos_received", names = Names(null, null)), Fake(good), null, wanted = { false })
+        assertEquals(Source.SOS, spoken.source)
+        assertNotNull(spoken.reply)
+    }
+
+    /** A model that writes its replies a character at a time, as llama.cpp hands them over, and stops when told. */
+    private class Streaming(vararg replies: String?) : PetGenerator {
+        private val script = ArrayDeque(replies.toList())
+        override fun generate(prompt: String, grammar: String, seed: Int): String? = script.removeFirstOrNull()
+        override fun generateStreaming(prompt: String, grammar: String, seed: Int, soFar: (String) -> Boolean): String? {
+            val raw = script.removeFirstOrNull() ?: return null
+            for (i in 1..raw.length) if (!soFar(raw.substring(0, i))) return null
+            return raw
+        }
+        override fun cancel() = Unit
+        override fun resume() = Unit
+    }
+
+    @Test
+    fun liveWordsShowAWholeCheckedSentenceAtATime() {
+        val shown = ArrayList<String>()
+        val line = "Kiwi hugged me! Sunny, your turn next?"
+        val spoken = speaker().speak(heard(), Streaming(reply(line)), null, onWords = { shown += it })
+        assertEquals(listOf("Kiwi hugged me!", line), shown)
+        assertEquals(line, spoken.reply?.say)
+        assertEquals(Source.MODEL, spoken.source)
+    }
+
+    @Test
+    fun aLaterSentenceThatFailsIsCutAndWhatWasShownStays() {
+        val shown = ArrayList<String>()
+        val spoken = speaker().speak(heard(), Streaming(reply("Kiwi hugged me! No more fighting, you two.")), null, onWords = { shown += it })
+        assertEquals(listOf("Kiwi hugged me!"), shown)
+        assertEquals("Kiwi hugged me!", spoken.reply?.say)
+    }
+
+    @Test
+    fun aFirstSentenceThatFailsIsNeverShownAndSheTriesAgain() {
+        val shown = ArrayList<String>()
+        val spoken = speaker().speak(
+            heard(), Streaming(reply("Stop the fight, Kiwi. Hug Sunny."), reply("Kiwi hugged me! So warm.")), null,
+            onWords = { shown += it },
+        )
+        assertEquals(listOf("Kiwi hugged me!", "Kiwi hugged me! So warm."), shown)
+        assertEquals(Source.RETRIED, spoken.source)
+        assertEquals(listOf(Rejection.BANNED), spoken.rejected)
     }
 }

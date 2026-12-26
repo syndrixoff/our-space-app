@@ -1,5 +1,6 @@
 package app.pocketcalc.pet
 
+import android.app.ActivityManager
 import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.res.Configuration
@@ -15,6 +16,9 @@ import android.os.Process
  */
 object PetModelHost : PetGenerator {
     private const val UNLOAD_AFTER_MS = 60_000L
+    private const val SPARE_BYTES = 300L * 1024 * 1024
+    /** A "6 GB" phone reports about 5.5: the system keeps some for itself. */
+    private const val ENOUGH_RAM = 5_300L * 1024 * 1024
 
     private val lock = Object()
     private var model: PetModel? = null
@@ -43,7 +47,7 @@ object PetModelHost : PetGenerator {
         }
         worker.post {
             val loaded = runCatching {
-                PetModelFile.ready(app)?.let { PetModel.load(app, it, PetPrompt.load(app).sampling) }
+                PetModelFile.ready(app)?.takeIf { fits(app, it.length()) }?.let { PetModel.load(app, it, PetPrompt.load(app).sampling) }
             }.getOrNull()
             synchronized(lock) {
                 loading = false
@@ -52,6 +56,16 @@ object PetModelHost : PetGenerator {
                 if (users == 0) worker.postDelayed(unload, UNLOAD_AFTER_MS)
             }
         }
+    }
+
+    /**
+     * Room for the brain ([bytes]) right now, without squeezing out everything else the phone is doing. If not, she
+     * says her built-in lines; it's looked at again the next time her screen opens. Awake she takes about 2 GB (the
+     * file, and a copy laid out for the processor), so never on a phone with less than 6 GB, however free it looks.
+     */
+    private fun fits(app: Context, bytes: Long): Boolean {
+        val memory = ActivityManager.MemoryInfo().also { app.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }
+        return !memory.lowMemory && memory.totalMem >= ENOUGH_RAM && memory.availMem > bytes + SPARE_BYTES
     }
 
     /** A screen is done with it: unloaded a minute after the last one, unless someone opens it again first. */
@@ -77,12 +91,17 @@ object PetModelHost : PetGenerator {
         m.close()
     }
 
-    override fun generate(prompt: String, grammar: String, seed: Int): String? {
+    override fun generate(prompt: String, grammar: String, seed: Int): String? = write { it.generate(prompt, grammar, seed) }
+
+    override fun generateStreaming(prompt: String, grammar: String, seed: Int, soFar: (String) -> Boolean): String? =
+        write { it.generateStreaming(prompt, grammar, seed, soFar) }
+
+    private inline fun write(reply: (PetModel) -> String?): String? {
         val m = synchronized(lock) { model?.also { writing++ } } ?: return null
         // The model's own worker threads are made from this one and take its priority: below drawing.
         Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
         try {
-            return m.generate(prompt, grammar, seed)
+            return reply(m)
         } finally {
             synchronized(lock) {
                 writing--

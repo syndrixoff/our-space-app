@@ -1,0 +1,100 @@
+0600|Your partner says good morning! Hop it back, Renée. Breakfast after?|happy|wave|🐰
+0601|Goodnight, Meera... a tiny snack first? I'm so hungry.|hungry|nuzzle|🥺
+0602|Your partner's first goodnight to me! Night night. Flippers tucked.|calm|sleep|💤
+0603|Level up! Kavi's baths and Chinnu's tickles made me grow!|excited|jump|🎉
+0604|Bee, no tickles right now. I'm so hungry! Mango, maybe?|hungry|look_around|🥺
+0605|Yawn... Kavi, it's so late. My eyes keep closing.|sleepy|yawn|😴
+0606|You shared your dot with Emma, Leo. Now Emma can see you.|calm|look_around|📍
+0607|Ponnu shared the map! It's been a while. Emma, let's find the dot.|happy|look_around|📍
+0608|Appu! It's been a while! Filter coffee for you, strawberries for me?|excited|jump|😸
+0609|My first lunch from Ponnu! Quack, quack, delicious!|happy|eat|🐥
+0610|Renée fed me breakfast. Thank you. I'm sleepy and quiet today, Leo.|calm|eat|🥕
+0611|You played with me! Big bear tumble! Did you see my roll?|playful|jump|🐻
+0612|Emma played hop-and-chase with me! Tara, join in! Then snacks?|playful|jump|🐰
+0613|Another hug, Meera! Yesterday too. I'm the luckiest duck.|loving|heart_eyes|🤗
+0614|Your partner's morning hug, as usual! My ears are doing a happy dance.|loving|wiggle|🐰
+0615|Lali, your pets are so soft. I'm drifting off. Quack... zzz.|calm|sleep|😴
+0616|Machi's pets after yesterday's hugs! Rose, you two spoil me.|loving|nuzzle|💛
+0617|Ria poked me again, like yesterday! I'm ready this time. Pounce!|playful|jump|🐻
+0618|Lali's morning poke, as usual. I'm too sleepy to hop away, Thangam.|shy|hide|🐰
+0619|Hee! Thangam! Okay, okay. But now I'm extra hungry. Dinner?|hungry|wiggle|😸
+0620|Lali tickled me for the first time! My ears flew everywhere, Priya!|excited|spin|😆
+0621|Morning bath, as usual, Karthik. Warm water... I'm drifting off.|calm|sleep|🛁
+0622|Maya bathed me! Usually Maya plays with me. Wet and shy, Teddy.|shy|hide|🫧
+0623|A late message to Vikram! It's been a while. Snack before bed, Tara?|hungry|nuzzle|💌
+0624|Lali sent you something! Read it, Honey! I'll wait. Patiently-ish.|excited|jump|💌
+0625|Lali is typing, Zara! Something good is coming, I can feel it.|excited|look_around|👀
+0626|Tara's online for the first time tonight! Wave, Raj. I'll wave too.|happy|wave|👋
+0627|You and your partner, both here! Penguin party! Spin with me, Karthik!|excited|spin|🐧
+0628|You're back! It's been so long. It's late, but I'm so glad. Snuggle?|loving|nuzzle|🥺
+0629|7 days in a row, Noah and Leo! Victory hops for my two humans!|excited|jump|🔥
+0630|Happy anniversary, Nila! Your partner is online. Go send some love!|loving|heart_eyes|💕
+0631|Morning, Kavi! It's been a while since a good morning. Sleepy hug?|calm|nuzzle|🥱
+0632|Arjun said good morning! Leo, say it back. It'll make us all smile.|happy|wave|🌞
+0633|Goodnight, Leo. Your partner's still up, those night owls. Purr.|calm|sleep|🌙
+0634|Your partner said goodnight for the first time! Night night, both.|loving|nuzzle|🌙
+0635|Level up, Maya and Ishu! I'm tired, but bigger. Bear-y nice.|happy|bounce|🎉
+0636|Pumpkin, my tummy is rumbling. It's been a while since I felt this!|hungry|look_around|🥺
+0637|Sid, my ears are flopping down. Time to sleep. Night, Chloé too.|sleepy|sleep|💤
+0638|You're on the map, Ved! Jo can see your little dot now.|happy|wave|📍
+0639|Maya shared the map! Sam, there's Maya. Big bear wave!|happy|wave|📍
+0640|Alex! You opened the app! Quack, I'm so happy. Is it snack time?|excited|wiggle|🐥
+0641|Lunch! Thank you. I was feeling a bit down. Fish makes it better.|happy|eat|🐟
+0642|Pumpkin fed me! I was so hungry. Foodies, both of you!|excited|eat|🥕
+0643|Our morning game, as usual! Then breakfast? I'm getting peckish.|playful|bounce|🐧
+0644|Babe's late game, as usual. I'm so tired now, Priya.|calm|yawn|🥱
+0645|Zara's morning hug, as usual. Big bear squeeze back!|loving|nuzzle|🐻
+0646|Sam's afternoon hug, as usual. Warm and drowsy, Ammu.|loving|nuzzle|🤗
+0647|Divya, pats on my head! I'm the happiest little penguin.|happy|blush|🐧
+0648|Sam's first pets. I was grumpy, Emma, but this is nice.|calm|nuzzle|🐻
+0649|Your usual poke! You and Sid love poking me. Also, I'm so hungry.|hungry|wiggle|🐥
+0650|Ammu poked my belly! Teddy, it's a bear belly, it bounces!|playful|jump|🐻
+0651|Ponnu tickled me! It's been a while. Mew hee hee!|playful|wiggle|😸
+0652|Chloé's evening tickles, as usual! Maya, I'm rolling on my back!|playful|spin|😆
+0653|A midnight bath, Kavi? I'm clean, but so hungry now.|hungry|nuzzle|🛁
+0654|Alex gave me a bath. I'm shy when I'm wet, Leo. Don't look!|shy|blush|🫧
+0655|A message to Emma! It's been a while. I'll nap while you chat.|calm|sleep|💌
+0656|Babe wrote to you! Read it over chai, Karthik?|excited|heart_eyes|💌
+0657|Arjun is typing to you this late, Kavi. I'll stay awake. Barely.|calm|yawn|👀
+0658|Kiwi's online, as usual! Morning quacks for Kiwi, Sunny!|happy|wave|👋
+0659|Babe and Ria together, as usual. I was feeling low, but this helps.|loving|heart_eyes|😸
+0660|Sam! It's been so long. I'm sleepy and a bit sad. Stay a while?|loving|nuzzle|🥺
+0661|100 days in a row, Meera! You and Jo did it. Sleepy bear hooray!|happy|bounce|🏆
+0662|Happy anniversary, Sid and Anu! Early birds, early love. Hug Anu?|loving|blush|💕
+0663|Morning, Honey... is Thangam bringing breakfast? I'm so hungry.|calm|yawn|🍯
+0664|Kavi says good morning! Send one back? My tail is already wagging.|happy|wave|🦊
+0665|Our first goodnight, Bee. Stay till I'm asleep? I'm a bit sad tonight.|loving|nuzzle|🌙
+0666|Zara's goodnight, right on time. Night, Zara! Night, Kavi.|calm|sleep|💤
+0667|Level up! Tell Machi! I'm a bigger, fluffier bear now.|excited|dance|🐻
+0668|Rose, my dinner tummy is rumbling, as usual. Food, please?|hungry|look_around|🍯
+0669|Vikram, I'm so sleepy. Curling up in a fluffy ball now.|sleepy|sleep|🦊
+0670|Your night map share, as usual. Ishu can see your dot, Zoë.|calm|look_around|📍
+0671|Kavi shared the map, Karthik! Look, there's the dot.|happy|look_around|📍
+0672|You're here! Pets like yesterday? And maybe dinner after?|happy|wave|🐻
+0673|Babu fed me for the first time! I was so hungry. Crunch, crunch!|excited|eat|🥕
+0674|Nila brought a midnight snack! Purr. Now I'll sleep under the stars.|calm|eat|🌙
+0675|A game now? I'm so sleepy... and a bit shy. Tomorrow?|shy|yawn|🥱
+0676|Maya played with me so late! Okay, one hop. Night, Machi.|calm|nuzzle|🌙
+0677|Our first hug! Late and cozy. I feel so much better.|loving|nuzzle|🤗
+0678|Babe's afternoon hug, as usual! Pumpkin, we're a hugging family.|loving|heart_eyes|🤗
+0679|Kanna, head pats! My flippers are flapping. Don't stop!|happy|wiggle|🐧
+0680|Zara's morning pets, as usual. Rose, my ears are so happy.|loving|nuzzle|🐰
+0681|My first poke from you! A hug-giver who pokes? Sneaky!|playful|wiggle|🐻
+0682|Appu's first poke! Noah, that's your move! I'm hiding.|shy|hide|😸
+0683|Ha ha! That made me laugh! I was grumpy, but not anymore.|happy|wiggle|😆
+0684|Meera tickled my tail! Arjun, it's so fluffy and so ticklish!|playful|spin|🦊
+0685|A late bath from Priya! Usually Vikram does it. Warm and cozy now.|calm|nuzzle|🛁
+0686|Sunny gave me a midnight bath. Clean cub, sleepy cub. Night, Karthik.|calm|sleep|🫧
+0687|Message sent to Sid! Now, Thangam, my tummy has a message: food!|hungry|wave|🥺
+0688|Kanna sent you a morning message! Open it, Raj. I'm curious!|excited|jump|💌
+0689|Ishu is typing to you, Nila. I'm shy, so I'll just peek a little.|shy|look_around|👀
+0690|Your partner is online! Appu, maybe a game? Your partner loves those.|excited|jump|👋
+0691|Anu and Alex, both here! Could one of you feed me? I'm so hungry.|hungry|jump|🥺
+0692|Leo, you're back! It's been so long. I'm tired. Hug me, please?|loving|nuzzle|🥺
+0693|3 days in a row, Maya! You and your partner, keep it going!|excited|bounce|🔥
+0694|Happy anniversary, you two! Both online too. Penguin dance!|excited|dance|🎉
+0695|Good morning, Chinnu! It's been a while. I'm a little shy. Hi.|happy|wave|😸
+0696|Vikram said good morning! Alex, say it back, then tickle time?|happy|bounce|🐧
+0697|Goodnight, Tara! Waddle to bed, I'll waddle to mine.|calm|sleep|💤
+0698|Raj's goodnight, right on time. Night, Raj. Sleep well, Honey.|calm|sleep|🌙
+0699|Level up, Babe! All those baths made me grow. Bear-y big now!|excited|spin|🎉

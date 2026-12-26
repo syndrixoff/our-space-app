@@ -50,6 +50,14 @@ class PetKeeper(private val vault: PetVault, zone: ZoneId = ZoneId.systemDefault
         @Synchronized get() = vault.read(VIEW_3D) == "1"
         @Synchronized set(value) = if (value) vault.write(VIEW_3D, "1") else vault.delete(VIEW_3D)
 
+    /**
+     * Whether she notices the chat's mood (ChatMood): on unless turned off. Only the one word reaches her brain, never
+     * your messages. A choice, kept by "Forget everything".
+     */
+    var noticesChat: Boolean
+        @Synchronized get() = vault.read(NOTICES_CHAT) != "0"
+        @Synchronized set(value) = if (value) vault.delete(NOTICES_CHAT) else vault.write(NOTICES_CHAT, "0")
+
     /** "Forget everything": what she learned about you, the words you taught her, your ratings and your nicknames. */
     @Synchronized
     fun forgetEverything() {
@@ -66,8 +74,9 @@ class PetKeeper(private val vault: PetVault, zone: ZoneId = ZoneId.systemDefault
         const val NICK_YOU = "pet_nick_you"
         const val NICK_PARTNER = "pet_nick_partner"
         const val VIEW_3D = "pet_view_3d"
+        const val NOTICES_CHAT = "pet_notices_chat"
         /** Every key the pet writes. */
-        val KEYS = setOf(MEMORY, RATINGS, NICK_YOU, NICK_PARTNER, VIEW_3D)
+        val KEYS = setOf(MEMORY, RATINGS, NICK_YOU, NICK_PARTNER, VIEW_3D, NOTICES_CHAT)
 
         /** Trimmed, no control characters, at most 20 characters; blank means none. */
         fun nickname(text: String?): String? = PetLogic.cleanName(text)

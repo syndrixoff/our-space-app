@@ -5,6 +5,9 @@ import android.annotation.SuppressLint
 import android.app.ActivityManager
 import app.pocketcalc.ui.theme.AppTheme
 import app.pocketcalc.media.MediaCache
+import app.pocketcalc.media.PeekAlert
+import app.pocketcalc.media.VoicePlayer
+import app.pocketcalc.media.VoiceRecorder
 import app.pocketcalc.ui.Tab
 import app.pocketcalc.ui.Home
 import androidx.compose.animation.togetherWith
@@ -29,11 +32,16 @@ import app.pocketcalc.chat.LiveSignals
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.View
 import android.view.WindowManager
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -41,9 +49,11 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import app.pocketcalc.data.Backup
 import app.pocketcalc.data.Session
 import app.pocketcalc.disguise.DeviceStores
 import app.pocketcalc.disguise.Disguise
+import app.pocketcalc.disguise.PutDownLock
 import app.pocketcalc.disguise.SecretCode
 import app.pocketcalc.data.WrongCodes
 import app.pocketcalc.disguise.calculator.CalculatorScreen
@@ -65,6 +75,8 @@ import app.pocketcalc.ui.ChangeCodeScreen
 import app.pocketcalc.ui.ChangePassphraseScreen
 import app.pocketcalc.ui.CallScreen
 import app.pocketcalc.ui.ChatScreen
+import app.pocketcalc.ui.AppGate
+import app.pocketcalc.ui.LocalAppGate
 import app.pocketcalc.ui.MapScreen
 import app.pocketcalc.ui.PetScreen
 import app.pocketcalc.ui.UsScreen
@@ -73,6 +85,10 @@ import app.pocketcalc.ui.SettingsScreen
 import app.pocketcalc.ui.SetupScreen
 import app.pocketcalc.ui.UnlockScreen
 import app.pocketcalc.ui.pairing.PairingScreen
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
 
 /** Every full screen the app can show; changes between them are animated. */
 private enum class Screen { SETUP, COVER, UNLOCK, WELCOME, CALL, VIDEO, PAIRING, PASSPHRASE, CODE, IMPORT, SETTINGS, HOME }
@@ -100,6 +116,21 @@ class MainActivity : ComponentActivity() {
     private var hasCustomVideo by mutableStateOf(false)
     // When the system video picker was opened, or 0. While it's showing, our activity is stopped.
     private var pickerOpenedAt = 0L
+    private val gate = AppGate(::isSecretCode, ::holdForPicker, { pickerOpenedAt = 0L }) { right ->
+        PeekAlert.tried(this, right)
+        // Photos of anyone who tried while the vault was locked can go now.
+        if (right) PeekAlert.flush(this)
+    }
+    // Put down on a table: back to the cover. Not on the cover itself, nor during the welcome, a call or a voice message.
+    private val putDown = PutDownLock(
+        this,
+        busy = {
+            !unlocked || !vaultOpen || !welcomed || editingVideo || pickerOpenedAt != 0L || Calls.state.value != CallState.Idle ||
+                VoiceRecorder.active || VoicePlayer.playing.value != null || Backup.running
+        },
+        slow = { !hasWindowFocus() || ViewCompat.getRootWindowInsets(window.decorView)?.isVisible(WindowInsetsCompat.Type.ime()) == true },
+        onPutDown = ::lock,
+    )
     private var alertsOn by mutableStateOf(false)
     private var runsInBackground by mutableStateOf(false)
     private var liveShared by mutableStateOf(true)
@@ -138,6 +169,8 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
+        // Nothing on any screen goes to a password manager.
+        window.decorView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
         // No screenshots, no screen recording, and a blank thumbnail in Recents.
         if (!BuildConfig.ALLOW_SCREENSHOTS) {
             window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -150,7 +183,10 @@ class MainActivity : ComponentActivity() {
         hasCustomVideo = WelcomeClip.hasCustom(this)
         vaultOpen = Session.isUnlocked
         updateRecentsTitle()
+        show()
+    }
 
+    private fun show() {
         setContent {
             AppTheme {
                 val call by Calls.state.collectAsState()
@@ -170,130 +206,138 @@ class MainActivity : ComponentActivity() {
                     showingSettings -> Screen.SETTINGS
                     else -> Screen.HOME
                 }
-                // Screens fade through with a slight zoom. The disguise appears instantly, as any app's first screen does.
-                AnimatedContent(
-                    targetState = screen,
-                    transitionSpec = {
-                        if (targetState == Screen.COVER || initialState == Screen.COVER && targetState == Screen.SETUP) {
-                            EnterTransition.None togetherWith ExitTransition.None
-                        } else {
-                            (fadeIn(tween(260, delayMillis = 60)) + scaleIn(tween(320), initialScale = 0.96f)) togetherWith
-                                (fadeOut(tween(160)) + scaleOut(tween(220), targetScale = 1.02f))
-                        }
-                    },
-                    label = "screens",
-                ) { shown ->
-                    when (shown) {
-                        Screen.SETUP -> SetupScreen(beforePicker = ::holdForPicker, onFinished = { code ->
-                            secretCode.set(code)
-                            codeIsSet = true
-                            vaultOpen = Session.isUnlocked
-                            hasCustomVideo = WelcomeClip.hasCustom(this@MainActivity)
-                        })
-                        Screen.COVER -> when (disguise) {
-                            Disguise.CALCULATOR -> CalculatorScreen(isSecretCode = ::isSecretCode, onSecretCode = { unlocked = true })
-                            Disguise.NOTES -> NotesScreen(isSecretCode = ::isSecretCode, onSecretCode = { unlocked = true })
-                        }
-                        Screen.UNLOCK -> if (remember { Session.vaultExists(this@MainActivity) }) {
-                            UnlockScreen(onUnlocked = { vaultOpen = true })
-                        } else {
-                            CreatePassphraseScreen(migrating = true, onCreated = { vaultOpen = true })
-                        }
-                        Screen.WELCOME -> {
-                            // Generating or decrypting the clip takes a moment: never on the main thread.
-                            val clip by produceState<AsciiClip?>(null) { value = withContext(Dispatchers.Default) { WelcomeClip.load(this@MainActivity) } }
-                            val ready = clip
-                            if (ready == null) {
-                                Box(Modifier.fillMaxSize().background(Color(0xFF050505)))
+                // Saving a photo or a backup out of the vault asks for the cover's code, counted like a try at the cover.
+                CompositionLocalProvider(LocalAppGate provides gate) {
+                    // Screens fade through with a slight zoom. The disguise appears instantly, as any app's first screen does.
+                    AnimatedContent(
+                        targetState = screen,
+                        transitionSpec = {
+                            if (targetState == Screen.COVER || initialState == Screen.COVER && targetState == Screen.SETUP) {
+                                EnterTransition.None togetherWith ExitTransition.None
                             } else {
-                                IntroScreen(clip = ready, name = getString(R.string.space_name), onFinished = { welcomed = true })
+                                (fadeIn(tween(260, delayMillis = 60)) + scaleIn(tween(320), initialScale = 0.96f)) togetherWith
+                                    (fadeOut(tween(160)) + scaleOut(tween(220), targetScale = 1.02f))
                             }
-                        }
-                        Screen.CALL -> CallScreen(call, onAccept = { withMicrophone { Calls.accept() } })
-                        Screen.VIDEO -> WelcomeVideoScreen(
-                            skipLabel = "Cancel",
-                            onSkip = { editingVideo = false },
-                            onSaved = {
-                                hasCustomVideo = true
-                                editingVideo = false
-                            },
-                            beforePicker = ::holdForPicker,
-                        )
-                        Screen.PAIRING -> PairingScreen(startAtSafetyNumber = pairing == true, onDone = {
-                            pairing = null
-                            chatVersion++
-                        }, beforeShare = ::holdForPicker)
-                        Screen.PASSPHRASE -> ChangePassphraseScreen(
-                            onChanged = { changingPassphrase = false },
-                            onBack = { changingPassphrase = false },
-                        )
-                        Screen.CODE -> ChangeCodeScreen(
-                            secretCode = secretCode,
-                            onChanged = { changingCode = false },
-                            onTooManyTries = ::lock,
-                            onBack = { changingCode = false },
-                        )
-                        Screen.IMPORT -> ImportScreen(
-                            beforePicker = ::holdForPicker,
-                            onDone = {
-                                importingChats = false
-                                showingSettings = false
+                        },
+                        label = "screens",
+                    ) { shown ->
+                        when (shown) {
+                            Screen.SETUP -> SetupScreen(beforePicker = ::holdForPicker, onFinished = { code ->
+                                lifecycleScope.launch {
+                                    withContext(Dispatchers.Default) { secretCode.set(code) }
+                                    codeIsSet = true
+                                    vaultOpen = Session.isUnlocked
+                                    hasCustomVideo = WelcomeClip.hasCustom(this@MainActivity)
+                                }
+                            })
+                            Screen.COVER -> when (disguise) {
+                                Disguise.CALCULATOR -> CalculatorScreen(isSecretCode = ::isSecretCode, onSecretCode = { unlocked = true })
+                                Disguise.NOTES -> NotesScreen(isSecretCode = ::isSecretCode, onSecretCode = { unlocked = true })
+                            }
+                            Screen.UNLOCK -> if (remember { Session.vaultExists(this@MainActivity) }) {
+                                UnlockScreen(onUnlocked = { vaultOpen = true })
+                            } else {
+                                CreatePassphraseScreen(migrating = true, onCreated = { vaultOpen = true })
+                            }
+                            Screen.WELCOME -> {
+                                // Generating or decrypting the clip takes a moment: never on the main thread.
+                                val clip by produceState<AsciiClip?>(null) { value = withContext(Dispatchers.Default) { WelcomeClip.load(this@MainActivity) } }
+                                val ready = clip
+                                if (ready == null) {
+                                    Box(Modifier.fillMaxSize().background(Color(0xFF050505)))
+                                } else {
+                                    IntroScreen(clip = ready, name = getString(R.string.space_name), onFinished = { welcomed = true })
+                                }
+                            }
+                            Screen.CALL -> CallScreen(call, onAccept = { withMicrophone { Calls.accept() } })
+                            Screen.VIDEO -> WelcomeVideoScreen(
+                                skipLabel = "Cancel",
+                                onSkip = { editingVideo = false },
+                                onSaved = {
+                                    hasCustomVideo = true
+                                    editingVideo = false
+                                },
+                                beforePicker = ::holdForPicker,
+                            )
+                            Screen.PAIRING -> PairingScreen(startAtSafetyNumber = pairing == true, onDone = {
+                                pairing = null
                                 chatVersion++
-                            },
-                        )
-                        Screen.SETTINGS -> SettingsScreen(
-                            disguise = disguise,
-                            onDisguiseChange = { choice ->
-                                // Applied in onStop: Android closes the app the moment the icon it was opened from is switched off.
-                                pendingDisguise = choice
-                                disguise = choice
-                                updateRecentsTitle()
-                            },
-                            hasCustomVideo = hasCustomVideo,
-                            onChooseVideo = { editingVideo = true },
-                            onDefaultVideo = {
-                                WelcomeClip.reset(this@MainActivity)
-                                hasCustomVideo = false
-                            },
-                            onImportChats = { importingChats = true },
-                            onChangeCode = { changingCode = true },
-                            onChangePassphrase = { changingPassphrase = true },
-                            onLock = ::lock,
-                            onLockFully = ::lockFully,
-                            alertsOn = alertsOn,
-                            onAlerts = ::openAlertSettings,
-                            runsInBackground = runsInBackground,
-                            onAllowBackground = ::askToRunInBackground,
-                            liveShared = liveShared,
-                            onLiveShared = { on ->
-                                LiveSignals.set(this@MainActivity, on)
-                                liveShared = on
-                            },
-                            onBack = { showingSettings = false },
-                        )
-                        Screen.HOME -> Home(tab, onTab = { tab = it }) { page ->
-                            when (page) {
-                                Tab.CHAT -> key(chatVersion) {
-                                    ChatScreen(
-                                        name = getString(R.string.space_name),
-                                        onOpenSettings = { showingSettings = true },
-                                        onPair = { safetyNumberOnly -> pairing = safetyNumberOnly },
-                                        onPartnerVerified = ::askForAlertsOnce,
-                                        onOpenMap = { tab = Tab.MAP },
-                                        onOpenPet = { tab = Tab.PET },
-                                        onCall = { withMicrophone { Calls.start(this@MainActivity) } },
-                                        withMicrophone = ::withMicrophone,
-                                        beforePicker = ::holdForPicker,
-                                        afterPicker = { pickerOpenedAt = 0L },
+                            }, beforeShare = ::holdForPicker)
+                            Screen.PASSPHRASE -> ChangePassphraseScreen(
+                                onChanged = { changingPassphrase = false },
+                                onBack = { changingPassphrase = false },
+                            )
+                            Screen.CODE -> ChangeCodeScreen(
+                                secretCode = secretCode,
+                                onChanged = { changingCode = false },
+                                onTooManyTries = ::lock,
+                                onBack = { changingCode = false },
+                            )
+                            Screen.IMPORT -> ImportScreen(
+                                beforePicker = ::holdForPicker,
+                                onDone = {
+                                    importingChats = false
+                                    showingSettings = false
+                                    chatVersion++
+                                },
+                            )
+                            Screen.SETTINGS -> SettingsScreen(
+                                disguise = disguise,
+                                onDisguiseChange = { choice ->
+                                    // Applied in onStop: Android closes the app the moment the icon it was opened from is switched off.
+                                    pendingDisguise = choice
+                                    disguise = choice
+                                    updateRecentsTitle()
+                                },
+                                hasCustomVideo = hasCustomVideo,
+                                onChooseVideo = { editingVideo = true },
+                                onDefaultVideo = {
+                                    WelcomeClip.reset(this@MainActivity)
+                                    hasCustomVideo = false
+                                },
+                                onImportChats = { importingChats = true },
+                                // The chat reloads with the restored history.
+                                onRestored = { chatVersion++ },
+                                onChangeCode = { changingCode = true },
+                                onChangePassphrase = { changingPassphrase = true },
+                                onLock = ::lock,
+                                onLockFully = ::lockFully,
+                                alertsOn = alertsOn,
+                                onAlerts = ::openAlertSettings,
+                                runsInBackground = runsInBackground,
+                                onAllowBackground = ::askToRunInBackground,
+                                liveShared = liveShared,
+                                onPutDownLock = putDown::turn,
+                                onLiveShared = { on ->
+                                    LiveSignals.set(this@MainActivity, on)
+                                    liveShared = on
+                                },
+                                onBack = { showingSettings = false },
+                            )
+                            Screen.HOME -> Home(tab, onTab = { tab = it }) { page ->
+                                when (page) {
+                                    Tab.CHAT -> key(chatVersion) {
+                                        ChatScreen(
+                                            name = getString(R.string.space_name),
+                                            onOpenSettings = { showingSettings = true },
+                                            onPair = { safetyNumberOnly -> pairing = safetyNumberOnly },
+                                            onPartnerVerified = ::askForAlertsOnce,
+                                            onOpenMap = { tab = Tab.MAP },
+                                            onOpenPet = { tab = Tab.PET },
+                                            onCall = { withMicrophone { Calls.start(this@MainActivity) } },
+                                            withMicrophone = ::withMicrophone,
+                                            beforePicker = ::holdForPicker,
+                                            afterPicker = { pickerOpenedAt = 0L },
+                                        )
+                                    }
+                                    Tab.US -> UsScreen(onBack = { tab = Tab.CHAT })
+                                    Tab.PET -> PetScreen(onBack = { tab = Tab.CHAT })
+                                    Tab.MAP -> MapScreen(
+                                        onBack = { tab = Tab.CHAT },
+                                        beforeDialog = ::holdForPicker,
+                                        afterDialog = { pickerOpenedAt = 0L },
                                     )
                                 }
-                                Tab.US -> UsScreen(onBack = { tab = Tab.CHAT })
-                                Tab.PET -> PetScreen(onBack = { tab = Tab.CHAT })
-                                Tab.MAP -> MapScreen(
-                                    onBack = { tab = Tab.CHAT },
-                                    beforeDialog = ::holdForPicker,
-                                    afterDialog = { pickerOpenedAt = 0L },
-                                )
                             }
                         }
                     }
@@ -321,11 +365,16 @@ class MainActivity : ComponentActivity() {
     /**
      * Checks a code typed at the cover. Too many wrong ones while the vault is open in memory lock it fully (see
      * [WrongCodes]): the cover goes on working, and the passphrase is needed after the next right code.
+     *
+     * The phone's security chip does the checking, so not on the main thread: when other apps keep the chip busy it can
+     * take long, and a calculator that hangs gives itself away. A try always counts, even if whoever typed it moved on;
+     * but a late yes opens nothing once the app has been left.
      */
-    private fun isSecretCode(code: String): Boolean {
-        val right = secretCode.matches(code)
+    private suspend fun isSecretCode(code: String): Boolean = withContext(NonCancellable) {
+        val right = withContext(Dispatchers.Default) { runCatching { secretCode.matches(code) }.getOrDefault(false) }
+        PeekAlert.tried(this@MainActivity, right)
         if (wrongCodes.record(right) && Session.isUnlocked) lockFully()
-        return right
+        right && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
     }
 
     private fun lockFully() {
@@ -373,19 +422,52 @@ class MainActivity : ComponentActivity() {
         runsInBackground = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
     }
 
+    override fun onResume() {
+        super.onResume()
+        putDown.start()
+    }
+
+    override fun onPause() {
+        putDown.stop()
+        super.onPause()
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        putDown.touched()
+        return super.dispatchTouchEvent(event)
+    }
+
     override fun onStart() {
         super.onStart()
         refreshBackgroundState()
         // Back from the picker: stay open only after a reasonably quick round trip.
         if (pickerOpenedAt != 0L && SystemClock.elapsedRealtime() - pickerOpenedAt > PICKER_GRACE_MILLIS) lock()
         pickerOpenedAt = 0L
+        if (emptied) {
+            emptied = false
+            show()
+        }
     }
 
-    /** Leaving the app for any reason drops back to the cover, except into the video picker we opened. */
+    // What was open is gone (onStop); the cover is drawn when the app comes back.
+    private var emptied = false
+
+    /**
+     * Leaving the app for any reason drops back to the cover, except into the video picker we opened.
+     *
+     * Android stops drawing before this runs, so just saying "locked" would leave the private screen in place, unseen
+     * but alive, until the app is next opened: still "online", still marking messages seen, a recording still running.
+     * So it's taken down here and now. The cover, which hides nothing, stays as it was.
+     */
     override fun onStop() {
         super.onStop()
         if (pickerOpenedAt == 0L) {
+            val inside = unlocked
             lock()
+            if (inside) {
+                setContentView(View(this))
+                emptied = true
+            }
             pendingDisguise?.let { Disguise.switchTo(this, it) }
             pendingDisguise = null
         }

@@ -35,6 +35,8 @@ import app.pocketcalc.disguise.SecretCode
 import app.pocketcalc.ui.PrivateTextField
 import org.json.JSONArray
 import org.json.JSONObject
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 
 private data class Note(val title: String, val body: String)
 
@@ -56,8 +58,9 @@ private class NoteStore(context: Context) {
 
 /** The notes cover. Saving a note whose title is the secret code opens the private space instead. */
 @Composable
-fun NotesScreen(isSecretCode: (String) -> Boolean, onSecretCode: () -> Unit) {
+fun NotesScreen(isSecretCode: suspend (String) -> Boolean, onSecretCode: () -> Unit) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val store = remember { NoteStore(context) }
     var notes by remember { mutableStateOf(store.load()) }
     // null = list view; -1 = new note; otherwise the index being edited.
@@ -103,14 +106,8 @@ fun NotesScreen(isSecretCode: (String) -> Boolean, onSecretCode: () -> Unit) {
         }
     } else {
         val original = notes.getOrNull(current)
-        NoteEditor(
-            initial = original ?: Note("", ""),
-            onDone = { edited ->
+        fun keep(edited: Note) {
                 when {
-                    edited.title.trim().let { SecretCode.isValid(it) && isSecretCode(it) } -> {
-                        editing = null
-                        onSecretCode()
-                    }
                     edited.title.isBlank() && edited.body.isBlank() -> {
                         if (original != null) notes = notes.filterIndexed { i, _ -> i != current }.also(store::save)
                         editing = null
@@ -119,6 +116,24 @@ fun NotesScreen(isSecretCode: (String) -> Boolean, onSecretCode: () -> Unit) {
                         notes = (if (original == null) notes + edited else notes.mapIndexed { i, n -> if (i == current) edited else n }).also(store::save)
                         editing = null
                     }
+                }
+        }
+        NoteEditor(
+            initial = original ?: Note("", ""),
+            onDone = { edited ->
+                val code = edited.title.trim()
+                // The phone's security chip checks the code, off the main thread: it can be slow.
+                if (SecretCode.isValid(code)) {
+                    scope.launch {
+                        if (isSecretCode(code)) {
+                            editing = null
+                            onSecretCode()
+                        } else {
+                            keep(edited)
+                        }
+                    }
+                } else {
+                    keep(edited)
                 }
             },
         )

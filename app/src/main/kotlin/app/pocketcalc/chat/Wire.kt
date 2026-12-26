@@ -1,5 +1,6 @@
 package app.pocketcalc.chat
 
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -49,6 +50,17 @@ sealed interface WirePayload {
         val data: String,
     ) : WirePayload
 
+    /**
+     * A disappearing message (VanishRoom): [body], or a photo ([data], base64 JPEG). It stays [seconds] after it's
+     * read. Neither phone ever stores it.
+     */
+    data class Vanish(
+        val id: String, val at: Long, val seconds: Int, val body: String, val data: String? = null, val width: Int = 0, val height: Int = 0,
+    ) : WirePayload
+
+    /** Disappearing messages [of] were read just now: their time has started. */
+    data class VanishRead(val id: String, val at: Long, val of: List<String>) : WirePayload
+
     /** "I'm calling you", with the call's own key for its audio. */
     data class CallOffer(val id: String, val at: Long, val key: String) : WirePayload
 
@@ -77,6 +89,9 @@ sealed interface WirePayload {
         is Shared -> JSONObject().put("t", "shared").put("id", id).put("at", at).put("kind", kind).put("data", data)
         is Media -> JSONObject().put("t", "media").put("id", id).put("at", at).put("kind", kind).put("ms", durationMs)
             .put("w", width).put("h", height).put("wave", wave).put("data", data)
+        is Vanish -> JSONObject().put("t", "vanish").put("id", id).put("at", at).put("s", seconds).put("body", body)
+            .apply { data?.let { put("data", it).put("w", width).put("h", height) } }
+        is VanishRead -> JSONObject().put("t", "vanish-read").put("id", id).put("at", at).put("of", JSONArray(of))
         is CallOffer -> JSONObject().put("t", "call").put("id", id).put("at", at).put("key", key)
         is CallEnd -> JSONObject().put("t", "call-end").put("id", id).put("at", at).put("reason", reason)
         is Unknown -> throw IllegalStateException("unknown payloads are never sent")
@@ -135,6 +150,18 @@ sealed interface WirePayload {
                     json.optInt("h", 0).also { require(it in 0..8_192) { "invalid height" } },
                     json.optString("wave").also { require(WAVE.matches(it)) { "invalid wave" } },
                     json.getString("data").also { require(it.length in 1..MAX_MEDIA_CHARS) { "invalid media" } },
+                )
+                "vanish" -> Vanish(
+                    id, json.getLong("at"),
+                    json.getInt("s").also { require(it in 1..86_400) { "invalid time" } },
+                    json.optString("body").also { require(it.length <= MAX_BODY) { "message too long" } },
+                    json.optString("data").takeIf { it.isNotEmpty() }?.also { require(it.length <= MAX_MEDIA_CHARS) { "invalid media" } },
+                    json.optInt("w", 0).also { require(it in 0..8_192) { "invalid width" } },
+                    json.optInt("h", 0).also { require(it in 0..8_192) { "invalid height" } },
+                )
+                "vanish-read" -> VanishRead(
+                    id, json.getLong("at"),
+                    json.getJSONArray("of").let { a -> (0 until minOf(a.length(), 100)).map { a.getString(it) } }.filter(ID::matches),
                 )
                 "call" -> CallOffer(id, json.getLong("at"), json.getString("key").also { require(KEY.matches(it)) { "invalid key" } })
                 "call-end" -> CallEnd(id, json.getLong("at"), json.getString("reason").also { require(WORD.matches(it)) { "invalid reason" } })

@@ -121,7 +121,8 @@ fun CallScreen(state: CallState, onAccept: () -> Unit) {
             if (state is CallState.Active && state.rttMs > 0) DelayChip(state.rttMs, state.direct)
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 14.dp)) {
                 Icon(AppIcons.Lock, null, tint = Palette.TextFaint, modifier = Modifier.size(14.dp))
-                Text("  End-to-end encrypted over Tor", color = Palette.TextFaint, fontSize = 13.sp)
+                // A direct call doesn't go over Tor (DirectPath): don't say it does.
+                Text(if (state is CallState.Active && state.direct) "  End-to-end encrypted, phone to phone" else "  End-to-end encrypted over Tor", color = Palette.TextFaint, fontSize = 13.sp)
             }
             Spacer(Modifier.weight(1f))
 

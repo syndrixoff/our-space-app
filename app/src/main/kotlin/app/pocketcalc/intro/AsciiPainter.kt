@@ -76,7 +76,7 @@ internal class AsciiPainter(val paint: Paint) {
             canvas.drawGlyphs(batch, 0, positions, 0, count, shapedFont, paint)
         } else {
             val stride = max(1, count / FALLBACK_GLYPHS)
-            for (i in 0 until count step stride) canvas.drawText(AsciiClip.RAMP, batch[i], 1, positions[i * 2], positions[i * 2 + 1], paint)
+            for (i in 0 until count step stride) canvas.drawText(AsciiClip.RAMP, batch[i], batch[i] + 1, positions[i * 2], positions[i * 2 + 1], paint)
         }
         count = 0
     }
