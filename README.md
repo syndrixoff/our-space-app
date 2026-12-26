@@ -1,8 +1,14 @@
 # Our Space (couple-app)
 
-By Mithun Kumar, with Haripriyan R and SYNDRIX: see [AUTHORS](AUTHORS). Development happens in `syndrixoff/Couple_app`; earlier copies are out of date. Current version: **v0.1 alpha** (`0.1.0-alpha`).
+By Mithun Kumar, with Haripriyan R and SYNDRIX: see [AUTHORS](AUTHORS). This repository, `syndrixoff/our-space-app`, is the public home of the code and the releases; earlier copies are out of date. Current version: **v0.1 alpha** (`0.1.0-alpha`).
 
 A private space for two people, disguised as an ordinary calculator.
+
+## Get the app
+
+Download it from [syndrix.tech/couplesapp/test](https://www.syndrix.tech/couplesapp/test) with a free account. Each copy from there has its own code and works on one phone. The APK under [Releases](https://github.com/syndrixoff/our-space-app/releases) is the same build without a code, so it cannot be activated: it is there to compare and to read next to its source.
+
+Android 8.0 or newer, 64-bit. SHA-256 of the signing certificate: `7eba4c7d8d3120aba14a7feed796a44231d5b342783768f2973124d46007b374`. A build signed with another key cannot update this one.
 
 Everything stays on the two phones. There is no message server: partners pair once in person with a signed QR code, then talk directly over Tor onion services with Signal-protocol encryption. To anyone else, the app is a working calculator (or notes app) until the secret code is typed.
 
