@@ -1,0 +1,76 @@
+[package]
+name = "sol"
+version = "0.1.0"
+edition = "2021"
+description = "Sol: a private messenger for you and one contact, locked by a code. Built on the Min UI SDK."
+
+[dependencies]
+# The Min SDK is a sibling checkout (repos/Min). Not published on crates.io yet.
+min-ui = { path = "../../Min/packages/min-ui", default-features = false }
+getrandom = "0.4"
+scrypt = { version = "0.12", default-features = false }
+# Ciphers, signatures and hashes. Its C and assembly build with the system's C compiler.
+ring = "0.17"
+zeroize = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22"
+flate2 = "1"
+png = "0.18"
+# Photos: small readers and writers without C.
+jpeg-encoder = { version = "0.7", default-features = false, features = ["std"] }
+zune-jpeg = "0.5"
+# Runs the ONNX models, in Rust only.
+rten = "0.28"
+rten-tensor = "0.28"
+# The voice codec: the reference Opus library, turned into Rust. No C.
+unsafe-libopus = "0.2"
+# The Signal protocol, tag v0.110.0 (AGPL-3.0, no C code). Building it needs `protoc`.
+libsignal-protocol = { git = "https://github.com/signalapp/libsignal", rev = "8e12b1526f34313ca1d5a59dcea355e47caecde8" }
+rand = "0.9"
+async-trait = "0.1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+# Tor in Rust. Its directory cache is kept with redb instead of SQLite (see [patch] below); its TLS uses `ring`.
+arti-client = { version = "0.49", default-features = false, features = ["tokio", "rustls", "onion-service-client", "onion-service-service", "vanguards", "experimental-api", "ephemeral-keystore"] }
+tor-cell = "0.49"
+tor-config = "0.49"
+tor-hscrypto = "0.49"
+tor-hsservice = "0.49"
+tor-keymgr = { version = "0.49", features = ["ephemeral-keystore"] }
+tor-llcrypto = "0.49"
+tor-proto = "0.49"
+tor-rtcompat = { version = "0.49", features = ["tokio", "rustls"] }
+safelog = "0.10"
+futures = "0.3"
+tokio = { version = "1", features = ["rt-multi-thread", "time", "sync", "macros"] }
+rustls = { version = "0.23", default-features = false, features = ["std", "tls12", "ring"] }
+webpki-roots = "1"
+
+# No backup copies of the app's data on Android.
+[package.metadata.min]
+private = true
+android-background = "remoteMessaging"
+android-permissions = ["CAMERA", "RECORD_AUDIO", "MODIFY_AUDIO_SETTINGS", "ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION", "SEND_SMS", "VIBRATE"]
+android-manifest = [
+    '<uses-feature android:name="android.hardware.camera" android:required="false"/>',
+    '<uses-feature android:name="android.hardware.microphone" android:required="false"/>',
+    '<uses-feature android:name="android.hardware.telephony" android:required="false"/>',
+    '<uses-feature android:name="android.hardware.location" android:required="false"/>',
+]
+
+[features]
+default = ["desktop"]
+desktop = ["min-ui/desktop"]
+
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.release]
+lto = "thin"
+strip = true
+
+[patch.crates-io]
+tor-dirmgr = { path = "vendor/tor-dirmgr" }
+
+[workspace]
+exclude = ["vendor"]
