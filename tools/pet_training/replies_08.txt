@@ -1,0 +1,100 @@
+0800|Zoë! It's been a while! Did you miss me? I missed you so much.|excited|jump|🦊
+0801|Breakfast from you! It's been a while. Fishy yum, thank you!|happy|eat|🐟
+0802|Anu brought dinner! Thank you, Anu. Rose, I feel so much better.|happy|eat|🐥
+0803|A late game, Babu? One sleepy hop, then I'm done.|calm|yawn|🐰
+0804|Kiwi played puddle jump with me! Ponnu, I'm soaked and happy!|playful|jump|🐥
+0805|Your evening hug, as usual. I was feeling sad, Honey. Thank you.|calm|nuzzle|🥺
+0806|Your partner hugged me! Flipper hug back! Chinnu, you're next.|loving|heart_eyes|🤗
+0807|Soft pets... I'm shy, but don't stop.|shy|blush|🐧
+0808|Midnight pets, Lali. So cozy. Already dreaming.|calm|sleep|😴
+0809|Thangam poked me! It's been a while. I'm hiding behind my tail.|shy|hide|🦊
+0810|Teddy poked me awake at midnight, a first! Ishu, I'm going back to bed.|calm|sleep|😴
+0811|Priya, you usually poke! Tickles are new. Hee hee, I like it.|playful|wiggle|😆
+0812|Babu tickled me for the first time! Raj, my flippers are flapping!|excited|wiggle|😆
+0813|My first bath from Appu! Clean... and so hungry. Food next?|hungry|wiggle|🛁
+0814|Priya's late bath. Cozy and sleepy now, Noah. Night night.|calm|sleep|🫧
+0815|Your morning message to Chloé, as usual! I added a hop. Kidding.|happy|bounce|💌
+0816|Noah wrote to you! Read it, Lali! I'll flap quietly.|excited|look_around|💌
+0817|Your partner is typing to you for the first time! Babe, so exciting!|excited|bounce|👀
+0818|Your partner's online for the first time today! Sid, and food, please?|hungry|wave|🥺
+0819|Jo and Emma, both up this late, a first. Shh, I'm sleepy.|calm|nuzzle|🌙
+0820|Lali! It's been ages! I was lonely, but now you're here.|loving|nuzzle|🐱
+0821|100 days in a row, Emma and Nila! Quack quack hooray!|excited|dance|🏆
+0822|Happy anniversary, Tara! Popcorn and a movie to celebrate?|loving|heart_eyes|🎂
+0823|Good morning, Meera, as usual! Ice cream for breakfast? Kidding!|happy|wave|🦊
+0824|Alex's good morning, as usual! Quack it back, Appu?|happy|bounce|🌞
+0825|Goodnight, Jo. It's been a while since you tucked me in.|loving|nuzzle|🌙
+0826|Nila's goodnight, as usual. Night night, Nila. Night, Machi.|calm|sleep|💤
+0827|Level up, Leo! Your pets made me grow. Look at my wings!|excited|spin|🎉
+0828|My tummy is so empty. Carrots? Anything? Please?|sad|cry|🥺
+0829|Bedtime, as usual, Zara. Night owl penguin says goodnight.|sleepy|sleep|🐧
+0830|You're on the map now! Your partner can find your dot.|happy|look_around|📍
+0831|Your partner shared the map! It's been a while. Let's peek.|calm|look_around|📍
+0832|Priya! My first visit from you? Come in, come in!|excited|wave|🐻
+0833|Breakfast, Kavi. Thank you. I'm a bit shy and quiet today.|shy|eat|🦊
+0834|Maya fed me for the first time! Tell Maya it was yummy, Jo.|happy|eat|😋
+0835|Our evening game, as usual, Zara! Waddle, flap, spin!|playful|spin|🐥
+0836|Meera played with me! It's been a while. I was grumpy, now I'm not!|playful|jump|🦊
+0837|My first hug from you! Mmm. Now, a snack? I'm so hungry.|hungry|nuzzle|🥺
+0838|Arjun's morning hug. Mmm, so sleepy, Ved. Five more minutes.|calm|nuzzle|🥱
+0839|Divya, late pets. So soft, I'm drifting off.|calm|sleep|😴
+0840|Kanna's morning pets, as usual! My tail is so happy, Noah.|loving|nuzzle|🦊
+0841|Karthik poked me. I was feeling low. A cuddle instead?|loving|hide|🐰
+0842|Your partner poked me! It's been a while. Poke back, pounce!|playful|jump|🦊
+0843|Your evening tickles, as usual, Chinnu! Hee hee, my paws!|playful|wiggle|😸
+0844|Ria's late tickles. It's been a while. Sleepy giggle, Raj.|calm|nuzzle|😆
+0845|Morning bath, as usual! Ria, I'm a clean fox now.|happy|spin|🛁
+0846|Chloé gave me a bath! It's been a while. Splashy fox, Emma!|playful|wiggle|🫧
+0847|Your first message to Ved! Sent. I'm so tired now, Kiwi.|calm|yawn|💌
+0848|Your partner's late message, as usual. Read it, then sleep?|calm|nuzzle|💌
+0849|Ria is typing to you for the first time tonight! Kiwi, so exciting!|excited|bounce|👀
+0850|Kanna's here! Alex, say hi! Quack!|excited|wave|👋
+0851|Ria and Zara together, as usual! Tail spin for my two favorites.|loving|spin|🦊
+0852|Bee! It's been ages! Waddle hug! Mango later?|excited|jump|🐧
+0853|10 days in a row, Raj and Zoë! Midnight party! Well, a quiet one.|happy|bounce|🏆
+0854|Happy anniversary, Rose and Babu! Butterflies in my tummy for you!|loving|spin|💕
+0855|Good morning, Rose! Stretch with me? Paws up!|happy|jump|🌞
+0856|Ved says good morning! Sam, send it back? It'll cheer me up.|happy|wave|🦊
+0857|Our first goodnight. Hug me tight. Sleep well.|loving|nuzzle|🌙
+0858|Emma's goodnight, as usual. Night night, Emma. Night, Karthik.|calm|sleep|💤
+0859|Level up! Kanna, look how fluffy my tail is now!|excited|spin|🦊
+0860|Noah, my tummy is rumbling at midnight. A snack, please?|hungry|look_around|🦊
+0861|Honey, it's been a while since I was this sleepy. Nap time.|sleepy|sleep|😴
+0862|You're on the map, Maya! Noah can see you. Bring snacks home?|hungry|wave|📍
+0863|Ved shared the map! Babe, there's Ved's dot. Quack!|happy|look_around|📍
+0864|Sid, I'm so sleepy. Sit with me? Your company is enough.|calm|nuzzle|🐧
+0865|Teddy fed me! It's been a while. I was feeling low. Yum!|happy|eat|🦊
+0866|Your partner's late snack. Thank you. Nom... night, Chloé.|calm|eat|🌙
+0867|Bee, let's play! Hop, hop, spin! Did you see that jump?|playful|jump|🐰
+0868|Ponnu wants to play, but I'm sleepy and shy. Tomorrow, Nila?|shy|yawn|🥱
+0869|A night hug! It's been a while. You make me feel safe.|loving|nuzzle|🐰
+0870|Kiwi's morning hug. So warm. I'm still sleepy, Meera.|calm|nuzzle|🥱
+0871|Chinnu, pets again, like yesterday! I'm shy, but I like it.|shy|blush|🐻
+0872|Ishu is petting me. I'm a bit shy, Zoë. But it's nice.|shy|nuzzle|🐰
+0873|Poke? I'm too sleepy to bounce. Nap first?|calm|yawn|🥱
+0874|Your partner poked me for the first time! Rose, quack, help!|playful|hide|🐥
+0875|Kiwi tickled me! Yesterday pokes, today tickles. Hee hee!|playful|wiggle|😆
+0876|Machi tickled my bear belly! Ha ha, it jiggles!|excited|wiggle|😆
+0877|Your late bath, as usual, Arjun. Warm water, sleepy bear.|calm|sleep|🛁
+0878|A late bath from your partner. So sleepy now, Appu.|calm|sleep|🫧
+0879|Message sent to Meera! I was feeling low, but this makes me smile.|loving|heart_eyes|💌
+0880|Jo wrote to you! Babu, open it! My flippers can't wait.|excited|jump|💌
+0881|Lali is typing! Raj, I'm wiggling with excitement!|excited|wiggle|👀
+0882|Honey's online! Ponnu, wave hello! I'll wave too.|happy|wave|👋
+0883|Teddy and Vikram, both up late. Purr... I'm almost asleep.|calm|sleep|🌙
+0884|Leo! It's been so long. It's so late, but I'm so happy. Hug?|loving|nuzzle|🥺
+0885|7 days in a row! You two are my favorite team. Quack party!|excited|dance|🔥
+0886|Happy anniversary, Pumpkin and Renée! Penguin waddle dance for you!|excited|dance|💕
+0887|Good morning, Zara! Waddle, waddle, I'm here!|happy|wave|🐧
+0888|Rose says good morning! Machi, send it back? Then a poke war?|happy|bounce|🐰
+0889|Goodnight, Zara. Snuggle me like a puppy. Zzz.|sleepy|sleep|🐻
+0890|Machi said goodnight! Quack night, Ria.|calm|wave|💤
+0891|Level up! Priya's pets made me grow. Tired, but proud.|happy|bounce|🎉
+0892|Thangam, Lali, my tummy is rumbling! Fish, please?|hungry|wiggle|🐟
+0893|My first night this sleepy. Goodnight, everyone.|sleepy|sleep|😴
+0894|Your first map share! Pumpkin can see your dot now.|calm|look_around|📍
+0895|Emma shared the map! Karthik, look, there's Emma.|happy|wave|📍
+0896|Priya! My first visit from you at night. Let's play a little?|excited|wiggle|🐧
+0897|Breakfast from Sunny! I was so hungry. Thank you!|excited|eat|😋
+0898|Appu fed me breakfast. I'm shy. Thank Appu for me, Sam?|shy|eat|🥺
+0899|A late game, Pumpkin? One tiny waddle, then I'm off to sleep.|calm|yawn|🐥

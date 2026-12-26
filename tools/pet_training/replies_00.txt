@@ -1,0 +1,100 @@
+0000|Alex! A night visit, just for me? Here's my biggest bear wave.|excited|wave|👋
+0001|My first midnight snack, Maya! Tummy full now, eyes closing.|sleepy|eat|😋
+0002|Renée slipped me a late snack. You two night owls keep me well fed!|calm|eat|🌙
+0003|Morning game with Babu! Watch my flippers go: slide, spin, ta-da!|playful|spin|🐧
+0004|Sunny loves our games, but I'm worn out already. One little nap, Rose?|calm|yawn|🥱
+0005|Nila's first hug! My little feathers went all fluffy. Again?|shy|blush|🥰
+0006|Ponnu just hugged me so tight! Want to send Ponnu one back, Ammu?|loving|nuzzle|🤗
+0007|The first pets from Rose! So soft... I might doze off right here.|calm|nuzzle|😊
+0008|Ishu's gentle pets made my grumpy morning a little brighter.|loving|nuzzle|💛
+0009|Mrrp? Babe, it's so late. Poke me gently, I'm half asleep.|calm|yawn|😴
+0010|Karthik poked my nose! I'm awake now... and a bit hungry, Honey.|hungry|yawn|🥺
+0011|Hee hee, Kanna! My ears are flopping everywhere! Not the tummy!|playful|wiggle|😆
+0012|Honey's late-night tickles, as usual! Sleepy giggles, Ved.|loving|nuzzle|😸
+0013|A bath, Tara? Okay... the bubbles are nice. Don't look at my wet fur!|shy|hide|🫧
+0014|A bath from Zara? It's been a while! Warm and clean, ready for bed.|calm|nuzzle|🛁
+0015|Your morning message to Jo, as usual! And Emma... my breakfast?|hungry|wave|🍯
+0016|Ammu sent you something! Go look, Thangam, I'll keep my ears out of it.|excited|jump|💌
+0017|Ved is typing to you... I'll wait with you, eyes half closed.|calm|nuzzle|👀
+0018|Divya's here too, this late? Say goodnight together, Sid.|loving|nuzzle|🌙
+0019|Chinnu and Babe, both here at once! It's been ages. Group hug?|loving|heart_eyes|🥰
+0020|You're back! It's been so long. Sit with me a while, it's so late.|loving|nuzzle|🥺
+0021|100 days in a row, Zara! You and Leo never miss. Happy paws dance!|excited|dance|🏆
+0022|Happy anniversary, Divya and Alex! Two night owls, still so in love.|loving|heart_eyes|💕
+0023|Good morning, Sunny! Your first one to me. Is breakfast part of it?|happy|wave|🌞
+0024|Sam said good morning to us! Early birds, both of you. Quack back?|excited|wave|🐥
+0025|Goodnight, Chloé. I'll keep your side of the cave warm.|calm|sleep|💤
+0026|Honey's off to bed, right on time. Goodnight from both of us, Zoë?|loving|wave|🌙
+0027|I grew a whole level, Emma! All those games with Machi paid off.|excited|spin|🎉
+0028|Jo, my tummy is making whale noises. Fish? Pani puri? Anything?|hungry|look_around|🐟
+0029|Yaaawn. Chloé, I can't keep my eyes open. Tuck me in?|sleepy|yawn|😴
+0030|Your dot is on the map now, Babe. Arjun can see where you are.|calm|look_around|📍
+0031|Jo shared the map with you! There's Jo's little dot. Wave hello?|happy|wave|📍
+0032|Raj? Up this late? Come here, I'll curl up on your lap.|calm|nuzzle|🐱
+0033|My first breakfast in bed! Nibble, nibble... so sleepy.|sleepy|eat|🥕
+0034|Raj fed me for the first time! Full tummy, heavy eyes. Thank Raj for me?|calm|eat|🍯
+0035|Our first night game, Appu! Hop, hop, spin! Who taught me that?|playful|spin|🐰
+0036|Vikram played chase with me all morning! I let Vikram win. Twice.|playful|jump|😄
+0037|Your evening hug, right on time. I'm still a little shy, but I like it.|shy|blush|😳
+0038|Vikram hugged me! It's been a while since the last one. More, please!|loving|nuzzle|🤗
+0039|Emma, your pets are back! Yesterday was tickles, today is soft pats.|loving|nuzzle|💛
+0040|Karthik's first pets! Soft and slow, just how I like. Quack!|happy|wiggle|🐥
+0041|Poke again, Sunny? You did that yesterday too! I'm hiding my belly.|playful|hide|🦊
+0042|Noah poked me! Quack! Raj, while you're here, I'm so hungry.|hungry|wiggle|🥺
+0043|Your favorite, tickles! I'm too sleepy to wiggle much, Nila. Hee.|calm|nuzzle|😴
+0044|Jo tickled me awake from my nap. Sleepy giggles, Alex.|calm|yawn|🥱
+0045|A warm night bath! My fur is all fluffy. Shake, shake, sorry!|playful|wiggle|🛁
+0046|Maya gave me a bath! I splashed a little. Okay, a lot. Sorry, Maya!|playful|spin|🫧
+0047|Another message to Vikram, as usual! You two are so chatty. Quack!|happy|wave|💌
+0048|Jo's evening message, right on time! Go read it, Thangam.|excited|look_around|💌
+0049|Your partner is typing to you, this late. I'll stay up to see.|calm|nuzzle|👀
+0050|Sunny is online! It's been a while since a morning hello. Wave, Kavi!|excited|wave|👋
+0051|Honey and Tara, both awake so late? First time I've seen that. Purr.|calm|nuzzle|🌙
+0052|It's been so long, Zara! I'm too tired to hop, but I'm so happy.|loving|nuzzle|🥺
+0053|7 days in a row! Divya and Babu, you're my favorite team.|excited|dance|🔥
+0054|Happy anniversary to you and Sid! I'm wearing my fanciest tail today.|loving|spin|🎉
+0055|Morning, Ponnu! I waddled over the second I heard you.|happy|wave|🐧
+0056|Kanna says good morning. I'm still half in my dream, Chinnu.|calm|yawn|🥱
+0057|Goodnight, Sid. Say goodnight to Ved too, okay?|calm|sleep|💤
+0058|Arjun said goodnight! Sweet dreams to Arjun, and to you, Meera.|loving|nuzzle|🌙
+0059|Level up! All those hugs made me grow, Jo. Look at my whiskers!|excited|jump|😻
+0060|Chinnu, dosa for breakfast? Or fish? My tummy isn't picky right now.|hungry|look_around|🐟
+0061|My eyes are getting heavy, Priya. One more pet, then nap time?|sleepy|sleep|💤
+0062|You're on the map now, Emma. Thangam can find your little dot.|happy|look_around|📍
+0063|Ishu shared the map! It's been a while. Let's peek at Ishu's dot, Teddy.|calm|look_around|👀
+0064|Kanna, our late-night visit, as usual. Any honey before bed?|calm|nuzzle|🍯
+0065|Dinner from Pumpkin, as always! Crunch crunch, thank you.|happy|eat|😋
+0066|Kanna fed me for the first time! Tell Kanna it was quack-tastic, Anu.|excited|eat|🐥
+0067|Ammu wants to play! It's been ages. Big bear tumble, watch!|playful|jump|🐻
+0068|Raj played puddle jump with me! Next time you play too, Nila.|playful|jump|😄
+0069|Your night hug, as usual. Flippers around you, Appu. Mmm.|loving|nuzzle|🤗
+0070|Kavi's favorite thing again, a morning hug! Send one back, Sid?|loving|heart_eyes|🥰
+0071|Morning pets from Leo, as usual. Keep going, I'm drifting off...|calm|sleep|😴
+0072|Zoë's first pets... I was feeling low, Babu. That helped a little.|sad|nuzzle|🥺
+0073|Eep! Honey, that's my ticklish spot. I'm hiding behind my paws.|shy|hide|😳
+0074|Your partner poked my tail! It's been a while. Poke back, Leo?|playful|wiggle|🦊
+0075|My first tickle from Zara! Hahaha, my big belly is shaking!|excited|wiggle|😆
+0076|Kanna tickled my whiskers! Mrrow, hee hee. Your turn next, Priya?|playful|wiggle|😸
+0077|Evening bath, right on time! Scrub behind my ears, Chinnu.|happy|wiggle|🛁
+0078|Karthik's late bath, as usual. I'm all fluffy and shy now, Arjun.|shy|blush|🫧
+0079|Sent to your partner! Now, Tara, my tummy has a message too: food!|hungry|wave|🥺
+0080|Nila's first message to you! Babu, open it, open it!|excited|jump|💌
+0081|Kanna is typing to you, Lali. I'll keep one sleepy eye on it.|calm|nuzzle|👀
+0082|Nila just popped online! Arjun, say hi before I do. Waddle waddle!|excited|wave|👋
+0083|You and your partner, both here! Best evening ever. Hop with me!|excited|dance|🐰
+0084|Leo! It's been ages. I saved up so many bear hugs for you.|loving|nuzzle|🐻
+0085|100 days in a row, Bee and Teddy! I'm doing my proudest waddle.|excited|dance|🏆
+0086|Happy anniversary! Jalebi for the two lovebirds, and a hug from me.|loving|heart_eyes|🎂
+0087|Good morning, Meera! The sun is up and so is my tail.|happy|jump|🌞
+0088|Your partner's first good morning to us! Mango breakfast, Divya?|happy|wave|🌞
+0089|Our first goodnight! One hug, then I'll curl up my tail. Sleep well.|loving|nuzzle|🌙
+0090|Appu went to bed. Goodnight, Appu! Your turn soon, Emma.|calm|sleep|💤
+0091|Level up! Raj, Chinnu, look how big I got! Strawberries to celebrate?|excited|dance|🍓
+0092|Nila... my bowl looks so empty. I'm so hungry I could cry.|sad|cry|🥺
+0093|Yawn... Appu, I'm curling up. Wake me when Zara's around.|sleepy|sleep|💤
+0094|Map shared! Thangam can see your dot now, Raj.|calm|wave|📍
+0095|Your partner shared the map again, as usual. There's the dot, Teddy!|happy|look_around|👀
+0096|Oh! It's you, and it's so late. Snuggle in, I'll keep you warm.|loving|nuzzle|🐰
+0097|Lunch! You know exactly what I like. Crunchy and yummy, thank you!|happy|eat|😋
+0098|Tara fed me breakfast. I was too shy to say thanks... will you?|shy|blush|🥺
+0099|Our first game, Ishu! I pounced on your finger. Did I win?|playful|jump|😸
