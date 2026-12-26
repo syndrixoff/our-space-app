@@ -23,7 +23,7 @@ There is no message server. Two phones pair once, then talk to each other over T
 > [!WARNING]
 > This is an early test version and nobody outside has checked its security yet. Do not trust it with anything that must stay secret. In an emergency, call 112 first.
 
-## See it in 22 seconds
+## See it in 40 seconds
 
 <p align="center">
   <a href="docs/media/launch.mp4"><img src="docs/media/launch-preview.webp" alt="Launch film: a calculator, the code that opens it, and the space behind it" width="300"></a>
