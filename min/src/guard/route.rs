@@ -24,8 +24,6 @@ pub struct Facts {
     /// It was typed since the last lock.
     pub unlocked: bool,
     pub vault: VaultState,
-    /// The welcome played, was skipped, or is not to play.
-    pub welcomed: bool,
     pub activation: Activation,
     /// A call rings, runs or has just ended.
     pub in_call: bool,
@@ -37,7 +35,6 @@ pub enum Screen {
     Code,
     MakePassphrase,
     Unlock,
-    Welcome,
     Activate,
     Call,
     /// The tabs and their pages; `Sol::page` says which.
@@ -54,7 +51,7 @@ impl Facts {
     /// After a full lock: the key is gone, so the passphrase is needed too, and a call is over.
     pub fn fully_locked(self) -> Facts {
         let vault = if self.vault == VaultState::Open { VaultState::Locked } else { self.vault };
-        Facts { vault, welcomed: false, in_call: false, ..self.quick_locked() }
+        Facts { vault, in_call: false, ..self.quick_locked() }
     }
 }
 
@@ -102,7 +99,6 @@ pub fn screen(f: &Facts) -> Screen {
         Facts { unlocked: false, .. } => Screen::Code,
         Facts { vault: VaultState::Missing, .. } => Screen::MakePassphrase,
         Facts { vault: VaultState::Locked, .. } => Screen::Unlock,
-        Facts { welcomed: false, .. } => Screen::Welcome,
         Facts { activation: Activation::Needed, .. } => Screen::Activate,
         Facts { in_call: true, .. } => Screen::Call,
         _ => Screen::Home,
@@ -115,27 +111,26 @@ mod tests {
 
     #[test]
     fn nothing_private_shows_before_code_and_passphrase() {
-        let open = Facts { code_set: true, unlocked: true, vault: VaultState::Open, welcomed: true, activation: Activation::Fine, in_call: false };
+        let open = Facts { code_set: true, unlocked: true, vault: VaultState::Open, activation: Activation::Fine, in_call: false };
         assert_eq!(screen(&open), Screen::Home);
         assert_eq!(screen(&Facts { in_call: true, ..open }), Screen::Call);
         assert_eq!(screen(&Facts { in_call: true, unlocked: false, ..open }), Screen::Code);
         assert_eq!(screen(&Facts { in_call: true, vault: VaultState::Locked, ..open }), Screen::Unlock);
         assert_eq!(screen(&Facts { vault: VaultState::Missing, ..open }), Screen::MakePassphrase);
         assert_eq!(screen(&Facts { code_set: false, ..open }), Screen::Setup);
-        assert_eq!(screen(&Facts { welcomed: false, activation: Activation::Needed, ..open }), Screen::Welcome);
         assert_eq!(screen(&Facts { activation: Activation::Needed, ..open }), Screen::Activate);
     }
 
     #[test]
     fn both_locks_show_the_cover_and_only_the_full_one_asks_for_the_passphrase() {
-        let open = Facts { code_set: true, unlocked: true, vault: VaultState::Open, welcomed: true, activation: Activation::Fine, in_call: true };
+        let open = Facts { code_set: true, unlocked: true, vault: VaultState::Open, activation: Activation::Fine, in_call: true };
         let quick = open.quick_locked();
         assert_eq!(screen(&quick), Screen::Code);
         assert_eq!(screen(&Facts { unlocked: true, ..quick }), Screen::Call);
         let full = open.fully_locked();
         assert_eq!(screen(&full), Screen::Code);
         assert_eq!(screen(&Facts { unlocked: true, ..full }), Screen::Unlock);
-        assert!(!full.in_call && !full.welcomed);
+        assert!(!full.in_call);
         assert_eq!(Facts { vault: VaultState::Missing, ..open }.fully_locked().vault, VaultState::Missing);
     }
 

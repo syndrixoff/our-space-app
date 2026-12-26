@@ -17,7 +17,8 @@ use crate::api::{meta, Change, Fault, LinkState, Parts, Result, Store, Uid};
 use crate::crypto::{self, P256};
 pub use crate::guard::route::Activation as Need;
 
-/// The website's Ed25519 key in base64, set when building. Without it everything is allowed.
+/// The website's Ed25519 public key in base64, set when building the APK for the website. Without it
+/// everything is allowed.
 pub const WEBSITE_KEY: Option<&str> = option_env!("SOL_WEBSITE_KEY");
 
 const HOST: &str = "www.syndrix.tech";
@@ -39,8 +40,12 @@ impl Site {
         Site { key, receipt: b"sol-activation-v1\0", pairing: b"sol-pairing-v1\0" }
     }
 
-    /// This build's; `None` when activation is off. A key that cannot be read fits nothing.
+    /// This build's; `None` when activation is off. A key that cannot be read fits nothing. Only the
+    /// website's APKs carry a code, so on a computer it is always off.
     fn built() -> Option<Self> {
+        if !cfg!(target_os = "android") {
+            return None;
+        }
         let text = WEBSITE_KEY.filter(|k| !k.is_empty())?;
         Some(Site::with(STANDARD.decode(text).unwrap_or_default()))
     }

@@ -12,7 +12,7 @@ use std::sync::Arc;
 use scrypt::{scrypt, Params};
 use zeroize::Zeroizing;
 
-use crate::api::Sealer;
+use crate::api::{Fault, Sealer};
 use crate::crypto;
 
 pub const MIN_LENGTH: usize = 6;
@@ -55,16 +55,22 @@ impl SecretCode {
         crate::files::write(&self.file, &sealed)
     }
 
-    /// Slow.
-    pub fn matches(&self, code: &str) -> bool {
+    /// Slow. An error only when the device's key store does not answer: then nobody can tell.
+    pub fn check(&self, code: &str) -> crate::api::Result<bool> {
         if !is_valid(code) {
-            return false;
+            return Ok(false);
         }
-        let kept = std::fs::read(&self.file).ok().and_then(|b| self.sealer.open(PURPOSE, &b).ok());
-        match kept {
-            Some(b) if b.len() == SALT + DIGEST => crypto::same(&b[SALT..], &digest(code, &b[..SALT])),
-            _ => false,
+        let Ok(sealed) = std::fs::read(&self.file) else { return Ok(false) };
+        match self.sealer.open(PURPOSE, &sealed) {
+            Ok(b) if b.len() == SALT + DIGEST => Ok(crypto::same(&b[SALT..], &digest(code, &b[..SALT]))),
+            Ok(_) | Err(Fault::Damaged) => Ok(false),
+            Err(silent) => Err(silent),
         }
+    }
+
+    #[cfg(test)]
+    pub fn matches(&self, code: &str) -> bool {
+        self.check(code).unwrap()
     }
 }
 

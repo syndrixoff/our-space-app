@@ -7,6 +7,7 @@ use serde_json::Value;
 use crate::api::{Change, Result, Store};
 #[cfg(test)]
 use crate::api::PetEvent;
+use crate::pet::diary::Diary;
 use crate::pet::memory::{Local, Memory};
 use crate::pet::state::{clean_name, local_time};
 #[cfg(test)]
@@ -16,6 +17,7 @@ const MEMORY: &str = "pet_memory";
 const RATINGS: &str = "pet_ratings";
 const NICK_ME: &str = "pet_nick_you";
 const NICK_CONTACT: &str = "pet_nick_contact";
+const DIARY: &str = "pet_diary";
 const NOTICES: &str = "pet_notices_chat";
 
 /// What the pet calls the two people.
@@ -91,6 +93,22 @@ impl PetKeeper {
         Ok(())
     }
 
+    pub fn diary(&self) -> Result<Diary> {
+        Ok(Diary::read(self.store.meta(DIARY)?.as_deref()))
+    }
+
+    /// Changes the diary and saves it. One after the other: two threads may both write.
+    pub fn with_diary<R>(&self, f: impl FnOnce(&mut Diary) -> R) -> Result<R> {
+        let _one = self.memory();
+        let mut diary = self.diary()?;
+        let before = diary.clone();
+        let out = f(&mut diary);
+        if diary != before {
+            self.store.commit(vec![Change::SetMeta(DIARY.into(), Some(diary.text()))])?;
+        }
+        Ok(out)
+    }
+
     /// Whether it may notice the chat's mood. On unless switched off.
     pub fn notices_chat(&self) -> Result<bool> {
         Ok(self.store.meta(NOTICES)?.as_deref() != Some("0"))
@@ -113,6 +131,7 @@ impl PetKeeper {
         let empty = Memory::open(None, self.local)?;
         self.store.commit(vec![
             Change::SetMeta(MEMORY.into(), Some(empty.text())),
+            Change::SetMeta(DIARY.into(), None),
             Change::SetMeta(RATINGS.into(), None),
             Change::SetMeta(NICK_ME.into(), None),
             Change::SetMeta(NICK_CONTACT.into(), None),

@@ -204,7 +204,7 @@ impl SharedPage {
     fn counter(&self, sol: &Sol, now: &Now) -> View {
         let p = theme::now();
         let since = together::since(&items(sol, kinds::SINCE));
-        let crown = canvas(move |c| c.path("M3 22L6 5 15 15 23 2 31 15 40 5 43 22Z", p.warn)).width(46.0).height(24.0);
+        let crown = canvas(move |c| c.path("M3 22L6 5 15 15 23 2 31 15 40 5 43 22Z", Color::hex(0xF2A33C))).width(46.0).height(24.0);
         let line = canvas(move |c| {
             c.line((2.0, 5.0), (150.0, 2.0), 3.0, p.accent);
             c.line((12.0, 11.0), (132.0, 9.0), 3.0, p.accent);

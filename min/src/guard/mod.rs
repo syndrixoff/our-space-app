@@ -5,6 +5,7 @@ pub mod route;
 pub mod secret;
 pub mod tries;
 
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
 
 use crate::api::{Clock, Parts};
@@ -22,6 +23,7 @@ pub struct Guard {
     peek: Mutex<PeekWatch>,
     prefs: Arc<Prefs>,
     clock: Arc<dyn Clock>,
+    silent: AtomicBool,
 }
 
 /// What a try of the secret code led to.
@@ -32,6 +34,8 @@ pub struct Tried {
     pub lock_fully: bool,
     /// The third wrong one within ten minutes: someone is guessing.
     pub guessing: bool,
+    /// The device's key store did not answer, so nobody can tell. Not counted.
+    pub silent: bool,
 }
 
 impl Guard {
@@ -43,6 +47,7 @@ impl Guard {
             wrong: Mutex::default(),
             peek: Mutex::default(),
             clock: parts.clock.clone(),
+            silent: AtomicBool::new(false),
         }
     }
 
@@ -50,10 +55,21 @@ impl Guard {
     /// Text that has not the shape of a code is wrong and is not counted.
     pub fn try_code(&self, code: &str) -> Tried {
         if !secret::is_valid(code) {
-            return Tried { right: false, lock_fully: false, guessing: false };
+            return Tried { right: false, lock_fully: false, guessing: false, silent: false };
         }
-        let right = self.code.matches(code);
-        Tried { right, lock_fully: self.wrong.lock().unwrap_or_else(|e| e.into_inner()).record(right), guessing: self.tried(right) }
+        let checked = self.code.check(code);
+        self.silent.store(checked.is_err(), SeqCst);
+        let Ok(right) = checked else { return Tried { right: false, lock_fully: false, guessing: false, silent: true } };
+        Tried { right, lock_fully: self.wrong.lock().unwrap_or_else(|e| e.into_inner()).record(right), guessing: self.tried(right), silent: false }
+    }
+
+    /// What to say after a try that was not right.
+    pub fn why_not(&self) -> &'static str {
+        if self.silent.load(SeqCst) {
+            "The device's key store did not answer. Unlock it, then try again."
+        } else {
+            "Wrong code."
+        }
     }
 
     /// How many more wrong codes, typed anywhere, until Sol locks fully.
@@ -88,6 +104,33 @@ mod tests {
         assert_eq!(tries.iter().map(|t| t.guessing).collect::<Vec<_>>(), [false, false, true, false, false]);
         assert_eq!(tries.iter().map(|t| t.lock_fully).collect::<Vec<_>>(), [false, false, false, false, true]);
         assert!(guard.try_code("482913").right);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_silent_key_store_is_no_wrong_code() {
+        struct Silent;
+        impl crate::api::Sealer for Silent {
+            fn seal(&self, _: &str, _: &[u8]) -> crate::api::Result<Vec<u8>> {
+                Ok(vec![1])
+            }
+            fn open(&self, _: &str, _: &[u8]) -> crate::api::Result<Vec<u8>> {
+                Err(crate::api::Fault::Other("locked".into()))
+            }
+            fn bound_to_device(&self) -> bool {
+                true
+            }
+        }
+        let dir = crate::files::test_folder("guard-silent");
+        let parts = Parts { sealer: Arc::new(Silent), ..crate::api::fakes::parts(dir.clone()) };
+        let guard = Guard::new(&parts, Arc::new(Prefs::open(dir.join("p.json"))));
+        guard.code.set("482913").unwrap();
+        let left = guard.tries_left();
+        for _ in 0..6 {
+            assert_eq!(guard.try_code("482913"), Tried { right: false, lock_fully: false, guessing: false, silent: true });
+        }
+        assert_eq!(guard.tries_left(), left);
+        assert!(guard.why_not().contains("key store"));
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

@@ -4,6 +4,7 @@ use min_ui::prelude::*;
 
 use crate::api::Species;
 use crate::pet::art::{self, fade, heart, Affine, Pen};
+use crate::pet::mochi::Player;
 use crate::pet::motion::Pose;
 use crate::pet::svg::{self, Seg};
 use crate::pet::toys::{Toy, Toys};
@@ -13,6 +14,8 @@ use crate::pet::Point;
 pub struct Room<'a> {
     pub species: Species,
     pub pose: &'a Pose,
+    /// The bunny is Mochi, a figure in 3D that has animations instead of a pose.
+    pub mochi: &'a Player,
     /// Size by age, see `Stage::scale`.
     pub scale: f32,
     pub day: bool,
@@ -282,7 +285,7 @@ pub fn draw(c: &mut Canvas, room: &Room) -> (Point, f32) {
         ball(c, Toy { at: spot, turn: 0.0, scale: 1.0 });
     }
     let (ground, high) = stand(w, h, room.scale);
-    art::draw(c, room.species, room.pose, ground, high);
+    pet(c, room.species, room.pose, room.mochi, ground, high);
     if room.note {
         envelope(c, (ground.0 + high * 0.3, ground.1 - high * 0.16), high * 0.196);
     }
@@ -295,11 +298,23 @@ pub fn draw(c: &mut Canvas, room: &Room) -> (Point, f32) {
     (ground, high)
 }
 
+/// Draws a pet standing at `ground`: the bunny in 3D, the others from their pose.
+pub fn pet(c: &mut Canvas, species: Species, pose: &Pose, mochi: &Player, ground: Point, high: f32) {
+    if species != Species::Bunny {
+        return art::draw(c, species, pose, ground, high);
+    }
+    // Finer than the logical pixels, as phones are, but not so fine that it gets slow.
+    let fine = (high * 2.0).min(420.0);
+    let d = mochi.draw(fine);
+    let (k, side) = (high / fine, d.side as f32);
+    c.image(&Image::from_rgba(d.side as u32, d.side as u32, d.rgba), ground.0 - d.feet.0 * k, ground.1 - d.feet.1 * k, side * k, side * k);
+}
+
 /// A resting pet for other pages, this high.
 pub fn figure(species: Species, height: f32) -> View {
     canvas(move |c| {
         let feet = (c.width / 2.0, c.height * 0.96);
-        art::draw(c, species, &Pose::default(), feet, height * 0.96);
+        pet(c, species, &Pose::default(), &Player::default(), feet, height * 0.96);
     })
     .width(height * 0.8)
     .height(height)

@@ -10,7 +10,7 @@ use crate::theme;
 use crate::together::{self, day_of};
 use crate::ui::chat_format as format;
 use crate::ui::kit::{self, icons};
-use crate::ui::{shared, vanish, Page, Sol};
+use crate::ui::{self, shared, vanish, Page, Sol};
 
 /// Where the row number of the newest message that was on screen is kept.
 pub const READ_KEY: &str = "ui_read_row";
@@ -134,7 +134,7 @@ impl ChatsPage {
         lines.push(Line {
             picture: kit::tile(icons::PAW, kit::hue(2), 54.0),
             name: pet_name.clone().unwrap_or_else(|| "Pet".into()),
-            last: if pet_name.is_some() { "Your shared pet".into() } else { "Adopt a shared pet".into() },
+            last: if pet_name.is_some() { if status.is_some_and(|s| s.contact.is_some()) { "Your shared pet".into() } else { "Your pet".into() } } else { "Adopt a pet".into() },
             when: String::new(),
             count: 0,
             page: Page::Pet,
@@ -204,24 +204,24 @@ impl ChatsPage {
             .enumerate()
             .map(|(i, name)| {
                 let (kind, on) = (self.kind.clone(), self.kind.get() == i);
-                let pill = col(text(*name).size(14.0).medium().color(if on { p.on_accent } else { p.muted }).center()).center().height(36.0).radius(18.0);
+                let pill = col(text(*name).size(14.0).medium().color(if on { p.on_accent } else { p.muted }).center()).center().height(36.0).radius(if p.flat { 18.0 } else { (p.radius - 4.0).max(0.0) });
                 let pill = if on { pill.bg(p.accent) } else { pill };
                 pill.grow().on_click(move || kind.set(i))
             })
             .collect();
-        col(row(pills).gap(4.0).padding(4.0).radius(22.0).bg(p.line)).pad_xy(20.0, 0.0)
+        col(row(pills).gap(4.0).padding(4.0).radius(if p.flat { 22.0 } else { p.radius }).bg(p.line)).pad_xy(20.0, 0.0)
     }
 
-    /// The greeting and the buttons beside it.
+    /// The person's name and the buttons beside it.
     fn top(&self, sol: &Sol) -> View {
         let p = theme::now();
         let (searching, query) = (self.searching.clone(), self.query.clone());
-        let find = kit::ring(icons::SEARCH, "Search").on_click(move || {
+        let find = ui::ring(icons::SEARCH, "Search", move || {
             query.set(String::new());
             searching.toggle();
         });
         let locked = sol.clone();
-        let lock = kit::ring(icons::LOCK, "Lock now").on_click(move || locked.lock());
+        let lock = ui::ring(icons::LOCK, "Lock now", move || locked.lock());
         let name = sol.store().ok().and_then(|s| s.meta(meta::MY_NAME).ok().flatten()).filter(|n| !n.trim().is_empty());
         let hello = name.map_or_else(|| "Hello".into(), |n| format!("Hello, {}", kit::clip(n.trim(), 12)));
         row((title(hello).color(p.text).grow(), find, lock)).gap(8.0).pad_xy(20.0, 14.0)

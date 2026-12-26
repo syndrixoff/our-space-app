@@ -878,7 +878,7 @@ mod tests {
     use crate::api::{Audio, Chat};
 
     fn packet(level: f32, len: usize) -> Packet {
-        Packet { opus: vec![7; len], level }
+        Packet { opus: vec![7; len], level, bands: Default::default() }
     }
 
     #[test]

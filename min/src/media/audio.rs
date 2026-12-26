@@ -5,6 +5,8 @@
 
 use unsafe_libopus as opus;
 
+use crate::api::BANDS;
+
 /// Samples in 20 ms.
 pub const SAMPLES: usize = 320;
 /// Room for one packet; at 24 kbit/s it is about 60 bytes.
@@ -89,12 +91,39 @@ pub fn level(sound: &[i16]) -> f32 {
     ((mean.sqrt() / 32768.0) as f32 * 4.0).sqrt().min(1.0)
 }
 
+/// How strong 16 tones from 100 Hz to 6 kHz are, 0 to 1 each. Speech has its strength in the low
+/// ones, so the high ones are lifted to be seen too.
+pub fn bands(sound: &[i16]) -> [f32; BANDS] {
+    std::array::from_fn(|i| {
+        let part = i as f32 / (BANDS - 1) as f32;
+        let hertz = 100.0 * 60f32.powf(part);
+        // Goertzel's way to measure one tone.
+        let turn = 2.0 * (std::f32::consts::TAU * hertz / 16_000.0).cos();
+        let (mut a, mut b) = (0.0f32, 0.0f32);
+        for (k, s) in sound.iter().enumerate() {
+            // Fading in and out keeps one tone from showing in all bands.
+            let fade = (std::f32::consts::PI * k as f32 / sound.len() as f32).sin();
+            (a, b) = (f32::from(*s) / 32768.0 * fade + turn * a - b, a);
+        }
+        let strength = (a * a + b * b - turn * a * b).max(0.0).sqrt() / sound.len().max(1) as f32;
+        (strength * (6.0 + 22.0 * part)).sqrt().min(1.0)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn tone(piece: usize) -> Vec<i16> {
         (0..SAMPLES).map(|i| (((piece * SAMPLES + i) as f32 * 440.0 * std::f32::consts::TAU / 16_000.0).sin() * 12_000.0) as i16).collect()
+    }
+
+    #[test]
+    fn a_tone_shows_in_its_band() {
+        let b = bands(&tone(0));
+        let top = (0..BANDS).max_by(|x, y| b[*x].total_cmp(&b[*y])).unwrap();
+        assert!((4..=6).contains(&top), "440 Hz: {b:?}");
+        assert!(b[top] > 0.5 && b[15] < 0.25 && bands(&[0; SAMPLES]) == [0.0; BANDS], "{b:?}");
     }
 
     #[test]

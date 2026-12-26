@@ -1,5 +1,5 @@
-//! Microphone, loudspeaker, camera, position and SMS through Min. A computer has none of them yet:
-//! Min says so, and `permit` is `Absent`.
+//! Microphone, loudspeaker, camera, position and SMS through Min. Linux has the first two; for what a
+//! computer lacks Min says so, and `permit` is `Absent`.
 
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
@@ -9,7 +9,7 @@ use std::time::Duration;
 use min_ui::phone;
 
 use crate::api::*;
-use crate::media::audio::{level, Decoder, Encoder, SAMPLES};
+use crate::media::audio::{bands, level, Decoder, Encoder, SAMPLES};
 
 /// Pictures this wide: a photo is sent with at most this many pixels on its longer side.
 const WIDE: u32 = crate::media::photo::MAX_SIDE;
@@ -66,7 +66,7 @@ impl Audio for Sound {
         // Always as for a call: a voice message is better without echo and noise too.
         phone::record(true, move |sound| {
             if let Some(opus) = encoder.pack(sound) {
-                on_packet(Packet { opus, level: level(sound) });
+                on_packet(Packet { opus, level: level(sound), bands: bands(sound) });
             }
         })
         .map(stop)

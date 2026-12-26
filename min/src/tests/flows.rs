@@ -16,7 +16,7 @@ use crate::chat::messenger;
 use crate::files::Prefs;
 use crate::guard::route::Screen;
 use crate::theme::{self, Look};
-use crate::ui::Sol;
+use crate::ui::{Page, Sol};
 
 #[test]
 fn what_was_chosen_is_there_at_the_next_start() {
@@ -86,6 +86,57 @@ fn play(sol: &Sol, script: &str, what: &str, done: impl Fn() -> bool) {
     }
 }
 
+/// Inside Sol, without a contact.
+fn inside(name: &str) -> (Sol, std::path::PathBuf) {
+    let dir = crate::files::test_folder(name);
+    let sol = Sol::new(fakes::parts(dir.clone()));
+    sol.guard.code.set("482913").unwrap();
+    sol.session.create("seven quiet green lamps").unwrap();
+    sol.open();
+    (sol, dir)
+}
+
+/// The round buttons at the top are pressed with the pointer, as a finger does.
+#[test]
+fn the_round_buttons_at_the_top_work() {
+    let (sol, dir) = inside("flow-round");
+    let view = sol.clone();
+    let found = |script: &str| {
+        let view = view.clone();
+        App::new("t").size(360.0, 740.0).theme(theme::wear(sol.look.get())).nav(&sol.nav).render_after(move || view.view(), script)
+    };
+    // The search box is there only after the first press, and it narrows the list.
+    const FIND: &str = "click:272,34";
+    const LOCK: &str = "click:320,34";
+    assert!(found("click:Search chats and messages").is_err());
+    found(FIND).unwrap();
+    found("click:Search chats and messages; type:lett; click:Letters").unwrap();
+    assert_eq!(sol.page(), Page::Letters);
+    found("click:38,34").unwrap();
+    assert_eq!(sol.page(), Page::Chats);
+    assert!(found("click:Adopt a pet").is_err());
+    // With the pet walking over the page they work as well.
+    let chat = sol.chat().unwrap();
+    crate::pet::alone::care(&*chat, &*sol.parts.clock, crate::api::Care::Adopt, Some(crate::api::Species::Bunny), Some("Mochi")).unwrap();
+    found("").unwrap();
+    found(LOCK).unwrap();
+    assert_eq!((sol.locks(), sol.screen()), (1, Screen::Code));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Adopted and fed by hand while nobody is paired.
+#[test]
+fn a_pet_needs_no_contact() {
+    use crate::api::Care;
+    let (sol, dir) = inside("flow-pet-alone");
+    let cares = || sol.store().unwrap().pet_events().unwrap().iter().map(|e| e.care).collect::<Vec<_>>();
+    sol.go(Page::Pet);
+    play(&sol, "click:Name (you can change it later); type:Mochi; click:Adopt Mochi", "it is adopted", || cares() == [Care::Adopt]);
+    play(&sol, "click:Feed", "it is fed", || cares().len() == 2 && cares().contains(&Care::Feed));
+    assert!(sol.store().unwrap().outbox().unwrap().is_empty());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// First start to the last lock, by hand, with the real vault, store and chat; then a restart.
 #[test]
 fn set_up_use_restart_and_everything_is_still_there() {
@@ -100,12 +151,9 @@ fn set_up_use_restart_and_everything_is_still_there() {
         sol.session.vault() == VaultState::Missing
     });
     play(&sol, &format!("click:Passphrase; type:{PASS}; click:Repeat passphrase; type:{PASS}; click:Create vault"), "the vault is made", || {
-        sol.session.vault() == VaultState::Open
+        sol.screen() == Screen::Code
     });
-    assert_eq!(sol.screen(), Screen::Setup, "the welcome is the last step, before the code is kept");
-    play(&sol, "click:Skip: use the default eyes", "the code is asked", || sol.screen() == Screen::Code);
     play(&sol, code_keys, "the code opens", || sol.screen() != Screen::Code);
-    sol.welcome_over();
     assert_eq!(sol.screen(), Screen::Home);
 
     let item = SharedItem { id: new_uid(), at: 7, by_me: true, kind: kinds::LETTER.into(), data: r#"{"text":"owl-under-the-stairs"}"#.into() };

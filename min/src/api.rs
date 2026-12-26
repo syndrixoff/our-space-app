@@ -535,7 +535,11 @@ pub struct Packet {
     pub opus: Vec<u8>,
     /// Loudness, 0 to 1.
     pub level: f32,
+    /// Strength of the tones from low to high, 0 to 1 each, for a moving picture of the sound.
+    pub bands: [f32; BANDS],
 }
+/// Parts of the spectrum in a [`Packet`].
+pub const BANDS: usize = 16;
 
 /// Microphone and loudspeaker.
 pub trait Audio: Send + Sync {

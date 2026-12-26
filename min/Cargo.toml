@@ -8,6 +8,8 @@ description = "Sol: a private messenger for you and one contact, locked by a cod
 [dependencies]
 # The Min SDK is a sibling checkout (repos/Min). Not published on crates.io yet.
 min-ui = { path = "../../Min/packages/min-ui", default-features = false }
+# Draws the 3D pet on the processor. Part of Min, without dependencies.
+min-render-3d = { path = "../../Min/engine/renderers/min-render-3d" }
 getrandom = "0.4"
 scrypt = { version = "0.12", default-features = false }
 # Ciphers, signatures and hashes. Its C and assembly build with the system's C compiler.
@@ -61,7 +63,7 @@ android-manifest = [
 
 [features]
 default = ["desktop"]
-desktop = ["min-ui/desktop"]
+desktop = ["min-ui/desktop", "min-ui/sound"]
 
 [profile.dev.package."*"]
 opt-level = 3

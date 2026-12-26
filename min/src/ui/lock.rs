@@ -1,6 +1,5 @@
 //! Choosing and changing the secret code and the passphrase, and unlocking the vault.
 
-use std::rc::Rc;
 use std::thread;
 use std::time::Duration;
 
@@ -10,7 +9,6 @@ use min_ui::Field;
 use crate::api::Result;
 use crate::guard::route::VaultState;
 use crate::guard::secret;
-use crate::ui::welcome::WelcomePage;
 use crate::platform::peek::Peek;
 use crate::theme;
 use crate::ui::kit::{self, icons};
@@ -83,7 +81,6 @@ impl Form {
 }
 
 pub struct LockPage {
-    welcome: WelcomePage,
     offset: Signal<f32>,
     /// Setup, the passphrase and unlocking.
     first: Form,
@@ -225,22 +222,24 @@ fn alone(offset: &Signal<f32>, mark: &str, name: &str, about: &str, children: Ve
 }
 
 impl LockPage {
-    pub fn new(sol: &Sol) -> Self {
-        LockPage { welcome: WelcomePage::new(sol), offset: Signal::new(0.0), first: Form::new(), chosen: Signal::new(String::new()), code: Form::new(), phrase: Form::new(), open: Form::new() }
+    pub fn new(_sol: &Sol) -> Self {
+        LockPage { offset: Signal::new(0.0), first: Form::new(), chosen: Signal::new(String::new()), code: Form::new(), phrase: Form::new(), open: Form::new() }
     }
 
     /// First start: the code, then the passphrase (unless there is a vault already). The code is kept
-    /// only at the very end; then Sol asks for it, and the welcome plays when it is first opened.
+    /// only at the very end; then Sol asks for it.
     pub fn setup(&self, sol: &Sol) -> View {
         let chosen = self.chosen.get();
         if !chosen.is_empty() {
             match sol.session.vault() {
                 VaultState::Missing => return self.new_passphrase(sol, false),
-                // The last step: the person's own welcome, or the default eyes.
+                // The vault is there and the code is being kept, or that failed.
                 VaultState::Open => {
                     let (sol2, f) = (sol.clone(), self.first.clone());
-                    let done = Rc::new(move || keep(&sol2, Some(chosen.clone()), None, f.clone()));
-                    return col((self.welcome.setup_step(sol, done), self.first.problem(None))).grow();
+                    return alone(&self.offset, icons::LOCK, "Almost done", "Your code is being kept.", vec![
+                        self.first.problem(None),
+                        button("Try again").primary().busy(self.first.busy.get()).on_click(move || keep(&sol2, Some(chosen.clone()), None, f.clone())),
+                    ]);
                 }
                 VaultState::Locked => {}
             }
@@ -266,7 +265,7 @@ impl LockPage {
             code_field(&f.again, "Repeat code").on_submit(enter),
             f.problem(code_problem("", &new, &again)),
             text(AVOID).muted(),
-            button("Set code").primary().busy(f.busy.get()).disabled(!ready).on_click(set),
+            kit::main_button("Set code", ready, f.busy.get(), set),
         ])
     }
 
@@ -287,7 +286,7 @@ impl LockPage {
                     sol3.open();
                 } else {
                     f3.current.set(String::new());
-                    f3.stop(if right { "" } else { "Wrong code." });
+                    f3.stop(if right { "" } else { sol3.guard.why_not() });
                 }
             });
         };
@@ -295,7 +294,7 @@ impl LockPage {
         alone(&self.offset, icons::SUN, "Sol", "Type your code.", vec![
             code_field(&f.current, "Code").on_submit(submit),
             f.problem(None),
-            button("Open").primary().busy(f.busy.get()).disabled(typed.is_empty()).on_click(enter),
+            kit::main_button("Open", !typed.is_empty(), f.busy.get(), enter),
         ])
     }
 
@@ -305,14 +304,15 @@ impl LockPage {
         let (new, again) = (f.new.get(), f.again.get());
         let ready = phrase_ready(&new, &again);
         let (sol2, f2) = (sol.clone(), f.clone());
+        let chosen = self.chosen.clone();
         let create = move || {
             let new = f2.new.get();
             if !phrase_ready(&new, &f2.again.get()) {
                 return;
             }
-            // In setup the code is kept after the welcome step, so that it comes last.
+            // In setup the chosen code is kept right after the vault, so that it comes last.
             let phrase = (sol2.session.vault() == VaultState::Missing).then_some(new);
-            keep(&sol2, None, phrase, f2.clone());
+            keep(&sol2, Some(chosen.get()).filter(|c| !c.is_empty()), phrase, f2.clone());
         };
         let enter = create.clone();
         let lock = sol.clone();
@@ -322,7 +322,7 @@ impl LockPage {
             f.problem(phrase_problem(&new, &again)),
             text("If you forget it, nobody can recover your messages. A short sentence is easier to remember than a word.").muted(),
             col((!sol.parts.sealer.bound_to_device()).then(|| text("On this device, someone who copies the app's folder has only your passphrase to guess. Make it long.").muted())),
-            button("Create vault").primary().busy(f.busy.get()).disabled(!ready).on_click(create),
+            kit::main_button("Create vault", ready, f.busy.get(), create),
             col(f.slow_note()),
             col(can_lock.then(|| button("Lock").ghost().on_click(move || lock.lock()))),
         ])
@@ -385,7 +385,7 @@ impl LockPage {
         alone(&self.offset, icons::LOCK, "Welcome back", "Your passphrase opens your messages after a restart or a full lock.", vec![
             phrase_field(&f.current, "Passphrase").on_submit(enter),
             f.problem(None),
-            button("Unlock").primary().busy(f.busy.get()).disabled(f.current.get().is_empty()).on_click(open),
+            kit::main_button("Unlock", !f.current.get().is_empty(), f.busy.get(), open),
             col(f.slow_note()),
             button("Lock").ghost().on_click(move || lock.lock()),
         ])
@@ -439,7 +439,7 @@ impl LockPage {
             code_field(&f.again, "Repeat new code").on_submit(enter),
             f.problem(code_problem(&current, &new, &again)),
             text(AVOID).muted(),
-            button("Change code").primary().busy(f.busy.get()).disabled(!ready).on_click(change),
+            kit::main_button("Change code", ready, f.busy.get(), change),
         ])
     }
 
@@ -480,7 +480,7 @@ impl LockPage {
             phrase_field(&f.new, "New passphrase"),
             phrase_field(&f.again, "Repeat new passphrase").on_submit(enter),
             f.problem(phrase_problem(&new, &again)),
-            button("Change passphrase").primary().busy(f.busy.get()).disabled(!ready).on_click(change),
+            kit::main_button("Change passphrase", ready, f.busy.get(), change),
             col(f.slow_note()),
         ])
     }

@@ -23,7 +23,7 @@ const PURPOSE: &str = "sol-backup-v1";
 /// The small values that are history too: the names and the pet's memory. Settings of this device
 /// (the number for SOS, direct calls and the like) stay here.
 const NAMES: [&str; 3] = [meta::MY_NAME, meta::CONTACT_NAME, meta::IMPORTED_NAME];
-const PET: [&str; 6] = ["pet_memory", "pet_ratings", "pet_nick_you", "pet_nick_contact", "pet_view_3d", "pet_notices_chat"];
+const PET: [&str; 7] = ["pet_memory", "pet_diary", "pet_ratings", "pet_nick_you", "pet_nick_contact", "pet_view_3d", "pet_notices_chat"];
 const SHARED: [&str; 17] = [
     kinds::ANSWER, kinds::MOOD, kinds::DATE, kinds::DATE_REMOVED, kinds::SINCE, kinds::REACTION, kinds::LETTER, kinds::LETTER_OPENED, kinds::TOUCH,
     kinds::BUCKET, kinds::BUCKET_DONE, kinds::BUCKET_GONE, kinds::THIS_OR_THAT, kinds::INSIGHTS_ON, kinds::INSIGHT, kinds::PET_NOTE, kinds::PET_NOTE_FOUND,
@@ -58,10 +58,10 @@ impl Drop for Busy {
     }
 }
 
-/// `calc-20261231.bin`, by the local date.
+/// `sol-backup-20261231.bin`, by the local date.
 pub fn file_name(now: Millis) -> String {
     let day = chrono::DateTime::from_timestamp_millis(now).unwrap_or_default().with_timezone(&chrono::Local);
-    day.format("calc-%Y%m%d.bin").to_string()
+    day.format("sol-backup-%Y%m%d.bin").to_string()
 }
 
 fn key_for(passphrase: &str, code: &str, salt: &[u8], cost: Cost) -> Result<Key> {
@@ -288,7 +288,7 @@ mod tests {
         let file = write(&old(), PASS, CODE).unwrap();
         assert!(restore(&MemoryStore::default(), &file, PASS, CODE).unwrap().is_some());
         let name = file_name(1_767_225_600_000);
-        assert!(name.len() == "calc-20260101.bin".len() && name.starts_with("calc-202") && name.ends_with(".bin"), "{name}");
+        assert!(name.len() == "sol-backup-20260101.bin".len() && name.starts_with("sol-backup-202") && name.ends_with(".bin"), "{name}");
     }
 
     #[test]

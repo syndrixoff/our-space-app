@@ -11,7 +11,6 @@ mod crypto;
 mod files;
 mod guard;
 mod import;
-mod intro;
 mod map;
 mod media;
 mod net;

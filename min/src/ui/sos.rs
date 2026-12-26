@@ -1,5 +1,6 @@
-//! The SOS button (two taps, so that a pocket cannot send it), its 5 second countdown to the
-//! dialler, and the number for the SMS backup. The emergency number itself is set in Settings.
+//! The round SOS button (held, or tapped twice, so that a pocket cannot send it), its 5 second
+//! countdown to the dialler, and the number for the SMS backup. The emergency number itself is set
+//! in Settings.
 
 use std::cell::Cell;
 use std::rc::{Rc, Weak};
@@ -13,20 +14,36 @@ use crate::pet::whims;
 use crate::theme;
 use crate::ui::{Page, Sol};
 
-/// Min tells an app of no press and release, so a hold cannot be measured. A second tap within this
-/// long sends.
+/// Held this long, the button sends.
+const HOLD_MS: i64 = 1_200;
+/// After a short tap, a second one within this long sends too: for who cannot hold.
 const ARMED_MS: i64 = 4_000;
 /// Time to cancel before the dialler opens.
 const COUNT_MS: i64 = 5_000;
+/// Across the round button.
+const ROUND: f32 = 84.0;
 
 /// What runs on a clock. All times are uptimes.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 struct Timing {
+    held_since: Option<i64>,
     armed_until: Option<i64>,
     dial_at: Option<i64>,
 }
 
 impl Timing {
+    /// How much of the hold is done, 0 to 1.
+    fn held(&self, up: i64) -> f32 {
+        self.held_since.map_or(0.0, |at| ((up - at) as f32 / HOLD_MS as f32).clamp(0.0, 1.0))
+    }
+    /// `true` once, when the button was held long enough.
+    fn hold_done(&mut self, up: i64) -> bool {
+        let done = self.held(up) >= 1.0;
+        if done {
+            (self.held_since, self.armed_until) = (None, None);
+        }
+        done
+    }
     /// A tap on the SOS button; `true` when it sends.
     fn tap(&mut self, up: i64) -> bool {
         if self.armed_until.take().is_some_and(|until| up < until) {
@@ -49,7 +66,7 @@ impl Timing {
         due
     }
     fn idle(&self) -> bool {
-        self.armed_until.is_none() && self.dial_at.is_none()
+        *self == Timing::default()
     }
 }
 
@@ -62,6 +79,8 @@ struct State {
     failed: Signal<Option<String>>,
     note: Signal<Option<String>>,
     ticking: Cell<bool>,
+    /// When a finger last left the button: the click that comes with it does not count again.
+    let_go: Cell<Option<i64>>,
     sms_open: Signal<bool>,
     sms: Signal<String>,
 }
@@ -83,11 +102,49 @@ fn saved(sol: &Sol, key: &str) -> Option<String> {
     sol.store().ok()?.meta(key).ok()?
 }
 
+/// The contact, by name.
+fn name(sol: &Sol) -> String {
+    let paired = sol.chat().ok().map(|c| c.status()).filter(|s| s.contact.is_some());
+    paired.map_or_else(|| "your contact".into(), |s| s.name)
+}
+
 fn number(sol: &Sol) -> String {
     saved(sol, meta::EMERGENCY_NUMBER).unwrap_or_else(|| EMERGENCY.into())
 }
 
 impl State {
+    fn press(self: &Rc<Self>, sol: &Sol) {
+        let up = sol.parts.clock.uptime();
+        self.timing.update(|t| t.held_since = Some(up));
+        self.tick(sol);
+    }
+
+    /// The finger left: a short press counts as a tap.
+    fn release(self: &Rc<Self>, sol: &Sol) {
+        let up = sol.parts.clock.uptime();
+        self.let_go.set(Some(up));
+        let mut timing = self.timing.get();
+        if timing.held_since.is_none() {
+            return;
+        }
+        if timing.hold_done(up) {
+            self.timing.set(timing);
+            self.send(sol);
+            self.tick(sol);
+        } else {
+            self.timing.update(|t| t.held_since = None);
+            self.tap(sol);
+        }
+    }
+
+    /// From the keyboard or a screen reader, which hold nothing down.
+    fn click(self: &Rc<Self>, sol: &Sol) {
+        let by_finger = self.timing.get().held_since.is_some() || self.let_go.get().is_some_and(|at| sol.parts.clock.uptime() - at < 500);
+        if !by_finger {
+            self.tap(sol);
+        }
+    }
+
     fn tap(self: &Rc<Self>, sol: &Sol) {
         let mut timing = self.timing.get();
         let send = timing.tap(sol.parts.clock.uptime());
@@ -138,6 +195,15 @@ impl State {
     fn step(&self, sol: &Sol) {
         let up = sol.parts.clock.uptime();
         let mut timing = self.timing.get();
+        if sol.page() != Page::Map {
+            // The button is gone, so nobody holds it.
+            timing.held_since = None;
+        }
+        if timing.hold_done(up) {
+            self.timing.set(timing);
+            self.send(sol);
+            return;
+        }
         let due = timing.pass(up);
         let before = self.timing.get().left(up);
         // Every step redraws, so that the seconds count down.
@@ -226,27 +292,61 @@ impl Sos {
         Sos(Rc::default())
     }
 
-    /// "Queued" until the message is delivered, never "sent" before that.
-    pub fn view(&self, sol: &Sol) -> View {
+    /// The round button that lies on the map; while the dialler is about to open, the way to stop it.
+    pub fn round(&self, sol: &Sol) -> View {
         let p = theme::now();
         let s = &self.0;
-        let number = number(sol);
-        let paired = sol.chat().ok().map(|c| c.status()).filter(|s| s.contact.is_some());
-        let name = paired.map_or_else(|| "your contact".into(), |s| s.name);
         let timing = s.timing.get();
-        let red = |label: &str| button(label).bg(p.sos).color(p.on_sos);
-
-        let action = match timing.left(sol.parts.clock.uptime()) {
-            Some(left) => {
-                let s = s.clone();
-                col((heading(format!("Calling {number} in {left} s")).color(p.danger), button("Cancel the call").on_click(move || s.cancel()))).gap(8.0)
+        if let Some(left) = timing.left(sol.parts.clock.uptime()) {
+            let s = s.clone();
+            return col((
+                text(format!("Calling {} in {left} s", number(sol))).size(19.0).bold().color(p.on_sos),
+                button("Cancel the call").on_click(move || s.cancel()),
+            ))
+            .gap(10.0)
+            .padding(16.0)
+            .bg(p.sos)
+            .radius(22.0);
+        }
+        let mid = ROUND / 2.0;
+        let clock = sol.parts.clock.clone();
+        let ground = canvas(move |c| {
+            c.circle(mid, mid, mid, p.on_sos);
+            c.circle(mid, mid, mid - 3.0, p.sos);
+            if timing.held_since.is_some() {
+                c.time(); // Keeps the ring growing.
+                let r = mid - 9.0;
+                let turn = timing.held(clock.uptime()) * 359.9;
+                let end = (turn - 90.0).to_radians();
+                let arc = format!("M{mid} {}A{r} {r} 0 {} 1 {} {}", mid - r, u8::from(turn > 180.0), mid + r * end.cos(), mid + r * end.sin());
+                c.stroke(arc.as_str(), 5.0, p.on_sos);
             }
-            None => {
-                let label = if timing.armed_until.is_some() { "Tap again to send SOS" } else { "SOS" };
-                let (s, sol) = (s.clone(), sol.clone());
-                red(label).height(62.0).on_click(move || s.tap(&sol))
-            }
+        });
+        let word = col(text("SOS").size(23.0).bold().color(p.on_sos).center()).center().width(ROUND).height(ROUND);
+        let (down, up, click) = ((s.clone(), sol.clone()), (s.clone(), sol.clone()), (s.clone(), sol.clone()));
+        let area = canvas(|_| {})
+            .width(ROUND)
+            .height(ROUND)
+            .radius(mid)
+            .alt("SOS. Hold to call for help")
+            .on_press(move |_, _| down.0.press(&down.1))
+            .on_release(move |_, _| up.0.release(&up.1))
+            .on_click(move || click.0.click(&click.1));
+        let hint = if timing.held_since.is_some() {
+            Some("Keep holding")
+        } else {
+            timing.armed_until.map(|_| "Hold, or tap again to send")
         };
+        let hint = hint.map(|w| col(text(w).size(13.0).medium().color(p.text)).pad_xy(13.0, 8.0).bg(p.surface).radius(17.0));
+        row((stack((ground.width(ROUND).height(ROUND), word, area)).width(ROUND).height(ROUND), hint)).gap(10.0)
+    }
+
+    /// What became of an SOS, if there was one. "Queued" until the message is delivered, never
+    /// "sent" before that.
+    pub fn news(&self, sol: &Sol) -> Option<View> {
+        let p = theme::now();
+        let s = &self.0;
+        let name = name(sol);
         let status = s.sent.get().map(|uid| {
             let delivered = sol.store().ok().and_then(|st| st.message(&uid).ok().flatten()).is_some_and(|m| m.status >= Some(Status::Delivered));
             if delivered {
@@ -255,9 +355,14 @@ impl Sos {
                 text(format!("SOS queued. It has not reached {name} yet, and goes as soon as it can.")).color(p.warn)
             }
         });
-        let (dialler, at) = (s.clone(), sol.clone());
-        let call = button(format!("Call {number}")).on_click(move || dialler.dial(&at));
+        let failed = s.failed.get().map(|w| text(w).color(p.danger));
+        let note = s.note.get().map(|w| text(w).color(p.danger));
+        (failed.is_some() || status.is_some() || note.is_some()).then(|| col((failed, status, note)).gap(8.0))
+    }
 
+    /// What the button does, and the SMS backup.
+    pub fn about(&self, sol: &Sol) -> View {
+        let s = &self.0;
         let (sms, saved_sms) = (s.clone(), saved(sol, meta::SOS_NUMBER));
         let sms_line = if sol.parts.device.sms() == Permit::Absent {
             col(text("This device cannot send an SMS, so there is no SMS backup for SOS.").muted())
@@ -274,14 +379,8 @@ impl Sos {
                 }),
             ))
         };
-        card((
-            heading("SOS"),
-            action,
-            s.failed.get().map(|w| text(w).color(p.danger)),
-            status,
-            s.note.get().map(|w| text(w).color(p.danger)),
-            call,
-            text(explain(&name, &number, sol.parts.location.permit())).muted(),
+        col((
+            text(explain(&name(sol), &number(sol), sol.parts.location.permit())).size(13.0).muted(),
             sms_line,
             self.sms_dialog(sol, saved(sol, meta::SOS_NUMBER).is_some()),
         ))
@@ -336,6 +435,32 @@ mod tests {
         assert!(!t.pass(6_000) && t.idle());
     }
 
+    #[test]
+    fn holding_sends_once_and_letting_go_early_does_not() {
+        let (sol, clock, _, dir) = rig("sos-hold");
+        sol.go(Page::Map);
+        let s = Sos::new(&sol).0;
+        s.press(&sol);
+        clock.pass(HOLD_MS - 1);
+        s.step(&sol);
+        s.release(&sol);
+        // The click that comes with the finger is no second tap.
+        s.click(&sol);
+        assert!(s.failed.get().is_none() && s.timing.get().dial_at.is_none());
+        clock.pass(ARMED_MS);
+        s.step(&sol);
+        assert!(s.timing.get().idle());
+        s.press(&sol);
+        clock.pass(HOLD_MS);
+        s.step(&sol);
+        let dial_at = s.timing.get().dial_at;
+        assert!(dial_at.is_some());
+        s.release(&sol);
+        s.click(&sol);
+        assert_eq!(s.timing.get(), Timing { dial_at, ..Timing::default() });
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     fn rig(name: &str) -> (Sol, Arc<ManualClock>, Arc<FakeDevice>, std::path::PathBuf) {
         let dir = crate::files::test_folder(name);
         let mut parts = fakes::parts(dir.clone());
@@ -360,6 +485,24 @@ mod tests {
         clock.pass(5_000);
         s.step(&sol);
         assert_eq!(*device.dialled.lock().unwrap(), ["112"]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_finger_on_the_round_button_arms_it_once() {
+        let (sol, _, _, dir) = rig("sos-finger");
+        sol.go(Page::Map);
+        let sos = Rc::new(Sos::new(&sol));
+        let play = |script: &str| {
+            let (view, at) = (sos.clone(), sol.clone());
+            App::new("t").size(300.0, 200.0).render_after(move || col(view.round(&at)), script).unwrap();
+            sos.0.timing.get()
+        };
+        let t = play("click:42,42");
+        assert!(t.armed_until.is_some() && t.held_since.is_none() && t.dial_at.is_none(), "{t:?}");
+        assert!(sos.0.failed.get().is_none());
+        // It came as a press and a release, so a hold is seen too.
+        assert!(sos.0.let_go.get().is_some());
         let _ = std::fs::remove_dir_all(dir);
     }
 

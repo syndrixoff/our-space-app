@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use crate::api::*;
 use crate::chat::ratchet::SignalRatchet;
-use crate::crypto::sealer::FileSealer;
+use crate::crypto::sealer::StoreSealer;
 use crate::net::http::Peer;
 use crate::net::tor::TorRoad;
 
@@ -18,7 +18,7 @@ use crate::net::tor::TorRoad;
 /// `LinkState::Off`); no stand-in pretends to work.
 pub fn parts() -> Parts {
     let folder = crate::files::folder();
-    let sealer = Arc::new(FileSealer::new(&folder));
+    let sealer = Arc::new(StoreSealer::new(&folder));
     let device = Arc::new(System);
     let clock = Arc::new(clock::SystemClock::default());
     let road = Arc::new(TorRoad::new(folder.join("tor")));
@@ -30,7 +30,6 @@ pub fn parts() -> Parts {
     Parts {
         folder,
         clock,
-        // A key in a file until Sol can use the system's key store.
         sealer,
         audio: Arc::new(phone::Sound),
         camera: Arc::new(phone::Lens::default()),
@@ -129,7 +128,9 @@ mod tests {
     #[test]
     fn what_is_missing_says_so() {
         let p = parts();
-        assert_eq!((p.audio.permit(), p.camera.permit(), p.location.permit(), p.device.sms()), (Permit::Absent, Permit::Absent, Permit::Absent, Permit::Absent));
+        assert_eq!((p.camera.permit(), p.location.permit(), p.device.sms()), (Permit::Absent, Permit::Absent, Permit::Absent));
+        // Linux has sound where a sound server runs.
+        assert!(cfg!(target_os = "linux") || p.audio.permit() == Permit::Absent);
         assert_eq!(p.transport.state(), LinkState::Off);
         assert!(p.ratchet.is_real() && p.transport.leaves_device() && !p.brain.ready());
     }

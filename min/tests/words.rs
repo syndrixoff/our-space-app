@@ -14,9 +14,9 @@ const PHRASES: [&str; 4] = ["us two", "you two", "two of us", "our space"];
 
 /// Names the pet's model was trained with. They are keys and values between Sol and the model, never
 /// shown; only these exact spellings pass, and only in the pet's files.
-const TRAINED: [&str; 6] = ["\"fav_partner\"", "\"loves_hugs\"", "\"partner\"", "partner_typing", "partner_came_online", "/partner\""];
+const TRAINED: [&str; 7] = ["\"kiss\"", "\"fav_partner\"", "\"loves_hugs\"", "\"partner\"", "partner_typing", "partner_came_online", "/partner\""];
 /// Lines of the prompt file that the model reads word for word and nobody sees.
-const TRAINED_LINES: [&str; 1] = ["\"system_prompt\":"];
+const TRAINED_LINES: [&str; 2] = ["\"system_prompt\":", "You are Mochi, an affectionate 3D pet companion in Our Space."];
 /// Lists that are only compared with, never shown: words the pet must not say, and words people type
 /// that the mood insights read. (file, start of the line).
 const FILTERS: [(&str, &str); 2] = [("src/pet/lines.rs", "let trained = ["), ("src/together/insights.rs", "(Feeling::Warm, \"")];
@@ -106,6 +106,7 @@ fn the_words_are_found_and_look_alikes_are_not() {
     }
     assert_eq!(banned("src/pet/voice.rs", "By::Contact => \"partner\","), None);
     assert_eq!(banned("assets/pet/pet_prompt.json", "  \"fed/partner\": ["), None);
+    assert_eq!(banned("src/pet/mochi.rs", "\"kiss\", \"heart\","), None);
     assert_eq!(banned("assets/pet/pet_prompt.json", "  \"system_prompt\": \"raised by a couple\","), None);
     assert_eq!(banned("assets/pet/pet_prompt.json", "  \"Your partner fed me\""), Some("partner"));
     assert_eq!(banned("src/ui/chat.rs", "\"system_prompt\": \"couple\""), Some("couple"));

@@ -150,25 +150,74 @@ fn solid(c: Color) -> Color {
     Color { a: 255, ..c }
 }
 
-/// Min's theme for a look. The flat style gets calm colours of Sol's own: a pale lilac page, white
-/// or night-blue surfaces and one violet.
+/// Night grounds of the styles that would bring a haze of violet, blue or green: page, surface, quiet
+/// fill and line. All plain greys; the surface is one clear step lighter than the page.
+fn night(style: StyleId) -> Option<(u32, u32, u32, u32)> {
+    Some(match style {
+        FLAT => (0x101113, 0x1E2024, 0x2A2D32, 0x3A3E45),
+        StyleId::LiquidGlass => (0x101215, 0x202328, 0x2C3036, 0x434850),
+        StyleId::Claymorphism => (0x151517, 0x242528, 0x323438, 0x4A4D53),
+        StyleId::PlasmaGlow => (0x0C0D0F, 0x1A1C1F, 0x282A2F, 0x6B5A9A),
+        StyleId::NeoBrutalism => (0x121213, 0x222224, 0x313134, 0x74777E),
+        StyleId::Risograph => (0x141414, 0x222224, 0x323235, 0x6D88FF),
+        StyleId::SkeuomorphicHardware => (0x15171A, 0x25282D, 0x32363D, 0x596170),
+        _ => return None,
+    })
+}
+
+/// Styles whose controls Min shades or doubles, with the colour of their cards by day.
+fn flattened(style: StyleId) -> Option<u32> {
+    Some(match style {
+        StyleId::SkeuomorphicHardware => 0xE3E7ED,
+        StyleId::Claymorphism => 0xF8F6FF,
+        StyleId::PlasmaGlow => 0xF5F2FD,
+        StyleId::Risograph => 0xFBF8F1,
+        _ => return None,
+    })
+}
+
+/// Min's theme for a look, with flat colours only: no style keeps a gradient on its page or its
+/// controls. The flat style gets calm colours of Sol's own.
 fn tokens(look: Look) -> Theme {
-    let theme = Theme::new(look.style, look.dark());
     let dark = look.dark();
-    let (_, day, night) = ACCENTS[look.accent.min(ACCENTS.len() - 1)];
-    let accent = Color::hex(if dark { night } else { day });
-    if look.style != FLAT {
-        return if look.accent == 0 { theme } else { theme.accent(accent, Color::WHITE) };
+    let (_, day, evening) = ACCENTS[look.accent.min(ACCENTS.len() - 1)];
+    let accent = Color::hex(if dark { evening } else { day });
+    let flat = look.style == FLAT;
+    let mut theme = Theme::new(look.style, dark);
+    if flat || look.accent != 0 {
+        theme = theme.accent(accent, Color::WHITE);
     }
-    let pick = |light: u32, night: u32| Color::hex(if dark { night } else { light });
-    // Everything quiet has a breath of the accent in it.
-    let tint = |light: f32, night: f32| if dark { Color::hex(0x0C0C12).lerp(accent, night) } else { Color::WHITE.lerp(accent, light) };
-    let mut theme = theme.accent(accent, Color::WHITE).surface(tint(0.0, 0.13));
-    let t = &mut theme.0;
-    (t.text_primary, t.text_muted) = (pick(0x1C1930, 0xEFEDF8), pick(0x64616F, 0xA6A3B2));
-    (t.secondary_fill, t.border) = (tint(0.11, 0.24), tint(0.18, 0.34));
-    (t.radius_sm, t.radius_md, t.radius_lg) = (20.0, 22.0, 26.0);
-    theme.glow(tint(0.045, 0.06), &[])
+    if look.style == StyleId::Bauhaus && look.accent == 0 {
+        // Min draws its main buttons blue and the rest red: one main colour for both.
+        theme = theme.accent(Color::hex(0x1D4ED8), Color::WHITE);
+    }
+    if let Some(card) = flattened(look.style) {
+        // Shaded metal, clay, glow and doubled ink: one colour instead. Min picks the material of
+        // fields, switches and choices by the style's id, so these wear the id of the flat one.
+        let ink = theme.0.accent;
+        theme = theme.accent(ink, text_on(ink)).surface(Color::hex(card));
+        theme.0.style_id = FLAT;
+    }
+    let mut ground = solid(theme.0.canvas_bg.sample(0.5, 0.75));
+    if let Some((page, surface, quiet, line)) = night(look.style).filter(|_| dark) {
+        ground = Color::hex(page);
+        theme = theme.surface(Color::hex(surface));
+        (theme.0.secondary_fill, theme.0.border) = (Color::hex(quiet), Color::hex(line));
+        (theme.0.text_primary, theme.0.text_muted) = (Color::hex(0xF1F2F4), Color::hex(0xA9ADB5));
+    } else if dark && look.style == StyleId::RetroOs {
+        ground = Color::hex(0x1B1D20);
+    } else if flat {
+        // Everything quiet has a breath of the accent in it.
+        let tint = |step: f32| Color::WHITE.lerp(accent, step);
+        ground = tint(0.045);
+        theme = theme.surface(Color::WHITE);
+        (theme.0.secondary_fill, theme.0.border) = (tint(0.11), tint(0.18));
+        (theme.0.text_primary, theme.0.text_muted) = (Color::hex(0x1C1930), Color::hex(0x64616F));
+    }
+    if flat {
+        (theme.0.radius_sm, theme.0.radius_md, theme.0.radius_lg) = (20.0, 22.0, 26.0);
+    }
+    theme.glow(ground, &[])
 }
 
 /// The colours of a look.
@@ -181,16 +230,18 @@ pub fn palette(look: Look) -> Palette {
     let theirs = [0.14, 0.12, 0.10, 0.08].map(|step| base.lerp(text, step)).into_iter().find(|g| Color::contrast_ratio(readable(text, *g, 7.0), *g) >= 7.0).unwrap_or(base);
     let flat = look.style == FLAT;
     // Away from the page: lighter where that still reads, else the other way.
-    let surface = if flat {
+    let surface = if flat || (look.dark() && night(look.style).is_some()) {
         solid(t.surface_fill_hint())
     } else {
         let towards = |end: Color, step: f32| base.lerp(end, step);
         let reads = |g: &Color| Color::contrast_ratio(readable(text, *g, 7.0), *g) >= 7.0 && Color::contrast_ratio(text, *g) >= 4.5;
-        [towards(Color::WHITE, if look.dark() { 0.06 } else { 0.6 }), towards(text, 0.04)].into_iter().find(reads).unwrap_or(base)
+        // A page that is nearly white has no room above it: there the step goes down.
+        let apart = |g: &Color| Color::contrast_ratio(*g, base) >= 1.06;
+        [towards(Color::WHITE, if look.dark() { 0.06 } else { 0.6 }), towards(text, 0.06), towards(text, 0.04)].into_iter().find(|g| reads(g) && apart(g)).unwrap_or(base)
     };
     let room = match (flat, look.dark()) {
         (true, false) => accent,
-        (true, true) => base.lerp(accent, 0.10),
+        (true, true) => base,
         _ => base,
     };
     let on_room = if flat { Color::WHITE } else { text };
@@ -198,7 +249,7 @@ pub fn palette(look: Look) -> Palette {
     let theirs = if !flat {
         theirs
     } else if look.dark() {
-        room.lerp(accent, 0.28)
+        solid(t.secondary_fill)
     } else {
         [0.15, 0.10].map(|step| room.lerp(Color::WHITE, step)).into_iter().find(|g| Color::contrast_ratio(Color::WHITE, *g) >= 4.6).unwrap_or(room.lerp(Color::BLACK, 0.18))
     };
@@ -284,15 +335,32 @@ mod tests {
     }
 
     #[test]
-    fn the_first_look_is_flat_with_no_glow() {
-        for mode in [Mode::Light, Mode::Dark] {
-            let look = Look { mode, ..Look::default() };
+    fn no_look_has_a_gradient_on_its_page() {
+        for look in looks() {
             let t = tokens(look).0;
-            assert_eq!(look.style, FLAT);
             for (u, v) in [(0.0, 0.0), (0.4, 0.1), (1.0, 0.1), (0.5, 1.0)] {
                 assert_eq!(t.canvas_bg.sample(u, v), t.canvas_bg.sample(0.5, 0.5), "{look:?}");
             }
         }
+    }
+
+    /// Only the pet's own drawing is shaded.
+    #[test]
+    fn no_page_draws_a_gradient() {
+        let ui = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui");
+        for file in std::fs::read_dir(ui).unwrap().map(|f| f.unwrap().path()) {
+            let words = std::fs::read_to_string(&file).unwrap_or_default();
+            assert!(!words.contains(".gradient("), "{file:?}");
+        }
+    }
+
+    #[test]
+    fn the_first_look_is_plain_grey_by_night_with_clear_surfaces() {
+        let p = palette(Look { mode: Mode::Dark, ..Look::default() });
+        for c in [p.base, p.surface, p.theirs, p.room] {
+            assert!(c.r.abs_diff(c.b) <= 10, "{c:?}");
+        }
+        assert!(Color::contrast_ratio(p.surface, p.base) >= 1.15);
     }
 
     #[test]
@@ -303,6 +371,22 @@ mod tests {
                 let got = Color::contrast_ratio(c, p.surface);
                 assert!(got >= least, "{look:?} {name}: {got}");
             }
+        }
+    }
+
+    #[test]
+    fn groups_and_fields_stand_out_from_the_page() {
+        for look in looks() {
+            let p = palette(look);
+            assert!(Color::contrast_ratio(p.surface, p.base) >= 1.05, "{look:?} {:?} {:?}", p.surface, p.base);
+        }
+    }
+
+    /// Min shades the controls of these styles by their id.
+    #[test]
+    fn shaded_styles_wear_flat_controls() {
+        for look in looks().filter(|l| flattened(l.style).is_some()) {
+            assert_eq!(tokens(look).0.style_id, FLAT, "{look:?}");
         }
     }
 

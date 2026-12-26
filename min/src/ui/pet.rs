@@ -13,9 +13,11 @@ use min_ui::prelude::*;
 
 use crate::api::{kinds, Care, Change, Chat, ChatStatus, Clock, Device, MessageKind, Mood, PetBrain, PetEvent, Species, Uid};
 use crate::pet::acts::Move;
+use crate::pet::alone;
 use crate::pet::art::{self, Affine, Pen};
 use crate::pet::chat_mood::{self, ChatMood, ChatWatch, Felt};
 use crate::pet::keeper::{Names, PetKeeper};
+use crate::pet::mochi::{Clip, Player};
 use crate::pet::motion::{Face, Motion, Part};
 use crate::pet::notes::{self, Hidden, HiddenNote, Notes, MAX_TEXT};
 use crate::pet::speaker::{Heard, Speaker, Spoken, Turns, PAGE_LIMIT_MS};
@@ -27,6 +29,7 @@ use crate::pet::voice::{self, Anim, By, Cue};
 use crate::pet::whims::{self, Prompted, Whims};
 use crate::pet::{Dice, Point};
 use crate::theme;
+use crate::ui::pet_talk::{PetTalk, Said};
 use crate::ui::pet_room::{self, Room};
 use crate::ui::{self, Sol};
 
@@ -118,6 +121,8 @@ struct Live {
     deps: Option<Deps>,
     keeper: Option<Arc<PetKeeper>>,
     motion: Motion,
+    /// The bunny's body in 3D, which follows what `motion` does.
+    mochi: Player,
     whims: Whims,
     dice: Dice,
     toys: Toys,
@@ -176,6 +181,10 @@ struct Me {
     word_sender: RefCell<Option<Sender<(u64, String)>>>,
     speaker: RefCell<Option<Arc<Mutex<Speaker>>>>,
     turns: Arc<Turns>,
+    talk: Rc<PetTalk>,
+    /// A person to add for the pet: the name and what they are.
+    who: Signal<String>,
+    tie: Signal<String>,
 
     naming: Signal<bool>,
     forgetting: Signal<bool>,
@@ -254,7 +263,7 @@ use min_ui::Sender;
 impl Me {
     fn new() -> Self {
         let live = Live {
-            deps: None, keeper: None, motion: Motion::new(Dice::fresh()), whims: Whims::new(Dice::fresh()), dice: Dice::fresh(),
+            deps: None, keeper: None, motion: Motion::new(Dice::fresh()), mochi: Player::default(), whims: Whims::new(Dice::fresh()), dice: Dice::fresh(),
             toys: Toys::default(), touch: Touch::default(), scene: Scene::default(), ticker: None, ticked: 0, waiting_tick: false, last_frame: None,
             pet: None, version: None, loaded_at: 0, care_seen: HashSet::new(), theirs_seen: None, notes: Notes::default(), names: Names::default(),
             contact: "your contact".into(), notices_chat: true, watch: ChatWatch::default(),
@@ -266,6 +275,7 @@ impl Me {
         Me {
             tick: Signal::new(0), changed: Signal::new(0), words: Signal::new((0, String::new())), words_seen: RefCell::default(),
             live: RefCell::new(live), offset: Signal::new(0.0), answers: RefCell::default(), word_sender: RefCell::default(), speaker: RefCell::new(None), turns: Arc::default(),
+            talk: Rc::new(PetTalk::new()), who: Signal::new(String::new()), tie: Signal::new(String::new()),
             naming: Signal::new(false), forgetting: Signal::new(false), also_keepsakes: Signal::new(false), hiding: Signal::new(false),
             showing_keepsakes: Signal::new(false), showing_opened: Signal::new(false),
             nick_me: Signal::new(String::new()), nick_contact: Signal::new(String::new()), note: Signal::new(String::new()),
@@ -282,6 +292,14 @@ impl Me {
 impl Live {
     fn deps(&self) -> Deps {
         self.deps.clone().expect("set by the view")
+    }
+    fn paired(&self) -> bool {
+        self.deps().chat.status().contact.is_some()
+    }
+    /// Keeps it on this device when there is nobody to share it with.
+    fn kept_care(&self, care: Care, species: Option<Species>, name: Option<&str>) -> crate::api::Result<PetEvent> {
+        let deps = self.deps();
+        alone::care(&*deps.chat, &*deps.clock, care, species, name)
     }
     fn now(&self) -> i64 {
         self.deps().clock.uptime()
@@ -308,6 +326,7 @@ impl Live {
         };
         let bubble = Bubble { text: text.into(), born: now, typed, held };
         self.motion.talk(bubble.typing_ms() as u32);
+        self.mochi.talk(bubble.typing_ms() as f32 / 1000.0);
         self.bubble = Some(bubble);
     }
 
@@ -321,10 +340,10 @@ impl Live {
         for i in 0..count {
             let spread = |d: &mut Dice| (d.unit() - 0.5) * width * 0.3;
             // Zzz rises beside the head, everything else from the middle.
-            let from = if bit == Bit::Sleep { (ground.0 + high * 0.3, ground.1 - high * 0.62) } else { (ground.0 + spread(&mut self.dice), ground.1 - high * 0.45) };
+            let from = if bit == Bit::Sleep { (ground.0 + high * 0.42, ground.1 - high * 0.8) } else { (ground.0 + spread(&mut self.dice), ground.1 - high * 0.45) };
             let to = (from.0 + spread(&mut self.dice), (from.1 - ground.1 * 0.75 * rise).max(14.0));
             let size = 8.0 + self.dice.unit() * 5.0;
-            self.floaters.push(Floater { bit, from, to, size, born: born + i as i64 * 120, life });
+            self.floaters.push(Floater { bit, from, to, size, born: born + i as i64 * if bit == Bit::Sleep { 450 } else { 120 }, life });
         }
     }
 
@@ -438,6 +457,8 @@ impl Me {
 
     /// Reads the pet, the notes and the names again.
     fn reload(self: &Rc<Self>, l: &mut Live) {
+        // What was done without a contact is told, and theirs is taken over.
+        alone::join_soon(l.deps().chat);
         let store = l.deps().chat.store();
         l.version = Some(store.version());
         l.loaded_at = l.now();
@@ -540,6 +561,19 @@ impl Me {
                 l.show(&words.1, true);
             }
         }
+        for said in self.talk.take() {
+            match said {
+                Said::Play(clip) => {
+                    // It plays while it thinks of the words and says them.
+                    l.mochi.ask(clip, 3.5);
+                    if let Some(a) = clip.like() {
+                        l.motion.play(Move::Anim(a));
+                    }
+                }
+                Said::Words(w, more) => l.show(&w, more),
+                Said::Nothing(w) => l.show(&w, false),
+            }
+        }
         let answers = std::mem::take(&mut *self.answers.borrow_mut());
         for (turn, usual, spoken) in answers {
             self.spoken(l, turn, usual, spoken);
@@ -589,6 +623,9 @@ impl Me {
                 l.motion.set_idle(idle);
                 l.idle_at = now + l.whims.idle_ms();
             }
+            let mood = if l.calm() { Mood::Calm } else { pet.mood(hour) };
+            let own = l.motion.playing().map_or_else(|| Clip::at_rest(l.motion.idling(), mood), Clip::for_move);
+            l.mochi.advance(seconds, own, l.motion.still);
         }
 
         if let Some((note, at)) = l.revealing.clone() {
@@ -749,9 +786,9 @@ impl Me {
         if l.care_seen.contains(&care) { Prompted::Touch } else { Prompted::First }
     }
 
-    /// Shares a care with the contact. False when it could not be.
+    /// Keeps a care, and shares it with the contact if there is one. False when it could not be.
     fn care(self: &Rc<Self>, l: &mut Live, care: Care) -> bool {
-        match l.deps().chat.care(care, None, None) {
+        match l.kept_care(care, None, None) {
             Ok(_) => {
                 self.reload(l);
                 true
@@ -766,7 +803,7 @@ impl Me {
     /// Petting by touch: shared, at most twice a minute.
     fn petted(self: &Rc<Self>, l: &mut Live) {
         let now = l.now();
-        if l.last_pet.is_some_and(|t| now - t <= PET_EVERY_MS) || blocked(&l.deps().chat.status()).is_some() {
+        if l.last_pet.is_some_and(|t| now - t <= PET_EVERY_MS) {
             return;
         }
         l.last_pet = Some(now);
@@ -814,7 +851,7 @@ impl Me {
         let mut l = self.live.borrow_mut();
         let species = Species::ALL[self.species.get().min(Species::ALL.len() - 1)];
         let name = clean_name(&self.adopt_name.get());
-        match l.deps().chat.care(Care::Adopt, Some(species), name.as_deref()) {
+        match l.kept_care(Care::Adopt, Some(species), name.as_deref()) {
             Ok(_) => {
                 self.reload(&mut l);
                 self.speak(&mut l, Cue::OpenedApp, By::Me);
@@ -900,7 +937,7 @@ impl Me {
             let l = &mut *guard;
             let now = l.now();
             let note = l.notes.for_me.is_some() && l.revealing.is_none();
-            let (ground, high) = pet_room::draw(c, &Room { species, pose: &l.motion.pose, scale, day, note, toys: &l.toys });
+            let (ground, high) = pet_room::draw(c, &Room { species, pose: &l.motion.pose, mochi: &l.mochi, scale, day, note, toys: &l.toys });
             l.scene = Scene { width: c.width, height: c.height, ground, high };
             for f in &l.floaters {
                 floater(c, f, now);
@@ -910,7 +947,7 @@ impl Me {
         .on_drag(move |x, y| drag.finger(x, y));
 
         let now = l.now();
-        let dots = l.asked.is_some_and(|(_, at)| now - at > DOTS_AFTER_MS) && l.deps().brain.ready();
+        let dots = self.talk.thinking() || (l.asked.is_some_and(|(_, at)| now - at > DOTS_AFTER_MS) && l.deps().brain.ready());
         let says = match &l.bubble {
             Some(b) => Some(b.shown(now)),
             None if dots => Some(".".repeat(if l.motion.still { 3 } else { (now / 300 % 3 + 1) as usize })),
@@ -934,6 +971,7 @@ impl Me {
             l.problem = None;
             me.naming.set(true);
         });
+        let paired = l.paired();
         let notices = self.on(|_, l| {
             let on = !l.notices_chat;
             match l.keeper.as_ref().map(|k| k.set_notices_chat(on)) {
@@ -946,7 +984,7 @@ impl Me {
         let items = (
             button("Names").ghost().on_click(names),
             button(note).ghost().on_click(notices),
-            button("Hide something").ghost().on_click(hide),
+            paired.then(|| button("Hide something").ghost().on_click(hide)),
             (keepsakes > 0).then(|| button(format!("Keepsakes ({keepsakes})")).ghost().on_click(move || kept.set(true))),
         );
         let mood = format!("{:?}", pet.mood(l.hour())).to_lowercase();
@@ -957,28 +995,28 @@ impl Me {
             if done { t.color(p.good) } else { t.muted() }
         };
         col((
-            row((col((title(pet.name.clone()).size(26.0), text(about(pet.born_at, l.date(), pet.streak)).size(13.0).muted())).grow(), menu("Menu", items))).gap(8.0),
+            row((title(pet.name.clone()).size(26.0).grow(), menu("Menu", items))).gap(8.0).align(Align::Center),
+            text(about(pet.born_at, l.date(), pet.streak)).size(13.0).muted(),
             row((text(level).size(13.0), bar(into as f32 / needs.max(1) as f32, p.accent, p.line).grow())).gap(10.0),
-            row((goal("Fed", pet.goals.fed), goal("Played", pet.goals.played), goal("Both of you", pet.goals.both))).gap(12.0),
+            row((goal("Fed", pet.goals.fed), goal("Played", pet.goals.played), paired.then(|| goal("Both of you", pet.goals.both)))).gap(12.0),
         ))
         .gap(4.0)
-        .pad_xy(16.0, 8.0)
+        .pad_xy(16.0, 14.0)
     }
 
-    fn panel(self: &Rc<Self>, l: &Live, pet: &PetState) -> View {
-        let why = blocked(&l.deps().chat.status());
-        let off = why.is_some();
+    fn panel(self: &Rc<Self>, sol: &Sol, l: &Live, pet: &PetState) -> View {
         let care = |care: Care| self.on(move |me, l| me.care_button(l, care));
+        let contact = l.deps().chat.status().contact.is_some().then(|| l.contact.clone());
         col((
+            self.talk.view(sol, pet, l.keeper.clone(), contact, l.hour()),
             row((meter("Full", 100u32.saturating_sub(pet.hunger)), meter("Happy", pet.happiness), meter("Energy", pet.energy), meter("Bond", pet.bond))).gap(12.0),
             row((
-                button("Feed").primary().disabled(off).on_click(care(Care::Feed)).grow(),
-                button("Play").disabled(off).on_click(care(Care::Play)).grow(),
-                button("Hug").disabled(off).on_click(care(Care::Hug)).grow(),
+                button("Feed").primary().on_click(care(Care::Feed)).grow(),
+                button("Play").on_click(care(Care::Play)).grow(),
+                button("Hug").on_click(care(Care::Hug)).grow(),
             ))
             .gap(10.0),
-            why.map(|w| text(w).size(13.0).muted().center()),
-            button(format!("Hide something for {}", l.contact)).ghost().disabled(off).on_click(self.on(|me, l| me.open_hiding(l))),
+            l.paired().then(|| button(format!("Hide something for {}", l.contact)).disabled(blocked(&l.deps().chat.status()).is_some()).on_click(self.on(|me, l| me.open_hiding(l)))),
         ))
         .gap(8.0)
         .pad_xy(16.0, 10.0)
@@ -1003,19 +1041,18 @@ impl Me {
                 if i == chosen { card.bg(p.line) } else { card }
             })
             .collect();
-        let why = blocked(&l.deps().chat.status());
         let name = clean_name(&self.adopt_name.get()).unwrap_or_else(|| format!("this {}", species_title(Species::ALL[chosen]).to_lowercase()));
         let me = self.clone();
         ui::page(
             sol,
             offset,
-            "Adopt a shared pet",
+            "Adopt a pet",
             (
-                text("You both feed it, play with it and hug it. Every bit of care earns points; it levels up and grows with them, and never dies.").muted(),
+                text("Feed it, play with it and hug it. Every bit of care earns points; it levels up and grows with them, and never dies.").muted(),
                 grid(3, cards).gap(8.0),
                 input(&self.adopt_name, "Name (you can change it later)"),
-                button(format!("Adopt {name}")).primary().disabled(why.is_some()).on_click(move || me.adopt()),
-                why.map(|w| col((text("Connect with a contact first."), text(w).size(13.0).muted())).gap(4.0)),
+                button(format!("Adopt {name}")).primary().on_click(move || me.adopt()),
+                (!l.paired()).then(|| text("It lives on this device. Once you are paired with a contact, you both look after it.").size(13.0).muted()),
                 l.problem.clone().map(|w| text(w).color(p.danger)),
             ),
         )
@@ -1078,6 +1115,7 @@ impl Me {
             let forget = self.on(|me, l| match l.keeper.as_ref().map(|k| k.forget_everything()) {
                 Some(Ok(())) => {
                     l.recent.clear();
+                    me.talk.forget();
                     if let Some(s) = me.speaker.borrow().as_ref() {
                         // A line being written keeps its own list; it goes with the next one.
                         if let Ok(mut s) = s.try_lock() {
@@ -1108,9 +1146,9 @@ impl Me {
             let names = Names { me: clean_name(&me.nick_me.get()), contact: clean_name(&me.nick_contact.get()) };
             match l.keeper.as_ref().map(|k| k.set_names(names)) {
                 Some(Ok(())) => {
-                    // A new name for the pet is shared with the contact.
+                    // A new name for the pet is shared with the contact, if there is one.
                     if let Some(new) = clean_name(&me.pet_name.get()).filter(|n| *n != l.name()) {
-                        if let Err(f) = l.deps().chat.care(Care::Rename, None, Some(&new)) {
+                        if let Err(f) = l.kept_care(Care::Rename, None, Some(&new)) {
                             l.problem = Some(f.to_string());
                             return;
                         }
@@ -1126,16 +1164,49 @@ impl Me {
             &self.naming,
             (
                 title("Names").size(20.0),
-                col((text("Its name, for you both").size(13.0), input(&self.pet_name, "Name"))).gap(4.0),
+                col((text(if l.paired() { "Its name, for you both" } else { "Its name" }).size(13.0), input(&self.pet_name, "Name"))).gap(4.0),
                 title(format!("What {pet} calls you")).size(17.0),
                 text("Optional. Kept in your vault on this device only.").size(14.0).muted(),
                 col((text("Your nickname").size(13.0), input(&self.nick_me, "Your nickname"))).gap(4.0),
                 col((text("Their nickname").size(13.0), input(&self.nick_contact, "Their nickname"))).gap(4.0),
                 row((button("Close").on_click(move || close.set(false)).grow(), button("Save").primary().on_click(save).grow())).gap(10.0),
+                self.people(l, pet),
                 button("Forget everything").ghost().on_click(move || forgetting.set(true)),
                 problem,
             ),
         )
+    }
+
+    /// The people the pet knows of: it hears all of their names in every talk.
+    fn people(self: &Rc<Self>, l: &Live, pet: &str) -> View {
+        let known = l.keeper.as_ref().and_then(|k| k.diary().ok()).unwrap_or_default().people;
+        let lines: Vec<View> = known
+            .into_iter()
+            .map(|(name, tie)| {
+                let words = if tie.is_empty() { name.clone() } else { format!("{name}, {tie}") };
+                let forget = self.on(move |_, l| {
+                    let _ = l.keeper.as_ref().map(|k| k.with_diary(|d| d.forget(&name)));
+                });
+                row((text(words).grow(), button("Remove").ghost().on_click(forget))).gap(8.0)
+            })
+            .collect();
+        let add = self.on(|me, l| {
+            let added = l.keeper.as_ref().map(|k| k.with_diary(|d| d.know(&me.who.get(), &me.tie.get())));
+            match added {
+                Some(Ok(true)) => {
+                    me.who.set(String::new());
+                    me.tie.set(String::new());
+                }
+                Some(Ok(false)) => toast(format!("Give a name. {} people at most.", crate::pet::diary::PEOPLE)),
+                _ => toast("Couldn't save that. Lock and unlock, then try again."),
+            }
+        });
+        col((
+            title(format!("People {pet} knows of")).size(17.0),
+            col(lines).gap(4.0),
+            row((input(&self.who, "Name").grow(), input(&self.tie, "Friend, sister…").grow(), button("Add").on_click(add))).gap(8.0),
+        ))
+        .gap(8.0)
     }
 
     fn hide_dialog(self: &Rc<Self>, l: &Live, pet: &str) -> View {
@@ -1264,7 +1335,7 @@ impl PetPage {
                 let page = me.adopting(sol, l, &me.offset);
                 col(page).grow()
             }
-            Some(pet) => col((me.header(l, &pet), me.room(l, &pet), me.panel(l, &pet), me.dialogs(l))).grow().max_width(640.0),
+            Some(pet) => col((me.header(l, &pet), me.room(l, &pet), me.panel(sol, l, &pet), me.dialogs(l))).grow().max_width(640.0),
         }
     }
 }
@@ -1327,11 +1398,23 @@ mod tests {
         }
     }
 
+    /// Adopted, named, fed and played with while nobody is paired.
     #[test]
-    fn without_a_contact_nothing_can_be_adopted() {
+    fn it_lives_without_a_contact() {
         let w = world("pet-alone", false);
         w.adopt(0);
-        assert!(w.live().pet.is_none() && w.events().is_empty());
+        assert_eq!(w.live().pet.as_ref().map(|p| p.name.clone()), Some("Mochi".into()));
+        for care in [Care::Feed, Care::Play, Care::Hug] {
+            w.pass(100);
+            let me = &w.page.me;
+            me.care_button(&mut me.live.borrow_mut(), care);
+        }
+        w.pass(100);
+        w.live().kept_care(Care::Rename, None, Some("Kiwi")).unwrap();
+        w.draw();
+        assert_eq!(w.live().name(), "Kiwi");
+        assert_eq!(w.events(), [Care::Adopt, Care::Feed, Care::Play, Care::Hug, Care::Rename]);
+        assert!(w.chat.store().outbox().unwrap().is_empty());
     }
 
     #[test]

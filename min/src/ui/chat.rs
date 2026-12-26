@@ -257,6 +257,7 @@ fn load(store: &dyn Store, limit: usize, today: NaiveDate) -> Result<Loaded> {
 pub struct ChatPage {
     state: Rc<State>,
     media: Media,
+    talk: crate::ui::talk::Talk,
     presence: Presence,
     loaded: RefCell<Option<Rc<Loaded>>>,
     /// Number of the last drawing, and of the last one that had the end of the list on screen.
@@ -297,6 +298,7 @@ impl ChatPage {
                 last_touch: Cell::new(None),
             }),
             media: Media::new(sol),
+            talk: crate::ui::talk::Talk::new(),
             presence: Presence::new(),
             loaded: RefCell::new(None),
             frame: Cell::new(1),
@@ -358,20 +360,14 @@ impl ChatPage {
         choices.push((if status.contact.is_some() { "Safety number" } else { "Pair" }, go(Page::Pair)));
         let (back, open) = (sol.clone(), self.state.menu.clone());
         let back = col(icon(icons::BACK).size(20.0).color(p.on_room)).center().align(Align::Center).width(36.0).height(44.0).alt("Back").tooltip("Back").on_click(move || back.back());
-        let more = kit::ring(icons::MORE, "More").on_click(move || open.set(true));
+        let more = crate::ui::ring_on(icons::MORE, "More", (p.on_room, p.room), move || open.set(true));
         let call = can_write(status).then(|| {
             let sol = sol.clone();
-            kit::ring(icons::CALL, "Call").on_click(move || start_call(&sol))
-        });
-        // The conversation's ground rises behind the name and leaves a bay for the buttons.
-        let bay = if call.is_some() { 108.0 } else { 62.0 };
-        let shape = canvas(move |c| {
-            let (w, h, x) = (c.width, c.height, c.width - bay);
-            c.path(format!("M0 {k}V26Q0 0 26 0H{a}Q{x} 0 {x} 24V28Q{x} 52 {b} 52H{e}Q{w} 52 {w} 70V{k}Q{w} {h} {e} {h}H18Q0 {h} 0 {k}Z", a = x - 24.0, b = x + 24.0, e = w - 18.0, k = h - 18.0).as_str(), p.room);
+            crate::ui::ring_on(icons::CALL, "Call", (p.on_room, p.room), move || start_call(&sol))
         });
         let buttons = row((call, more)).gap(6.0).height(44.0);
-        let line = row((back, who.grow(), buttons)).gap(6.0).pad_xy(8.0, 6.0).align(Align::Start);
-        col((stack((shape.height(92.0), line)).height(92.0), kit::sheet(&self.state.menu, choices)))
+        let line = row((back, who.grow(), buttons)).gap(6.0).pad_xy(8.0, 6.0).align(Align::Center).bg(p.room).radius(0.0).to_edges();
+        col((line, kit::sheet(&self.state.menu, choices))).gap(0.0)
     }
 
     fn banners(&self, sol: &Sol, status: &ChatStatus, loaded: &Loaded) -> Vec<View> {
@@ -520,7 +516,15 @@ impl ChatPage {
         let (disc, mark) = if p.flat && !p.dark { (p.surface, p.accent) } else { (p.accent, p.on_accent) };
         let big = |path: &str, name: &str| col(icon(path).size(22.0).color(mark)).center().align(Align::Center).width(48.0).height(48.0).radius(24.0).bg(disc).alt(name).tooltip(name).disabled(!enabled);
         let (media, s) = (self.media.clone(), sol.clone());
-        let mic = round(icons::MIC, "Record a voice message").on_click(move || media.start_recording(&s));
+        let into = draft.clone();
+        let mic = self.talk.microphone(sol, enabled, move || media.start_recording(&s), move |words| {
+            into.update(|d| {
+                if !d.is_empty() && !d.ends_with(char::is_whitespace) {
+                    d.push(' ');
+                }
+                d.push_str(&words);
+            })
+        });
         let panel = self.state.panel.clone();
         let open = |which: Panel| {
             let panel = panel.clone();
@@ -533,7 +537,12 @@ impl ChatPage {
             big(icons::SEND, "Send").on_click(send)
         };
         let split = col(()).width(1.0).height(22.0).bg(p.line);
-        let field = row((mic, split, input(&draft, hint).ghost().on_submit(enter).disabled(!enabled).grow(), emoji)).gap(2.0).pad_xy(6.0, 0.0).height(48.0).radius(24.0).bg(if p.flat && p.dark { p.theirs } else { p.surface });
+        if let Some(orb) = self.talk.orb(sol) {
+            // The same row with the same microphone, so that the finger on it is still felt.
+            let held = stack((orb, row((mic, spacer())).pad_xy(6.0, 0.0).height(48.0)));
+            return col((row((held.grow(), last)).gap(8.0), None::<View>)).gap(8.0).pad_xy(12.0, 10.0);
+        }
+        let field = row((mic, split, input(&draft, hint).ghost().on_submit(enter).disabled(!enabled).grow(), emoji)).gap(2.0).pad_xy(6.0, 0.0).height(48.0).radius(if p.flat { 24.0 } else { p.radius }).bg(if p.flat && p.dark { p.theirs } else { p.surface });
         let bar = row((field.grow(), last)).gap(8.0);
         let tray = |inside: View| col(inside).padding(12.0).radius(24.0).bg(p.surface);
         let shown = match self.state.panel.get() {
@@ -697,11 +706,11 @@ impl ChatPage {
         ))
         .gap(6.0)
         .bg(p.room)
-        .corners(18.0, 18.0, 0.0, 0.0)
+        .radius(0.0)
         .to_edges()
         .grow();
         let page = col((self.header(sol, &status), inside))
-        .gap(6.0)
+        .gap(0.0)
         .max_width(720.0);
         // Under the tabs only a few kinds of view are held to the window's height, `pages` among them.
         // Without it the whole column would grow past the screen and take the field with it.

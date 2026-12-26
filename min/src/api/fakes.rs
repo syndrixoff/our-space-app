@@ -1077,7 +1077,7 @@ pub mod tests {
     #[test]
     fn a_microphone_is_heard_only_while_recording() {
         let mic = SilentAudio::default();
-        let p = Packet { opus: vec![1], level: 0.5 };
+        let p = Packet { opus: vec![1], level: 0.5, bands: [0.0; BANDS] };
         assert!(!mic.hear(p.clone()));
         let n = Arc::new(AtomicI32::new(0));
         let m = n.clone();

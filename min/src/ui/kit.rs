@@ -48,32 +48,38 @@ pub fn clip(words: &str, most: usize) -> String {
     format!("{}…", kept.trim_end())
 }
 
-/// The picture of someone: the first letter of their name in a circle.
+/// The picture of someone: the first letter of their name in a circle of one plain colour.
 pub fn avatar(name: &str, size: f32) -> View {
-    let grounds = [(0x7C6CF0, 0x4F3FC4), (0xE8739A, 0xB43A68), (0x3FA7A0, 0x1F6F75), (0xE59A4F, 0xA85F1C), (0x5C93E8, 0x2D5DB8), (0xA873DC, 0x7038A8)];
-    let (top, bottom) = grounds[name.chars().map(|c| c as usize).sum::<usize>() % grounds.len()];
+    let grounds = [0x5B4BCB, 0xB43A68, 0x1F6F75, 0xA85F1C, 0x2D5DB8, 0x7038A8];
+    let ground = Color::hex(grounds[name.chars().map(|c| c as usize).sum::<usize>() % grounds.len()]);
     let letter: String = name.chars().find(|c| c.is_alphanumeric()).map_or_else(|| "?".into(), |c| c.to_uppercase().collect());
-    col(text(letter).size(size * 0.42).bold().color(Color::WHITE).center()).center().width(size).height(size).radius(size * 0.5).gradient(Color::hex(top), Color::hex(bottom))
+    col(text(letter).size(size * 0.42).bold().color(Color::WHITE).center()).center().width(size).height(size).radius(size * 0.5).bg(ground)
 }
 
 /// An icon on a soft circle of its colour, for the rows that are not a person.
 pub fn tile(path: &str, ground: Color, size: f32) -> View {
     let p = theme::now();
-    let soft = p.base.lerp(ground, if p.dark { 0.32 } else { 0.14 });
-    let ink = theme::readable(ground, soft, 3.0);
+    // By night from the row it stands on; on a coloured page (Retro) from white.
+    let soft = if p.dark { p.surface.lerp(ground, 0.24) } else if p.base.relative_luminance() < 0.7 { Color::WHITE.lerp(ground, 0.14) } else { p.base.lerp(ground, 0.14) };
+    let ink = theme::readable(ground, soft, 4.5);
     col(icon(path).size(size * 0.5).color(ink)).center().align(Align::Center).width(size).height(size).radius(size * 0.5).bg(soft)
 }
 
-/// A button that is only an icon, for the bar at the top. `name` is read out and shown on hover.
-pub fn round(path: &str, name: &str) -> View {
-    col(icon(path).size(20.0).color(theme::now().text)).center().align(Align::Center).width(40.0).height(40.0).radius(20.0).alt(name).tooltip(name)
+/// The picture of a round button: an icon in a thin circle. `ui::ring` makes it a button.
+pub fn ring(path: &str, ink: Color, ground: Color) -> View {
+    let edge = ground.lerp(ink, 0.55);
+    let around = canvas(move |c| c.stroke(format!("M{r} 1a{k} {k} 0 1 1 0 {d}a{k} {k} 0 1 1 0-{d}z", r = 20.0, k = 19.0, d = 38.0).as_str(), 1.3, edge));
+    stack((around.width(40.0).height(40.0), col(icon(path).size(20.0).color(ink)).center().align(Align::Center).width(40.0).height(40.0))).width(40.0).height(40.0)
 }
 
-/// The same with a thin circle around it.
-pub fn ring(path: &str, name: &str) -> View {
-    let ink = theme::now().text;
-    let around = canvas(move |c| c.stroke(format!("M{r} 1a{k} {k} 0 1 1 0 {d}a{k} {k} 0 1 1 0-{d}z", r = 20.0, k = 19.0, d = 38.0).as_str(), 1.3, Color { a: 150, ..ink }));
-    stack((around.width(40.0).height(40.0), round(path, name))).width(40.0).height(40.0)
+/// The main button of a form. Until it is `ready` it is a quiet flat field with words that can still
+/// be read, as a faded accent cannot.
+pub fn main_button(name: &str, ready: bool, busy: bool, act: impl Fn() + 'static) -> View {
+    if ready {
+        return button(name).primary().busy(busy).height(44.0).on_click(act);
+    }
+    let p = theme::now();
+    col(text(name.to_string()).medium().color(theme::readable(p.muted, p.line, 4.5)).center()).center().height(44.0).radius(p.radius.min(22.0)).bg(p.line)
 }
 
 /// The top of a page that stands alone: a rounded panel in the accent colour with a mark and a title.
@@ -155,6 +161,21 @@ pub fn hue(of: u32) -> Color {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Pixels far from the button's ground, which only the words draw.
+    #[test]
+    fn a_main_button_that_is_not_ready_can_still_be_read() {
+        use crate::theme::{Look, Mode, STYLES};
+        for (style, _) in STYLES {
+            for mode in [Mode::Light, Mode::Dark] {
+                let look = Look { style, mode, accent: 0 };
+                let (pixels, w, h) = App::new("t").size(200.0, 60.0).theme(theme::wear(look)).render(|| col(main_button("Open", false, false, || ())), 1.0);
+                let ground = theme::now().line;
+                let best = pixels[w * 4..w * h.min(40)].iter().map(|p| Color::contrast_ratio(Color::hex(p & 0xFFFFFF), ground)).fold(0.0, f32::max);
+                assert!(best >= 4.0, "{look:?}: {best}");
+            }
+        }
+    }
 
     #[test]
     fn long_and_many_line_words_stay_on_one_line() {

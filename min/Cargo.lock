@@ -1886,6 +1886,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "enum-primitive-derive"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ba7795da175654fe16979af73f81f26a8ea27638d8d9823d317016888a63dc4c"
+dependencies = [
+ "num-traits",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "enum_dispatch"
 version = "0.3.13"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3647,6 +3658,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "min-render-3d"
+version = "0.1.0-alpha"
+
+[[package]]
 name = "min-render-soft"
 version = "0.1.0-alpha"
 dependencies = [
@@ -3692,8 +3707,10 @@ version = "0.1.0-alpha"
 name = "min-system"
 version = "0.1.0-alpha"
 dependencies = [
+ "futures",
  "jni",
  "notify-rust",
+ "pulseaudio",
  "rfd",
  "tray-icon",
  "zbus",
@@ -4904,6 +4921,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "pulseaudio"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9ba79a4c6904c987cc31fa50e9b750539404511c2dbd9ce95e5e58444177a21e"
+dependencies = [
+ "bitflags 2.13.2",
+ "byteorder",
+ "enum-primitive-derive",
+ "futures",
+ "log",
+ "mio",
+ "num-traits",
+ "thiserror 1.0.69",
+]
+
+[[package]]
 name = "pwd-grp"
 version = "1.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6060,6 +6093,7 @@ dependencies = [
  "getrandom 0.4.4",
  "jpeg-encoder",
  "libsignal-protocol",
+ "min-render-3d",
  "min-ui",
  "png",
  "rand 0.9.5",

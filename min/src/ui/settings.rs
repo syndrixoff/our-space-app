@@ -10,7 +10,7 @@ use crate::chat::live;
 use crate::map::{self, EMERGENCY};
 use crate::platform::{alerts, peek::{self, Peek}};
 use crate::theme::{self, Look, Mode};
-use crate::ai::ears::{self, Stand};
+use crate::ai::fetch::{Fetch, Stand};
 use crate::ui::kit::icons;
 use crate::ui::{self, kit, Page, Sol};
 
@@ -96,6 +96,7 @@ impl SettingsPage {
         let now = crate::ui::language::chosen(sol).map_or("Not chosen yet", |l| l.2);
         parts.push(section("Language", vec![leads(sol, now, "For voice features. Sol's own words are in English for now.", Page::Language)]));
         parts.push(voice_text(sol));
+        parts.push(pet_words(sol));
         parts.extend([alerts_text(), data(sol), lock(sol), section("About", vec![leads(sol, "About Sol", "Version, the people who made it, and the licence.", Page::About)])]);
         ui::page(sol, &self.offset, "Settings", parts)
     }
@@ -163,8 +164,11 @@ impl SettingsPage {
             .iter()
             .enumerate()
             .map(|(i, &(name, day, night))| {
-                let colour = Color::hex(if chosen.dark() { night } else { day });
-                let mark = (i == chosen.accent).then(|| icon(icons::CHECK).size(18.0).color(Color::WHITE));
+                // The first is the style's own, which is violet only in the flat one.
+                let own = i == 0 && chosen.style != theme::FLAT;
+                let colour = if own { theme::palette(Look { accent: 0, ..chosen }).accent } else { Color::hex(if chosen.dark() { night } else { day }) };
+                let name = if own { "Own" } else { name };
+                let mark = (i == chosen.accent).then(|| icon(icons::CHECK).size(18.0).color(theme::text_on(colour)));
                 col((
                     col(mark).center().align(Align::Center).width(44.0).height(44.0).radius(22.0).bg(colour),
                     text(name).size(12.0).color(theme::now().muted).center(),
@@ -208,7 +212,6 @@ impl SettingsPage {
 /// A small picture of a look: the page, two messages and a button, in its colours and shapes.
 fn preview(look: Look) -> View {
     let p = theme::palette(look);
-    let t = Theme::new(look.style, look.dark()).0;
     let name = theme::STYLES[look.style_index()].1;
     canvas(move |c| {
         let w = c.width;
@@ -216,16 +219,12 @@ fn preview(look: Look) -> View {
         c.text(14.0, 12.0, 17.0, p.on_room, name);
         c.text(14.0, 34.0, 12.0, p.room_muted, "Preview");
         let r = p.radius.min(16.0);
-        let edge = t.border_width.min(4.0);
         let mut bubble = |x: f32, y: f32, width: f32, fill: Color, ink: Color, words: &str| {
-            if edge > 0.0 {
-                c.rect(x - edge, y - edge, width + 2.0 * edge, 30.0 + 2.0 * edge, r + edge, p.line);
-            }
             c.rect(x, y, width, 30.0, r, fill);
-            c.text(x + 12.0, y + 7.0, 13.0, ink, words);
+            c.text(x + 12.0, y + 6.0, 13.0, ink, words);
         };
-        bubble(14.0, 62.0, 132.0, p.theirs, p.on_theirs, "See you at six?");
-        bubble(w - 114.0, 102.0, 100.0, p.mine, p.on_mine, "Yes, sure");
+        bubble(14.0, 62.0, 114.0, p.theirs, p.on_theirs, "See you at six?");
+        bubble(w - 94.0, 102.0, 80.0, p.mine, p.on_mine, "Yes, sure");
     })
     .height(150.0)
     .alt("Preview of the chosen look")
@@ -241,39 +240,47 @@ fn alerts_text() -> View {
 
 /// The model that writes down what voice messages say.
 fn voice_text(sol: &Sol) -> View {
-    let (get, remove, wake) = (sol.ears.clone(), sol.ears.clone(), sol.woken.sender());
+    let ears = sol.ears.clone();
+    let about = "The Whisper model writes them down on this device; nothing is sent anywhere.";
+    let ready = "Ready. Tap \"Show words\" under a voice message, or hold the microphone while you talk. It listens for the language you chose, and can be wrong: least often in English, more often in Indian languages.";
+    model(sol, "Voice messages as text", about, ready, &sol.ears.files, move || ears.remove())
+}
+
+/// The model with which the pet talks.
+fn pet_words(sol: &Sol) -> View {
+    let mind = sol.mind.clone();
+    let about = "A small language model of its own lets the pet answer you and choose its animations, on this device; nothing is sent anywhere.";
+    model(sol, "Talking with the pet", about, "Ready. Open the pet's house and say something. It can be wrong, and it is no help in an emergency.", &sol.mind.files, move || mind.remove())
+}
+
+/// Getting and removing one of the models that run on this device.
+fn model(sol: &Sol, name: &str, about: &str, ready: &str, files: &Fetch, remove: impl Fn() + Clone + 'static) -> View {
+    let (get, wake) = (files.clone(), sol.woken.sender());
     let start = move || {
         let wake = wake.clone();
         get.get(move || wake.send(()));
     };
     let again = sol.woken.clone();
     let remove = move || {
-        remove.remove();
+        remove();
         again.set(());
     };
-    let size = ears::megabytes();
-    let below = match sol.ears.stand() {
-        Stand::Missing => col((
-            text(format!("The Whisper model writes them down on this device; nothing is sent anywhere. Downloading it takes {size} MB, best on Wi-Fi.")).muted(),
-            button(format!("Download {size} MB")).primary().on_click(start),
-        )),
+    let size = files.megabytes();
+    let below = match files.stand() {
+        Stand::Missing => col((text(format!("{about} Downloading it takes {size} MB, best on Wi-Fi.")).muted(), button(format!("Download {size} MB")).primary().on_click(start))),
         Stand::Getting(done) => col((
             text(format!("Downloading… {done}%. Sol must stay connected; it goes on where it stopped.")).muted(),
             progress(f32::from(done) / 100.0),
             button("Cancel").on_click(remove),
         )),
         Stand::Stopped(why) => col((text(format!("The download stopped. {why}")).color(theme::now().warn), row((button("Go on").primary().grow().on_click(start), button("Remove").grow().on_click(remove))).gap(8.0))),
-        Stand::Ready => col((
-            text("Ready. Tap \"Show words\" under a voice message. It listens for the language you chose, and can be wrong: least often in English, more often in Indian languages.").muted(),
-            button(format!("Remove, frees {size} MB")).on_click(remove),
-        )),
+        Stand::Ready => col((text(ready).muted(), button(format!("Remove, frees {size} MB")).on_click(remove))),
     };
-    section("Voice messages as text", vec![below.gap(12.0)])
+    section(name, vec![below.gap(12.0)])
 }
 
 fn data(sol: &Sol) -> View {
-    section("Welcome and history", vec![
-        leads(sol, "Welcome", "What plays when you first open your space.", Page::WelcomeClip),
+    section("History", vec![
         leads(sol, "Import a chat", "From WhatsApp or Instagram, each message at its own time.", Page::Import),
         leads(sol, "Back up or restore", "One encrypted file that you can keep anywhere.", Page::Backup),
     ])

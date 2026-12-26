@@ -608,6 +608,21 @@ mod tests {
 
     #[test]
     fn without_a_contact_or_sound_no_call_starts() {
+        struct NoSound;
+        impl crate::api::Audio for NoSound {
+            fn permit(&self) -> crate::api::Permit {
+                crate::api::Permit::Absent
+            }
+            fn ask(&self, done: crate::api::Answer) {
+                done(false)
+            }
+            fn record(&self, _: Box<dyn FnMut(crate::api::Packet) + Send>) -> Result<crate::api::Stop> {
+                Err(Fault::Other("none".into()))
+            }
+            fn speaker(&self, _: bool) -> Result<Box<dyn crate::api::Speaker>> {
+                Err(Fault::Other("none".into()))
+            }
+        }
         let parts = fakes::parts(std::env::temp_dir());
         let chat: Arc<dyn Chat> = Arc::new(MemoryChat::new(Arc::new(MemoryStore::default()), parts.clock.clone()));
         let calls = Calls::new(&parts, chat);
@@ -615,7 +630,7 @@ mod tests {
         assert_eq!(calls.state(), CallState::Idle);
 
         let mut silent = fakes::parts(std::env::temp_dir());
-        silent.audio = Arc::new(crate::platform::phone::Sound);
+        silent.audio = Arc::new(NoSound);
         let chat: Arc<dyn Chat> = Arc::new(MemoryChat::with_contact(Arc::new(MemoryStore::default()), silent.clock.clone(), "Ann"));
         let calls = Calls::new(&silent, chat);
         assert!(matches!(calls.start(), Err(Fault::Missing(_))));

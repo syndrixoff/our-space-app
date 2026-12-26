@@ -214,7 +214,7 @@ impl VanishPage {
             None => format!("Never saved: not on this device, not on {name}'s. Your pet can't read it."),
         };
         let back = sol.clone();
-        let head = row((kit::ring(icons::BACK, "Back").on_click(move || back.back()), heading("Vanishing messages"))).gap(12.0);
+        let head = row((crate::ui::ring(icons::BACK, "Back", move || back.back()), heading("Vanishing messages"))).gap(12.0);
         let list = if messages.is_empty() {
             vec![col(text(format!("Say something.\nIt's gone {} after it's read.", choice_name(self.seconds()))).muted().center()).pad_xy(0.0, 60.0)]
         } else {
@@ -241,7 +241,7 @@ impl VanishPage {
         .gap(2.0)
         .pad_xy(6.0, 0.0)
         .height(48.0)
-        .radius(24.0)
+        .radius(if p.flat { 24.0 } else { p.radius })
         .bg(p.surface);
         let send = col(icon(icons::SEND).size(22.0).color(p.on_accent)).center().align(Align::Center).width(48.0).height(48.0).radius(24.0).bg(p.accent).alt("Send").tooltip("Send").disabled(!able || self.draft.get().trim().is_empty()).on_click(send);
         let composer = row((field.grow(), send)).gap(8.0);

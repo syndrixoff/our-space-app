@@ -21,8 +21,8 @@ const CODE_SIDE: f32 = 280.0;
 
 /// A page that scrolls, like `ui::page`, with its own way back: `None` shows no button.
 pub(crate) fn frame(offset: &Signal<f32>, name: &str, back: Option<Box<dyn Fn()>>, children: impl min_ui::IntoViews) -> View {
-    let back = back.map(|f| button("Back").ghost().on_click(f));
-    scroll(offset, col((row((back, title(name))).gap(8.0), col(children).gap(12.0))).gap(16.0).padding(20.0).max_width(640.0)).grow()
+    let back = back.map(|f| ui::ring(ui::kit::icons::BACK, "Back", f));
+    scroll(offset, col((row((back, title(name))).gap(12.0), col(children).gap(12.0))).gap(18.0).pad_xy(18.0, 14.0).max_width(640.0)).grow()
 }
 
 pub struct PairPage {
@@ -351,7 +351,7 @@ impl PairPage {
             None => row((spinner(), text("Working out the number...").grow())).gap(12.0),
             Some(Err(why)) => text(why).color(theme::now().danger),
             Some(Ok(n)) => {
-                let line = |g: Vec<String>| row(each(g, |five| text(five).size(20.0).medium().width(80.0))).gap(12.0).justify(Justify::Center);
+                let line = |g: Vec<String>| row(each(g, |five| text(five).size(20.0).medium().center().width(80.0))).gap(12.0).justify(Justify::Center);
                 card((label("Your safety number"), col(each(groups(&n), line)).gap(8.0))).gap(10.0)
             }
         }

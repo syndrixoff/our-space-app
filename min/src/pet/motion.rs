@@ -309,7 +309,6 @@ impl Motion {
     pub fn in_rare_moment(&self) -> bool {
         matches!(self.act, Some(Move::Rare(_)))
     }
-    #[cfg(test)]
     pub fn idling(&self) -> Option<Idle> {
         self.idle
     }

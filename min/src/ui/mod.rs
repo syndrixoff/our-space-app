@@ -14,6 +14,7 @@
 
 pub mod activate;
 pub mod backup;
+pub mod buddy;
 pub mod call;
 pub mod chat;
 pub mod chat_format;
@@ -30,12 +31,13 @@ pub mod media;
 pub mod pair;
 pub mod pet;
 pub mod pet_room;
+pub mod pet_talk;
 pub mod qr;
 pub mod settings;
 pub mod shared;
 pub mod sos;
+pub mod talk;
 pub mod vanish;
-pub mod welcome;
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -44,6 +46,7 @@ use std::sync::{Arc, Mutex};
 use min_ui::prelude::*;
 
 use crate::ai::ears::Ears;
+use crate::ai::mind::Mind;
 use crate::api::{CallState, Chat, ChatEvent, Parts, Result, Store};
 use crate::files::Prefs;
 use crate::guard::route::Away;
@@ -75,7 +78,6 @@ pub enum Page {
     Settings,
     ChangeCode,
     ChangePassphrase,
-    WelcomeClip,
     Import,
     Backup,
     About,
@@ -91,7 +93,7 @@ const TABS: [(&str, &str, &str); 4] = [
 ];
 
 impl Page {
-    pub const ALL: [Page; 22] = [Page::Chats, Page::Chat, Page::Vanish, Page::Pair, Page::Shared, Page::Dates, Page::Photos, Page::Letters, Page::Bucket, Page::ThisOrThat, Page::Moods, Page::Pet, Page::Map, Page::Me, Page::Settings, Page::ChangeCode, Page::ChangePassphrase, Page::WelcomeClip, Page::Import, Page::Backup, Page::About, Page::Language];
+    pub const ALL: [Page; 21] = [Page::Chats, Page::Chat, Page::Vanish, Page::Pair, Page::Shared, Page::Dates, Page::Photos, Page::Letters, Page::Bucket, Page::ThisOrThat, Page::Moods, Page::Pet, Page::Map, Page::Me, Page::Settings, Page::ChangeCode, Page::ChangePassphrase, Page::Import, Page::Backup, Page::About, Page::Language];
 
     pub fn path(self) -> &'static str {
         match self {
@@ -112,7 +114,6 @@ impl Page {
             Page::Settings => "/me/settings",
             Page::ChangeCode => "/me/settings/code",
             Page::ChangePassphrase => "/me/settings/passphrase",
-            Page::WelcomeClip => "/me/settings/welcome",
             Page::Import => "/me/settings/import",
             Page::Backup => "/me/settings/backup",
             Page::About => "/me/settings/about",
@@ -136,7 +137,6 @@ impl Page {
 struct Pages {
     language: language::LanguagePage,
     lock: lock::LockPage,
-    welcome: welcome::WelcomePage,
     activate: activate::ActivatePage,
     call: call::CallPage,
     chats: chats::ChatsPage,
@@ -147,6 +147,7 @@ struct Pages {
     shared: shared::SharedPage,
     letters: letters::LettersPage,
     pet: pet::PetPage,
+    buddy: buddy::Buddy,
     map: map::MapPage,
     settings: settings::SettingsPage,
     import: import::ImportPage,
@@ -163,6 +164,7 @@ pub struct Sol {
     pub session: Arc<Session>,
     /// Turns voice messages into words.
     pub ears: Ears,
+    pub mind: Mind,
     pub nav: Nav,
     pub look: Signal<Look>,
     pub call: Signal<CallState>,
@@ -170,8 +172,6 @@ pub struct Sol {
     pub draft: Signal<String>,
     /// Whether the code was typed since the last lock.
     unlocked: Signal<bool>,
-    /// The welcome is over (or not to be shown).
-    welcomed: Signal<bool>,
     /// Locks so far, so that a code answered late opens nothing.
     locks: Rc<Cell<u64>>,
     /// Whether a system window of our own is what took the person away.
@@ -186,16 +186,18 @@ pub struct Sol {
 impl Sol {
     pub fn new(parts: Parts) -> Self {
         let prefs = Arc::new(Prefs::open(parts.folder.join("settings.json")));
+        // The own welcome clip of an earlier version; nothing plays it any more.
+        let _ = std::fs::remove_file(parts.folder.join("w.bin"));
         Sol {
             guard: Arc::new(Guard::new(&parts, prefs.clone())),
             session: Arc::new(Session::new(&parts)),
             ears: Ears::new(parts.folder.join("models"), parts.transport.clone()),
+            mind: Mind::new(parts.folder.join("models"), parts.transport.clone()),
             nav: Nav::new(Page::Chats.path()),
             look: Signal::new(Look::load(&prefs)),
             call: Signal::new(CallState::Idle),
             draft: Signal::new(String::new()),
             unlocked: Signal::new(false),
-            welcomed: Signal::new(false),
             locks: Rc::default(),
             away: Rc::default(),
             pages: Rc::default(),
@@ -240,6 +242,9 @@ impl Sol {
             if tried.guessing {
                 lock::catch(&sol);
             }
+            if tried.silent {
+                min_ui::toast(sol.guard.why_not());
+            }
             done(tried.right);
         });
     }
@@ -273,10 +278,9 @@ impl Sol {
             calls.listen(Box::new(move |s| call.send(s)));
         }
     }
-    /// The welcome is over.
-    pub fn welcome_over(&self) {
-        self.welcomed.set(true);
-    }
+    /// Does nothing. Only src/tests/shots.rs still calls it; to be removed with that call.
+    #[cfg(test)]
+    pub fn welcome_over(&self) {}
     /// How often Sol was locked.
     pub fn locks(&self) -> u64 {
         self.locks.get()
@@ -312,6 +316,7 @@ impl Sol {
     /// Quick lock: back to the code at once.
     pub fn lock(&self) {
         self.locks.set(self.locks.get() + 1);
+        self.mind.close();
         self.session.quick_lock();
         self.unlocked.set(false);
         *self.pages.borrow_mut() = None;
@@ -320,9 +325,9 @@ impl Sol {
     /// Full lock: the passphrase is needed too.
     pub fn lock_fully(&self) {
         min_ui::stop_keep_running();
+        self.mind.close();
         self.session.lock_fully();
         self.draft.set(String::new());
-        self.welcomed.set(false);
         self.call.set(CallState::Idle);
         self.lock();
     }
@@ -356,7 +361,6 @@ impl Sol {
             code_set: self.guard.code.is_set(),
             unlocked: self.unlocked.get(),
             vault: self.session.vault(),
-            welcomed: self.welcomed.get() || !welcome::plays(self),
             activation: self.store().map_or(activation::Need::Fine, |s| activation::need(&*s)),
             in_call: self.call.get() != CallState::Idle,
         })
@@ -368,7 +372,6 @@ impl Sol {
             let p = Rc::new(Pages {
                 language: language::LanguagePage::new(self),
                 lock: lock::LockPage::new(self),
-                welcome: welcome::WelcomePage::new(self),
                 activate: activate::ActivatePage::new(self),
                 call: call::CallPage::new(self),
                 chats: chats::ChatsPage::new(self),
@@ -379,6 +382,7 @@ impl Sol {
                 shared: shared::SharedPage::new(self),
                 letters: letters::LettersPage::new(self),
                 pet: pet::PetPage::new(self),
+                buddy: buddy::Buddy::new(),
                 map: map::MapPage::new(self),
                 settings: settings::SettingsPage::new(self),
                 import: import::ImportPage::new(self),
@@ -405,7 +409,6 @@ impl Sol {
             Screen::Setup => p.lock.setup(self),
             Screen::MakePassphrase => p.lock.make_passphrase(self),
             Screen::Unlock => p.lock.unlock(self),
-            Screen::Welcome => p.welcome.view(self),
             Screen::Activate => p.activate.view(self),
             Screen::Call => p.call.view(self),
             Screen::Home => {
@@ -413,6 +416,9 @@ impl Sol {
                 // What a page started is stopped when another one shows.
                 if page != Page::Pair {
                     p.pair.leave();
+                }
+                if page != Page::Pet {
+                    self.mind.close();
                 }
                 if page != Page::Import {
                     p.import.leave();
@@ -434,7 +440,6 @@ impl Sol {
                     Page::Settings | Page::About => p.settings.view(self, page),
                     Page::ChangeCode => p.lock.change_code(self),
                     Page::ChangePassphrase => p.lock.change_passphrase(self),
-                    Page::WelcomeClip => p.welcome.choose(self),
                     Page::Import => p.import.view(self),
                     Page::Backup => p.backup.view(self),
                     Page::Language => {
@@ -442,7 +447,11 @@ impl Sol {
                         p.language.view(self, "Save", move || sol.back())
                     }
                 };
-                if page.full() { inside } else { nav_bar(&self.nav, TABS, inside) }
+                let whole = if page.full() { inside } else { nav_bar(&self.nav, TABS, inside) };
+                match p.buddy.over(self, page) {
+                    Some(buddy) => stack((whole, buddy)),
+                    None => whole,
+                }
             }
         }
     }
@@ -450,11 +459,23 @@ impl Sol {
 
 // ---------------------------------------------------------------- pieces for all pages
 
+/// A round button with a thin circle that does `act`. The area that takes the tap lies on top.
+pub fn ring(path: &str, name: &str, act: impl Fn() + 'static) -> View {
+    let p = theme::now();
+    ring_on(path, name, (p.text, p.base), act)
+}
+
+/// The same in other colours: the icon and what it stands on.
+pub fn ring_on(path: &str, name: &str, (ink, ground): (Color, Color), act: impl Fn() + 'static) -> View {
+    let area = col(()).width(40.0).height(40.0).radius(20.0).alt(name).tooltip(name).on_click(act);
+    stack((kit::ring(path, ink, ground), area)).width(40.0).height(40.0)
+}
+
 /// A page that scrolls, with its title and, below a tab, a way back. At most 640 wide on a computer.
 pub fn page(sol: &Sol, offset: &Signal<f32>, name: &str, children: impl min_ui::IntoViews) -> View {
     let back = (!sol.page().is_tab()).then(|| {
         let sol = sol.clone();
-        kit::ring(kit::icons::BACK, "Back").on_click(move || sol.back())
+        ring(kit::icons::BACK, "Back", move || sol.back())
     });
     scroll(offset, col((row((back, title(name))).gap(12.0), col(children).gap(14.0))).gap(18.0).pad_xy(18.0, 14.0).max_width(640.0)).grow()
 }
@@ -496,7 +517,6 @@ mod tests {
         assert_eq!(sol.screen(), Screen::MakePassphrase);
         sol.session.create("seven quiet green lamps").unwrap();
         sol.vault_opened();
-        sol.welcome_over();
         assert_eq!(sol.screen(), Screen::Home);
         sol.go(Page::ChangeCode);
         sol.draft.set("half a sentence".into());
@@ -583,7 +603,6 @@ mod tests {
         let chat = Arc::new(fakes::MemoryChat::with_contact(sol.store().unwrap(), sol.parts.clock.clone(), "Ann"));
         sol.session.put_chat(chat.clone());
         sol.open();
-        sol.welcome_over();
         (sol, chat, device)
     }
 

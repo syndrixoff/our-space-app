@@ -38,7 +38,7 @@ impl MePage {
         .on_click(go(Page::Pair));
         let (now, fully) = (sol.clone(), sol.clone());
         let body = col((
-            row((col(()).width(0.0), title("Me"))),
+            title("Me"),
             profile,
             kit::group(vec![kit::entry(icons::SOS, p.sos, "SOS", "Hold to call for help", None).on_click(go(Page::Map))]),
             kit::group(vec![

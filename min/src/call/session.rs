@@ -385,7 +385,7 @@ mod tests {
     }
 
     fn voice(n: u8) -> Packet {
-        Packet { opus: vec![n; 40], level: 0.5 }
+        Packet { opus: vec![n; 40], level: 0.5, bands: Default::default() }
     }
 
     fn played(a: &SilentAudio) -> Vec<Vec<u8>> {

@@ -5,7 +5,7 @@ use std::io;
 use std::path::Path as File;
 use std::sync::atomic::{AtomicU64, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use zeroize::Zeroize;
 
@@ -29,6 +29,8 @@ const MAX_INBOUND: usize = 8;
 /// A new line has this long to show who it is; a known one may stay quiet much longer.
 const FIRST_WAIT: Duration = Duration::from_secs(15);
 const IDLE_WAIT: Duration = Duration::from_secs(900);
+/// The body of a request may take this long altogether when the sender is known.
+const BODY_WAIT: Duration = Duration::from_secs(300);
 /// A warm line that does not answer in this time is dead.
 const WARM_WAIT: Duration = Duration::from_secs(10);
 
@@ -56,9 +58,33 @@ impl Request {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Bad(pub u16);
 
+/// Reads that must all be done by one moment. A wait for each read alone would let somebody who sends
+/// a byte now and then keep a line for ever, and there are only a few.
+struct Until<'a> {
+    line: &'a mut dyn Line,
+    end: Instant,
+}
+
+impl<'a> Until<'a> {
+    fn new(line: &'a mut dyn Line, wait: Duration) -> Self {
+        Until { line, end: Instant::now() + wait }
+    }
+}
+
+impl io::Read for Until<'_> {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        let left = self.end.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        self.line.set_timeout(Some(left))?;
+        self.line.read(out)
+    }
+}
+
 /// One line of text without its end. `None`: the stream ended before anything came.
 /// Read byte by byte, so nothing that follows the request is swallowed.
-fn text_line(from: &mut dyn Line) -> io::Result<Option<String>> {
+fn text_line(from: &mut dyn io::Read) -> io::Result<Option<String>> {
     let mut out = vec![];
     let mut byte = [0u8];
     loop {
@@ -80,7 +106,7 @@ fn text_line(from: &mut dyn Line) -> io::Result<Option<String>> {
     String::from_utf8(out).map(Some).map_err(|_| io::ErrorKind::InvalidData.into())
 }
 
-fn headers(from: &mut dyn Line) -> io::Result<Vec<(String, String)>> {
+fn headers(from: &mut dyn io::Read) -> io::Result<Vec<(String, String)>> {
     let bad = || io::Error::from(io::ErrorKind::InvalidData);
     let mut all: Vec<(String, String)> = vec![];
     let mut size = 0;
@@ -109,7 +135,7 @@ fn length(headers: &[(String, String)]) -> Option<usize> {
 }
 
 /// The request without its body, and how long the body is.
-fn read_head(line: &mut dyn Line) -> std::result::Result<Option<(Request, usize)>, Bad> {
+fn read_head(line: &mut dyn io::Read) -> std::result::Result<Option<(Request, usize)>, Bad> {
     let first = match text_line(line) {
         Ok(Some(first)) => first,
         Ok(None) => return Ok(None),
@@ -133,7 +159,7 @@ fn read_head(line: &mut dyn Line) -> std::result::Result<Option<(Request, usize)
     Ok(Some((Request { method: method.into(), path: path.into(), headers, body: vec![] }, size)))
 }
 
-fn read_body(line: &mut dyn Line, size: usize) -> io::Result<Vec<u8>> {
+fn read_body(line: &mut dyn io::Read, size: usize) -> io::Result<Vec<u8>> {
     let mut body = vec![0; size];
     line.read_exact(&mut body)?;
     Ok(body)
@@ -282,10 +308,10 @@ impl Shared {
     /// Answers requests one after another. Gives the line back when it now belongs to a call.
     #[allow(clippy::type_complexity)]
     fn serve(&self, mut line: Box<dyn Line>) -> Option<(Arc<dyn Inbox>, String, Vec<u8>, Box<dyn Line>)> {
-        line.set_timeout(Some(FIRST_WAIT)).ok()?;
+        let mut wait = FIRST_WAIT;
         loop {
-            match self.one(line.as_mut()) {
-                Next::Wait => line.set_timeout(Some(IDLE_WAIT)).ok()?,
+            match self.one(line.as_mut(), wait) {
+                Next::Wait => wait = IDLE_WAIT,
                 Next::Refuse(status) => {
                     let _ = reply(line.as_mut(), status, b"", false);
                     break;
@@ -301,9 +327,10 @@ impl Shared {
         None
     }
 
-    /// One request. The order of the checks decides which status an outsider sees.
-    fn one(&self, line: &mut dyn Line) -> Next {
-        let head = read_head(line);
+    /// One request, whose head must be there within `wait`. The order of the checks decides which
+    /// status an outsider sees.
+    fn one(&self, line: &mut dyn Line, wait: Duration) -> Next {
+        let head = read_head(&mut Until::new(line, wait));
         if matches!(head, Ok(None)) {
             return Next::Close;
         }
@@ -329,7 +356,7 @@ impl Shared {
             }
         }
         let Ok(time) = request.header("x-sol-time").parse() else { return Next::Refuse(403) };
-        match read_body(line, size) {
+        match read_body(&mut Until::new(line, if known { BODY_WAIT } else { wait }), size) {
             Ok(body) => request.body = body,
             Err(_) => return Next::Close,
         }
@@ -752,5 +779,23 @@ mod tests {
         ninth.set_timeout(Some(SECOND)).unwrap();
         assert_eq!(ninth.read(&mut [0; 1]).unwrap(), 0);
         held.iter().for_each(|l| l.close());
+    }
+
+    #[test]
+    fn a_byte_now_and_then_does_not_keep_a_line() {
+        let (mut slow, mut line) = line_pair();
+        let sender = std::thread::spawn(move || {
+            for byte in b"POST /sol/v1/pair HTTP/1.1".iter().cycle() {
+                if slow.write_all(&[*byte]).is_err() {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        });
+        let start = Instant::now();
+        assert_eq!(read_head(&mut Until::new(&mut line, Duration::from_millis(200))), Ok(None));
+        assert!((200..2_000).contains(&start.elapsed().as_millis()), "{:?}", start.elapsed());
+        line.close();
+        sender.join().unwrap();
     }
 }

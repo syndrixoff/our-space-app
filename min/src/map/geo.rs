@@ -41,6 +41,11 @@ impl MapView {
     fn scale(&self) -> f64 {
         self.zoom.exp2() * TILE / 256.0
     }
+    /// So many metres here, in screen pixels.
+    pub fn metres(&self, m: f32) -> f32 {
+        const ROUND: f64 = 40_075_016.7;
+        (m as f64 * 256.0 / (ROUND * self.lat.to_radians().cos().max(0.01)) * self.scale()) as f32
+    }
     /// The point of a place in a view of this size. Of the copies of the world, the nearest one.
     pub fn to_screen(&self, lat: f64, lon: f64, size: (f32, f32)) -> (f32, f32) {
         let mut dx = (world_x(lon) - world_x(self.lon)).rem_euclid(256.0);
@@ -195,6 +200,14 @@ mod tests {
         assert!(first_row.windows(2).all(|w| w[0].3 + w[0].5 == w[1].3));
         assert!(first_row[0].3 <= 0.0 && first_row.last().unwrap().3 + first_row.last().unwrap().5 >= 360.0);
         assert!(v.tiles((0.0, 0.0)).is_empty());
+    }
+
+    #[test]
+    fn metres_on_the_screen_agree_with_the_distance() {
+        let v = MapView::new(52.52, 13.405, 16.0);
+        let (x, _) = v.to_screen(52.52, 13.407, SIZE);
+        let d = distance((52.52, 13.405), (52.52, 13.407)) as f32;
+        assert!((v.metres(d) - (x - 180.0)).abs() < 1.5, "{} {}", v.metres(d), x - 180.0);
     }
 
     #[test]

@@ -5,11 +5,14 @@
 //! stay inside the prompt data (`voice::By::id`) and are never shown.
 
 pub mod acts;
+pub mod alone;
 pub mod art;
 pub mod chat_mood;
+pub mod diary;
 pub mod keeper;
 pub mod lines;
 pub mod memory;
+pub mod mochi;
 pub mod motion;
 pub mod notes;
 pub mod prompt;

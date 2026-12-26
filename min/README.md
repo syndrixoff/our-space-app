@@ -15,6 +15,16 @@ cd Sol/min
 cargo run --release
 ```
 
+On Linux, sound goes through PulseAudio or PipeWire. The key of Sol's data is kept in the system's key store: the Keystore on Android, the keyring on Linux.
+
+### The APK for the website
+
+A build from source needs no activation. The APK that the website gives out is built with the website's public key, and each download then works on one phone:
+
+```sh
+SOL_WEBSITE_KEY=VWh243tIPCHb3SsvE2+XGbKXjmgfdmskUGuoQJbcWDk= min bundle --android --arm64
+```
+
 ## License
 
 - Sol's own code, this folder, is under the [GNU General Public License, version 3](LICENSE).
