@@ -66,6 +66,9 @@ struct Inner {
 #[derive(Clone)]
 pub struct Fetch(Arc<Inner>);
 
+/// One file at a time: two models may need the same one, and the line is not faster for two.
+static ONE: Mutex<()> = Mutex::new(());
+
 pub fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -89,10 +92,19 @@ impl Fetch {
     pub fn folder(&self) -> &Path {
         &self.0.folder
     }
+    /// What is still to be loaded for all of them, in MB. A file that two of them need counts once.
+    pub fn megabytes_of(all: &[&Fetch]) -> usize {
+        let mut files: Vec<&File> = Vec::new();
+        for (fetch, f) in all.iter().flat_map(|a| a.0.sources.iter().flat_map(|s| s.files).map(move |f| (a, f))) {
+            if !files.iter().any(|o| o.kept == f.kept) && !fs::metadata(fetch.0.folder.join(f.kept)).is_ok_and(|m| m.len() == f.size as u64) {
+                files.push(f);
+            }
+        }
+        files.iter().map(|f| f.size).sum::<usize>().div_ceil(1_000_000)
+    }
     /// What is still to be loaded, in MB, for the question.
     pub fn megabytes(&self) -> usize {
-        let there = |f: &&File| fs::metadata(self.0.folder.join(f.kept)).is_ok_and(|m| m.len() == f.size as u64);
-        self.0.sources.iter().flat_map(|s| s.files).filter(|f| !there(f)).map(|f| f.size).sum::<usize>().div_ceil(1_000_000)
+        Fetch::megabytes_of(&[self])
     }
     fn size(&self) -> usize {
         self.0.sources.iter().map(|s| s.size()).sum()
@@ -147,6 +159,11 @@ impl Fetch {
         for (path, File { kept: file, there: name, size, sha256: print }) in self.0.sources.iter().flat_map(|s| s.files.iter().map(|f| (s.path, f))) {
             let size = *size;
             let whole = self.0.folder.join(file);
+            let _one = lock(&ONE);
+            // It may have been given up while it waited.
+            if !mine() {
+                return Err(Fault::Other("Stopped.".into()));
+            }
             if fs::metadata(&whole).is_ok_and(|m| m.len() == size as u64) {
                 before += size;
                 continue;
@@ -227,5 +244,20 @@ mod tests {
         for bad in ["http://cdn.hf.co/a", "https://a@b.co/c", "https://b.co:81/c", "//b.co/c", "ftp://x/y", ""] {
             assert_eq!(address(bad, "x.y"), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn a_file_that_two_models_need_counts_once() {
+        let dir = crate::files::test_folder("fetch-size");
+        let line = crate::api::fakes::parts(dir.clone()).transport;
+        let (mind, sight) = {
+            let mind = crate::ai::mind::Mind::new(dir.join("models"), line);
+            (mind.files.clone(), mind.sight.clone())
+        };
+        let both = Fetch::megabytes_of(&[&mind, &sight]);
+        assert!(both >= mind.megabytes().max(sight.megabytes()));
+        assert!(both <= mind.megabytes() + sight.megabytes());
+        assert_eq!(Fetch::megabytes_of(&[&mind, &mind]), mind.megabytes());
+        let _ = fs::remove_dir_all(dir);
     }
 }

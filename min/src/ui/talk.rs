@@ -3,14 +3,18 @@
 //! text field. A short tap does something else, which the page decides.
 
 use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicU8, Ordering::SeqCst};
+use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use min_ui::prelude::*;
 
 use crate::ui::signal::Signal;
 
-use crate::ai::ears::Stand;
+use crate::ai::ears::{Ears, Stand};
+use crate::ai::vad;
 use crate::api::{Fault, Permit, BANDS};
 use crate::media::audio::Decoder;
 use crate::theme;
@@ -49,6 +53,84 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// Whose turn it is while one talks without holding the microphone.
+const YOURS: u8 = 0;
+/// The person is done and the words are being made out.
+const WRITING: u8 = 1;
+/// The words wait, or the other side thinks: nothing is listened to.
+const THEIRS: u8 = 2;
+/// Nobody spoke for so long, or it cannot go on.
+const OVER: u8 = 3;
+/// Packets kept from before the first word: the model needs a moment to be sure that somebody speaks.
+const BEFORE: usize = 25;
+/// Packets without a word after which it stops listening by itself: 45 seconds.
+const NOBODY: usize = 45 * 50;
+
+/// A talk that goes back and forth without a finger on the microphone.
+#[derive(Default)]
+struct Free {
+    turn: AtomicU8,
+    words: Mutex<Option<String>>,
+    /// Why it ended.
+    fault: Mutex<Option<String>>,
+}
+
+impl Free {
+    /// Finds where the person begins and is done, and writes down what they said. Ends with the microphone.
+    fn follow(&self, ears: &Ears, language: Option<&str>, packets: Receiver<Vec<u8>>, wake: &min_ui::Sender<()>) -> Result<(), Fault> {
+        let mut decoder = Decoder::new().ok_or(Fault::Damaged)?;
+        let mut ear = ears.turns()?.listen();
+        let mut before: VecDeque<Vec<i16>> = VecDeque::new();
+        let (mut said, mut speaking, mut nobody): (Vec<i16>, bool, usize) = (Vec::new(), false, 0);
+        for opus in packets {
+            let sound = decoder.unpack(&opus);
+            let events = ear.push(&sound).map_err(|_| Fault::Other("The speech model failed.".into()))?;
+            if speaking {
+                said.extend(&sound);
+            } else {
+                before.push_back(sound);
+                if before.len() > BEFORE {
+                    before.pop_front();
+                }
+            }
+            nobody += 1;
+            let mut done = said.len() >= MOST_PACKETS * 320;
+            for e in events {
+                match e {
+                    vad::Heard::Started if !speaking => {
+                        speaking = true;
+                        said.extend(before.drain(..).flatten());
+                    }
+                    vad::Heard::Done => done = true,
+                    _ => {}
+                }
+            }
+            if speaking {
+                nobody = 0;
+            }
+            if done && speaking {
+                self.turn.store(WRITING, SeqCst);
+                wake.send(());
+                let sound: Vec<f32> = said.drain(..).map(|s| f32::from(s) / 32768.0).collect();
+                let words = ears.words(&sound, language)?.trim().to_string();
+                speaking = false;
+                ear.reset();
+                if words.is_empty() {
+                    self.turn.store(YOURS, SeqCst);
+                } else {
+                    *lock(&self.words) = Some(words);
+                    self.turn.store(THEIRS, SeqCst);
+                }
+                wake.send(());
+            }
+            if nobody >= NOBODY {
+                break;
+            }
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum Now {
     Resting,
@@ -62,6 +144,7 @@ struct Inner {
     since: Cell<i64>,
     microphone: RefCell<Option<Held>>,
     heard: RefCell<Arc<Mutex<Heard>>>,
+    free: RefCell<Option<Arc<Free>>>,
 }
 
 #[derive(Clone)]
@@ -69,7 +152,7 @@ pub struct Talk(Rc<Inner>);
 
 impl Talk {
     pub fn new() -> Self {
-        Talk(Rc::new(Inner { now: Signal::new(Now::Resting), since: Cell::new(0), microphone: RefCell::new(None), heard: RefCell::default() }))
+        Talk(Rc::new(Inner { now: Signal::new(Now::Resting), since: Cell::new(0), microphone: RefCell::new(None), heard: RefCell::default(), free: RefCell::default() }))
     }
 
     /// It listens, or writes: the text field gives way to the wave.
@@ -108,14 +191,85 @@ impl Talk {
     /// Stops the microphone and throws away what it heard.
     pub fn stop(&self) {
         drop(self.0.microphone.borrow_mut().take());
+        *self.0.free.borrow_mut() = None;
         if self.0.now.get() == Now::Listening {
             self.0.now.set(Now::Resting);
+        }
+    }
+
+    /// Whether a talk without holding the microphone goes on.
+    pub fn free(&self) -> bool {
+        self.0.free.borrow().is_some()
+    }
+
+    /// Begins to listen without a finger on the microphone; `false` when the models for it are not there.
+    pub fn begin_free(&self, sol: &Sol) -> bool {
+        if self.busy() || sol.ears.stand() != Stand::Ready || sol.ears.turn_files.stand() != Stand::Ready {
+            return false;
+        }
+        let (free, heard) = (Arc::new(Free::default()), Arc::new(Mutex::new(Heard::default())));
+        let (send, packets) = std::sync::mpsc::channel();
+        let (into, turn) = (heard.clone(), free.clone());
+        let record = sol.parts.audio.record(Box::new(move |p| {
+            let mut h = lock(&into);
+            if turn.turn.load(SeqCst) == YOURS {
+                h.take(&[], p.level, &p.bands);
+                h.packets.clear();
+                let _ = send.send(p.opus.to_vec());
+            }
+        }));
+        match record {
+            Ok(going) => *self.0.microphone.borrow_mut() = Some(Held::new(going)),
+            Err(e) => {
+                toast(e.to_string());
+                return true;
+            }
+        }
+        let (ears, language, wake) = (sol.ears.clone(), language::chosen(sol).map(|l| l.0), crate::ui::signal::wake());
+        let worker = free.clone();
+        std::thread::spawn(move || {
+            if let Err(e) = worker.follow(&ears, language, packets, &wake) {
+                *lock(&worker.fault) = Some(e.to_string());
+            }
+            worker.turn.store(OVER, SeqCst);
+            wake.send(());
+        });
+        *self.0.heard.borrow_mut() = heard;
+        *self.0.free.borrow_mut() = Some(free);
+        self.0.since.set(sol.parts.clock.uptime());
+        self.0.now.set(Now::Listening);
+        true
+    }
+
+    /// What was said in the free talk since the last look. Asked at every drawing.
+    pub fn free_words(&self) -> Option<String> {
+        let free = self.0.free.borrow().clone()?;
+        if free.turn.load(SeqCst) == OVER {
+            if let Some(why) = lock(&free.fault).take() {
+                toast(why);
+            }
+            self.stop();
+            return None;
+        }
+        let words = lock(&free.words).take();
+        words
+    }
+
+    /// The other side has answered: the person may speak again.
+    pub fn listen_again(&self) {
+        if let Some(free) = &*self.0.free.borrow() {
+            if lock(&free.words).is_none() {
+                let _ = free.turn.compare_exchange(THEIRS, YOURS, SeqCst, SeqCst);
+            }
         }
     }
 
     fn release(&self, sol: &Sol, on_tap: &dyn Fn(), on_words: Rc<dyn Fn(String)>) {
         if self.0.now.get() != Now::Listening {
             return;
+        }
+        if self.free() {
+            return self.stop();
         }
         drop(self.0.microphone.borrow_mut().take());
         let packets = std::mem::take(&mut lock(&self.0.heard.borrow()).packets);
@@ -172,9 +326,12 @@ impl Talk {
     /// The orb with its box, to be drawn behind the microphone over the whole width of the box.
     /// `None` at rest.
     pub fn orb(&self, sol: &Sol) -> Option<View> {
-        let now = self.0.now.get();
+        let mut now = self.0.now.get();
         if now == Now::Resting {
             return None;
+        }
+        if self.0.free.borrow().as_ref().is_some_and(|f| f.turn.load(SeqCst) != YOURS) {
+            now = Now::Writing;
         }
         let gone = self.0.microphone.borrow().as_ref().is_some_and(|h| {
             h.still_shown();
@@ -300,5 +457,47 @@ mod tests {
         assert!((0.8..1.0).contains(&h.level) && (0.8..1.0).contains(&h.bands[3]));
         (0..MOST_PACKETS + 9).for_each(|_| h.take(&[3], 0.0, &[0.0; BANDS]));
         assert_eq!(h.packets.len(), MOST_PACKETS);
+    }
+
+    /// With the real files in `target/work/whisper` and `target/work/voice/vad`, and `speech.wav` there: a
+    /// question, a pause, and a sentence. Sound that comes while the other side has its turn is not heard.
+    #[test]
+    #[ignore = "needs the models"]
+    fn two_things_are_said_without_holding_the_microphone() {
+        let work = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/work");
+        let dir = crate::files::test_folder("free-talk");
+        std::fs::create_dir_all(&dir).unwrap();
+        for (from, name) in crate::ai::whisper::FILES.iter().map(|f| (work.join("whisper"), *f)).chain([(work.join("voice/vad"), vad::FILE)]) {
+            std::os::unix::fs::symlink(from.join(name), dir.join(name)).unwrap();
+        }
+        let ears = Ears::new(dir.clone(), crate::api::fakes::parts(dir.clone()).transport);
+        assert_eq!((ears.stand(), ears.turn_files.stand()), (Stand::Ready, Stand::Ready));
+        let wav = std::fs::read(work.join("voice/vad/speech.wav")).unwrap();
+        let at = wav.windows(4).position(|w| w == b"data").unwrap() + 8;
+        let mut sound: Vec<i16> = wav[at..].chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
+        sound.extend([0; 3 * 16_000]);
+        let mut pack = crate::media::audio::Encoder::new().unwrap();
+        let (free, (send, packets), wake) = (Arc::new(Free::default()), std::sync::mpsc::channel(), crate::ui::signal::wake());
+        let (follower, listening) = (free.clone(), ears.clone());
+        let worker = std::thread::spawn(move || follower.follow(&listening, Some("en"), packets, &wake).map_err(|e| e.to_string()));
+        let mut said = Vec::new();
+        for c in sound.chunks_exact(320) {
+            // As fast as it can listen, but never while it writes.
+            let _ = send.send(pack.pack(c).unwrap());
+            std::thread::sleep(std::time::Duration::from_millis(8));
+            while free.turn.load(SeqCst) == WRITING {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            if let Some(w) = lock(&free.words).take() {
+                said.push(w);
+                free.turn.store(YOURS, SeqCst);
+            }
+        }
+        drop(send);
+        worker.join().unwrap().unwrap();
+        println!("{said:?}");
+        assert_eq!(said.len(), 2);
+        assert!(said[0].to_lowercase().contains("how are you") && said[1].to_lowercase().contains("mango"), "{said:?}");
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

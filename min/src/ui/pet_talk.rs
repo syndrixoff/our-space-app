@@ -88,8 +88,15 @@ impl PetTalk {
             Rc::new(move |words: String| me.ask(&sol, keeper.clone(), contact.clone(), (affection, energy, time_of_day(hour)), words))
         };
         let (heard, typed, entered) = (ask.clone(), ask.clone(), ask);
-        // What is spoken goes straight to the pet; a tap on the microphone only says how it works.
-        let mic = self.talk.microphone(sol, !self.thinking.get(), || toast("Hold the microphone while you talk."), move |w| heard(w));
+        if let Some(words) = self.talk.free_words() {
+            heard(words);
+        } else if !self.thinking.get() {
+            self.talk.listen_again();
+        }
+        // What is spoken goes straight to the pet: while the microphone is held, or after a tap in turns.
+        let (free, s) = (self.talk.clone(), sol.clone());
+        let tap = move || toast(if free.begin_free(&s) { "Just talk. Tap the microphone again to stop." } else { "Hold the microphone while you talk." });
+        let mic = self.talk.microphone(sol, !self.thinking.get() || self.talk.free(), tap, move |w| heard(w));
         if let Some(orb) = self.talk.orb(sol) {
             return stack((orb, row((mic, spacer())).pad_xy(6.0, 0.0).height(48.0)));
         }

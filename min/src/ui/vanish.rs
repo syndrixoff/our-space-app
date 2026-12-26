@@ -13,7 +13,7 @@ use crate::api::{Frame, Millis, Uid, VanishMessage, VanishState, VANISH_CHOICES}
 use crate::media::photo;
 use crate::theme;
 use crate::ui::media::{Shoot, Ticker};
-use crate::ui::kit::{self, icons};
+use crate::ui::kit::icons;
 use crate::ui::Sol;
 
 /// The last moments of a message: it crumbles into dust.

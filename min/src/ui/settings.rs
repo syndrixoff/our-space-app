@@ -96,7 +96,9 @@ impl SettingsPage {
         parts.extend(sol.store().is_ok().then(|| self.sos(sol)));
         let now = crate::ui::language::chosen(sol).map_or("Not chosen yet", |l| l.2);
         parts.push(section("Language", vec![leads(sol, now, "For voice features. Sol's own words are in English for now.", Page::Language)]));
+        parts.extend(all_models(sol));
         parts.push(voice_text(sol));
+        parts.push(free_talk(sol));
         parts.push(pet_words(sol));
         parts.push(photo_search(sol));
         parts.extend([alerts_text(), data(sol), lock(sol), section("About", vec![leads(sol, "About Sol", "Version, the people who made it, and the licence.", Page::About)])]);
@@ -240,12 +242,42 @@ fn alerts_text() -> View {
     ])
 }
 
+/// All models at once, while one of them is not there.
+fn all_models(sol: &Sol) -> Option<View> {
+    let all = [sol.ears.files.clone(), sol.ears.turn_files.clone(), sol.mind.files.clone(), sol.mind.sight.clone()];
+    let waiting: Vec<Fetch> = all.iter().filter(|f| matches!(f.stand(), Stand::Missing | Stand::Stopped(_))).cloned().collect();
+    if waiting.len() < 2 {
+        return None;
+    }
+    let size = Fetch::megabytes_of(&waiting.iter().collect::<Vec<_>>());
+    let wake = sol.woken.sender();
+    let start = move || {
+        for f in &waiting {
+            let wake = wake.clone();
+            f.get(move || wake.send(()));
+        }
+        wake.send(());
+    };
+    Some(section("Models on this device", vec![
+        text("Speech to text, the pet's words and memory, and the search in photos. They run on this device; nothing is sent anywhere. Best on Wi-Fi.").muted(),
+        button(format!("Download all, {size} MB")).primary().on_click(start),
+    ]))
+}
+
 /// The model that writes down what voice messages say.
 fn voice_text(sol: &Sol) -> View {
     let ears = sol.ears.clone();
     let about = "The Whisper model writes them down on this device; nothing is sent anywhere.";
     let ready = "Ready. Tap \"Show words\" under a voice message, or hold the microphone while you talk. It listens for the language you chose, and can be wrong: least often in English, more often in Indian languages.";
     model(sol, "Voice messages as text", about, ready, &sol.ears.files, move || ears.remove())
+}
+
+/// The model that hears when somebody is done speaking.
+fn free_talk(sol: &Sol) -> View {
+    let files = sol.ears.turn_files.clone();
+    let about = "Hears when you begin to speak and when you are done, on this device; nothing is sent anywhere. With it and \"Voice messages as text\" you can talk with the pet without holding the microphone.";
+    let ready = "Ready. In the pet's house, tap the microphone and just talk; tap it again to stop.";
+    model(sol, "Talking without holding the button", about, ready, &sol.ears.turn_files, move || files.remove())
 }
 
 /// The model with which the pet talks.
@@ -339,7 +371,7 @@ mod tests {
     /// The settings alone, so that no vault is needed to tap on them.
     fn draw(sol: &Sol, script: &str) {
         let (page, view) = (SettingsPage::new(sol), sol.clone());
-        App::new("t").size(360.0, 2600.0).theme(theme::wear(sol.look.get())).render_after(move || page.view(&view, Page::Settings), script).unwrap();
+        App::new("t").size(360.0, 4000.0).theme(theme::wear(sol.look.get())).render_after(move || page.view(&view, Page::Settings), script).unwrap();
     }
 
     #[test]

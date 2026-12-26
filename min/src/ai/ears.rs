@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 
 use crate::ai::fetch::{lock, Fetch, File, Source};
 pub use crate::ai::fetch::Stand;
+use crate::ai::vad::{self, Vad};
 use crate::ai::whisper::{Whisper, FILES};
 use crate::api::{Fault, Result, Transport};
 
@@ -17,16 +18,24 @@ pub static SOURCE: Source = Source {
     ],
 };
 
+/// Hears when somebody is done speaking.
+pub static TURNS: Source = Source {
+    path: "/konradjr007/sava-ONNX/resolve/main",
+    files: &[File { kept: vad::FILE, there: "onnx/model_int8.onnx", size: 28_556_930, sha256: "9bcd2abc22e444ca84e6205bb4ddcd27d8e14023956868c16307389eeab15b3d" }],
+};
+
 #[derive(Clone)]
 pub struct Ears {
     pub files: Fetch,
+    pub turn_files: Fetch,
+    turns: Arc<Mutex<Option<Arc<Vad>>>>,
     /// Opened at the first use.
     model: Arc<Mutex<Option<Arc<Whisper>>>>,
 }
 
 impl Ears {
     pub fn new(folder: PathBuf, transport: Arc<dyn Transport>) -> Self {
-        Ears { files: Fetch::new(&SOURCE, folder, transport), model: Arc::default() }
+        Ears { turn_files: Fetch::new(&TURNS, folder.clone(), transport.clone()), turns: Arc::default(), files: Fetch::new(&SOURCE, folder, transport), model: Arc::default() }
     }
     pub fn stand(&self) -> Stand {
         self.files.stand()
@@ -35,6 +44,17 @@ impl Ears {
     pub fn remove(&self) {
         *lock(&self.model) = None;
         self.files.remove();
+        *lock(&self.turns) = None;
+        self.turn_files.remove();
+    }
+
+    /// The model that hears who is done speaking. Slow at the first use.
+    pub fn turns(&self) -> Result<Arc<Vad>> {
+        let mut kept = lock(&self.turns);
+        if kept.is_none() {
+            *kept = Some(Vad::open(self.turn_files.folder()).map_err(|_| Fault::Other("The speech model could not be opened. Remove it and download it again.".into()))?);
+        }
+        kept.clone().ok_or(Fault::Damaged)
     }
 
     /// The words of a sound at 16 kHz. `language` is Whisper's code. Slow: not on the window's thread.

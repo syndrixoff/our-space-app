@@ -19,7 +19,7 @@ const FRAME: usize = 640;
 /// Its surer answer is about the sound of three frames ago.
 const LATE: usize = 3;
 
-/// The limits below were chosen by thought, not yet tried with the real model.
+/// The limits below were chosen by thought and tried on synthetic speech only.
 const SPEECH: f32 = 0.5;
 /// Below this it is quiet. Between the two all stays as it was.
 const QUIET: f32 = 0.35;
@@ -28,7 +28,9 @@ const TURN: f32 = 0.5;
 /// Frames of speech in a row that make a start (80 ms), and of quiet that make an end (320 ms).
 const START: usize = 2;
 const END: usize = 8;
-/// After this much quiet (2 s) the person is done, whatever the model says.
+/// So long without sure speech (1 s) is a pause too, though noise keeps it from being quiet.
+const UNSURE: usize = 25;
+/// After this long without speech (2 s) the person is done, whatever the model says and whatever rustles.
 const LONGEST_WAIT: usize = 50;
 /// Left standing around the speech when a recording is cut: 240 ms.
 const EDGE: usize = 6 * FRAME;
@@ -76,12 +78,16 @@ impl Vad {
     }
 
     /// Where the speech lies in a recording, with a little room around it. Empty if nobody speaks.
-    pub fn trim(&self, sound: &[f32]) -> Result<Range<usize>, Fault> {
+    /// Runs over the whole recording, so its time grows with it; stops with an error when `going` says no.
+    pub fn trim(&self, sound: &[f32], going: &dyn Fn() -> bool) -> Result<Range<usize>, Fault> {
         let mut memory = Memory::new();
         let mut speech = Vec::new();
         let frames = sound.len().div_ceil(FRAME);
         // The answers come late, so some silence goes in after the end.
         for i in 0..frames + if frames > 0 { LATE } else { 0 } {
+            if !going() {
+                return Err("Stopped.".into());
+            }
             let rest = sound.get(i * FRAME..).unwrap_or(&[]);
             let mut frame = [0.0; FRAME];
             let n = rest.len().min(FRAME);
@@ -154,11 +160,6 @@ impl Listener {
         Ok(heard)
     }
 
-    /// Whether somebody speaks right now.
-    pub fn speaking(&self) -> bool {
-        self.rule.speaking
-    }
-
     /// Forgets all it heard. For the next talk, or after the pet itself spoke.
     pub fn reset(&mut self) {
         self.memory = Memory::new();
@@ -176,21 +177,29 @@ struct Rule {
     /// Frames of speech, and of quiet, in a row.
     loud: usize,
     quiet: usize,
+    /// Frames since the last real speech, and how sure the model was since then that they are done.
+    since: usize,
+    over: f32,
 }
 
 impl Rule {
     fn next(&mut self, speech: f32, turn: f32) -> Vec<Heard> {
         self.loud = if speech >= SPEECH { self.loud + 1 } else { 0 };
         self.quiet = if speech < QUIET { self.quiet + 1 } else { 0 };
+        if self.loud >= START || self.speaking && self.loud > 0 {
+            (self.since, self.over) = (0, 0.0);
+        } else {
+            (self.since, self.over) = (self.since + 1, self.over.max(turn));
+        }
         let mut heard = Vec::new();
         if !self.speaking && self.loud >= START {
             (self.speaking, self.open) = (true, true);
             heard.push(Heard::Started);
-        } else if self.speaking && self.quiet >= END {
+        } else if self.speaking && (self.quiet >= END || self.since >= UNSURE) {
             self.speaking = false;
             heard.push(Heard::Ended);
         }
-        if self.open && !self.speaking && self.quiet >= END && (turn >= TURN || self.quiet >= LONGEST_WAIT) {
+        if self.open && !self.speaking && (self.over >= TURN || self.since >= LONGEST_WAIT) {
             self.open = false;
             heard.push(Heard::Done);
         }
@@ -224,7 +233,20 @@ mod tests {
     #[test]
     fn a_click_and_a_dip_change_nothing() {
         assert_eq!(events(&[(0.0, 0.9, 5), (0.9, 0.0, 1), (0.0, 0.9, 80)]), []);
-        assert_eq!(events(&[(0.9, 0.0, 5), (0.1, 0.9, 7), (0.9, 0.0, 5), (0.4, 0.9, 40)]), [(1, Started)]);
+        assert_eq!(events(&[(0.9, 0.0, 5), (0.1, 0.9, 7), (0.9, 0.0, 5), (0.4, 0.9, 20)]), [(1, Started)]);
+    }
+
+    #[test]
+    fn noise_cannot_keep_a_turn_open_for_ever() {
+        assert_eq!(events(&[(0.9, 0.0, 10), (0.4, 0.0, 1500)]), [(1, Started), (34, Ended), (59, Done)]);
+        let mut rustling = vec![(0.9, 0.0, 10)];
+        rustling.extend([(0.1, 0.0, 39), (0.45, 0.0, 1), (0.6, 0.0, 1)].repeat(20));
+        assert_eq!(events(&rustling), [(1, Started), (17, Ended), (59, Done)]);
+    }
+
+    #[test]
+    fn an_early_sure_answer_is_remembered() {
+        assert_eq!(events(&[(0.9, 0.0, 10), (0.1, 0.95, 4), (0.1, 0.2, 60)]), [(1, Started), (17, Ended), (17, Done)]);
     }
 
     #[test]
@@ -250,13 +272,13 @@ mod tests {
         let at = wav.windows(4).position(|w| w == b"data").unwrap() + 8;
         let mut sound: Vec<i16> = wav[at..].chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
         let whole: Vec<f32> = sound.iter().map(|s| f32::from(*s) / 32768.0).collect();
-        let kept = vad.trim(&whole).unwrap();
+        let kept = vad.trim(&whole, &|| true).unwrap();
         assert!(!kept.is_empty() && kept.start > 0 && kept.end < whole.len(), "{kept:?}");
         sound.extend([0; 3 * RATE]);
         let (mut listener, begin) = (vad.listen(), std::time::Instant::now());
         let heard: Vec<Heard> = sound.chunks(320).flat_map(|p| listener.push(p).unwrap()).collect();
         println!("{heard:?}, {:.1} ms a frame", begin.elapsed().as_secs_f64() * 1000.0 / (sound.len() / FRAME) as f64);
         assert_eq!((heard.first(), heard.last()), (Some(&Started), Some(&Done)));
-        assert!(vad.trim(&vec![0.0; 2 * RATE]).unwrap().is_empty());
+        assert!(vad.trim(&vec![0.0; 2 * RATE], &|| true).unwrap().is_empty());
     }
 }

@@ -9,5 +9,6 @@ pub mod mind;
 pub mod mochi;
 pub mod recall;
 mod see;
-mod whisper;
+pub mod vad;
+pub mod whisper;
 pub mod words;
