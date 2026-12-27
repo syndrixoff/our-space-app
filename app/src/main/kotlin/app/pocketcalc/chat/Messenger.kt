@@ -101,6 +101,9 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
 
     /** Disappearing messages: in memory only, on both phones. */
     val vanish = VanishRoom { SystemClock.elapsedRealtime() }
+    // This run's disappearing room, told to the partner in every ping: a new one means what was in the old one is gone.
+    private val room = UUID.randomUUID().toString()
+    @Volatile private var partnerRoom: String? = null
     private val sweeper = Executors.newSingleThreadScheduledExecutor()
     @Volatile private var pinging = false
     private val answering = AtomicBoolean(false)
@@ -142,6 +145,9 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
 
     /** Called when the partner, having accepted our call, opens its stream; runs the call. */
     @Volatile var onCallStream: ((String, TorTransport.Stream) -> Boolean)? = null
+
+    /** Called with our call's id once the partner's phone has it (it rings there now). */
+    @Volatile var onCallReached: ((String) -> Unit)? = null
 
     private val _pet = MutableStateFlow(0L)
     /** Bumps whenever the shared pet changes, whoever did it. */
@@ -238,8 +244,9 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
     /** Bumps whenever something in "Us" changes, on either phone. */
     val shared: StateFlow<Long> = _shared
 
+    /** Oldest first; the same order on both phones (two at the same millisecond go by id). */
     fun sharedItems(kind: String): List<SharedItem> =
-        db.rawQuery("SELECT id, at, by_me, data FROM shared WHERE kind = ? ORDER BY at", arrayOf(kind)).use { c ->
+        db.rawQuery("SELECT id, at, by_me, data FROM shared WHERE kind = ? ORDER BY at, id", arrayOf(kind)).use { c ->
             buildList {
                 while (c.moveToNext()) {
                     val data = runCatching { JSONObject(c.getString(3)) }.getOrNull() ?: continue
@@ -252,11 +259,16 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
     fun share(kind: String, data: JSONObject): SharedItem {
         val partner = partner()
         require(partner != null && partner.verified && !partner.identityChanged) { "Confirm the safety number first." }
-        val item = SharedItem(UUID.randomUUID().toString(), System.currentTimeMillis(), true, kind, data)
+        // The newest one counts (a tick or un-tick, today's mood, the day it began), going by its time. So it's never
+        // older than anything of its kind this phone has already seen: with this phone's clock behind the partner's, an
+        // un-tick would otherwise lose to the tick it undoes, on both phones.
+        val newest = db.rawQuery("SELECT MAX(at) FROM shared WHERE kind = ?", arrayOf(kind)).use { if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else 0L }
+        val item = SharedItem(UUID.randomUUID().toString(), maxOf(System.currentTimeMillis(), newest + 1), true, kind, data)
         db.beginTransaction()
         try {
             storeShared(item)
-            enqueue(partner, WirePayload.Shared(item.id, item.at, kind, data.toString()), null)
+            // Under its id, so the screens can tell what hasn't reached the partner yet (sharedWaiting).
+            enqueue(partner, WirePayload.Shared(item.id, item.at, kind, data.toString()), item.id)
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
@@ -278,6 +290,11 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
         }
         _shared.value = _shared.value + 1
     }
+
+    /** Ids of the things shared from here that haven't reached the partner's phone yet. */
+    fun sharedWaiting(): Set<String> =
+        db.rawQuery("SELECT message_uid FROM outbox WHERE message_uid IN (SELECT id FROM shared WHERE by_me = 1)", arrayOf<String>())
+            .use { c -> buildSet { while (c.moveToNext()) add(c.getString(0)) } }
 
     private fun storeShared(item: SharedItem) {
         db.insertWithOnConflict("shared", null, ContentValues().apply {
@@ -357,11 +374,29 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
 
     // Calls
 
-    /** Rings the partner. Only the newest call signal waits in the outbox: an old one is never worth delivering. */
-    fun sendCallOffer(id: String, key: ByteArray) =
-        replaceSlot(CALL_SLOT, WirePayload.CallOffer(id, System.currentTimeMillis(), java.util.Base64.getEncoder().encodeToString(key)))
+    // Our ringing call's offer (envelope id to call id): its delivery means it's ringing at the partner's.
+    @Volatile private var offering: Pair<String, String>? = null
 
-    fun sendCallEnd(id: String, reason: String) = replaceSlot(CALL_SLOT, WirePayload.CallEnd(id, System.currentTimeMillis(), reason))
+    /** Rings the partner. Only the newest call signal waits in the outbox: an old one is never worth delivering. */
+    fun sendCallOffer(id: String, key: ByteArray) {
+        // Known before the flush that replaceSlot starts can deliver it.
+        val envelopeId = UUID.randomUUID().toString()
+        offering = envelopeId to id
+        replaceSlot(CALL_SLOT, WirePayload.CallOffer(id, System.currentTimeMillis(), java.util.Base64.getEncoder().encodeToString(key)), envelopeId)
+    }
+
+    fun sendCallEnd(id: String, reason: String) {
+        offering = null
+        replaceSlot(CALL_SLOT, WirePayload.CallEnd(id, System.currentTimeMillis(), reason))
+    }
+
+    /**
+     * A call from the partner is ringing here: checks the connection to them now (a quiet one may have died while the
+     * phone slept), so answering doesn't wait for Tor to build a new one.
+     */
+    fun warmForCall() {
+        Thread({ ping() }, "call-warm").apply { isDaemon = true }.start()
+    }
 
     /** After accepting a call: opens the call's stream to the caller's phone. */
     fun openCallStream(id: String): TorTransport.Stream {
@@ -378,13 +413,13 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
         return onCallStream?.invoke(id, stream) ?: false
     }
 
-    private fun replaceSlot(slot: String, payload: WirePayload) {
+    private fun replaceSlot(slot: String, payload: WirePayload, envelopeId: String = UUID.randomUUID().toString()) {
         val partner = partner() ?: return
         if (!partner.verified || partner.identityChanged) return
         db.beginTransaction()
         try {
             db.execSQL("DELETE FROM outbox WHERE message_uid = ?", arrayOf<Any>(slot))
-            enqueue(partner, payload, slot)
+            enqueue(partner, payload, slot, envelopeId)
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
@@ -494,10 +529,11 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
     }
 
     private fun liveBody(): ByteArray {
-        // What this version can do goes along even when "online" isn't shared.
-        if (!LiveSignals.enabled(context)) return PING_BODY
+        // What this version can do, and this run's disappearing room, go along even when "online" isn't shared.
+        val body = JSONObject().put(CAN, CAN_VANISH).put(ROOM, room)
+        if (!LiveSignals.enabled(context)) return body.toString().encodeToByteArray()
         val typing = typingSentAt != 0L && SystemClock.elapsedRealtime() - typingSentAt < TYPING_SHOW_MS
-        return JSONObject().put(CAN, CAN_VANISH).put("active", active).put("typing", typing).apply { seenUid?.let { put("seen", it) } }
+        return body.put("active", active).put("typing", typing).apply { seenUid?.let { put("seen", it) } }
             .toString().encodeToByteArray()
     }
 
@@ -519,6 +555,12 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
     private fun hearLive(body: ByteArray) {
         val json = runCatching { JSONObject(body.decodeToString()) }.getOrNull() ?: return
         if (json.optString(CAN) == CAN_VANISH && !partnerCanVanish) setMeta(PARTNER_CAN, CAN_VANISH)
+        json.optString(ROOM).takeIf { ENVELOPE_ID.matches(it) }?.let { theirs ->
+            val before = partnerRoom
+            partnerRoom = theirs
+            // A new room: their app restarted (or locked fully), and the disappearing messages it held went with it.
+            if (before != null && before != theirs) resendUnreadVanishing()
+        }
         if (!LiveSignals.enabled(context)) return
         val now = SystemClock.elapsedRealtime()
         partnerHeardAt = now
@@ -543,6 +585,10 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
     /** HTTPS GET of a public file through Tor (map tiles). */
     fun fetch(host: String, path: String, maxBytes: Int, userAgent: String): ByteArray =
         (tor ?: throw java.io.IOException("tor not running")).fetch(host, path, maxBytes, userAgent)
+
+    /** HTTPS GET of a big public file through Tor, streamed from byte [from] on (the pet's brain). */
+    fun get(host: String, path: String, userAgent: String, from: Long): TorTransport.Reply =
+        (tor ?: throw java.io.IOException("tor not running")).get(host, path, userAgent, "application/octet-stream", from)
 
     fun close() {
         closed = true
@@ -1041,6 +1087,25 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
         flushSoon(0)
     }
 
+    /**
+     * Their phone lost ours that it hadn't read yet (its app restarted): sends them again, from memory, so they don't
+     * just vanish unread on their side while this phone says "not read yet" for a day.
+     */
+    @Synchronized
+    private fun resendUnreadVanishing() {
+        val partner = partner() ?: return
+        if (!partnerCanVanish || !partner.verified || partner.identityChanged) return
+        val lost = vanish.unreadByThem()
+        if (lost.isEmpty()) return
+        for (message in lost) {
+            val now = System.currentTimeMillis()
+            val encoded = message.photo?.let { java.util.Base64.getEncoder().encodeToString(it) }
+            val payload = WirePayload.Vanish(message.id, now, message.seconds, message.body, encoded, message.width, message.height)
+            vanish.resend(message.id, sealInMemory(partner, payload, payload.id, now))
+        }
+        flushSoon(0)
+    }
+
     /** Encrypts for the partner without storing the result: only the ratchet's own step is saved. */
     private fun sealInMemory(partner: Partner, payload: WirePayload, messageId: String?, at: Long): VanishRoom.Waiting {
         db.beginTransaction()
@@ -1099,10 +1164,10 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
     }
 
     /** Encrypts into the outbox. Must run inside the caller's transaction, with the ratchet step. */
-    private fun enqueue(partner: Partner, payload: WirePayload, messageId: String?) {
+    private fun enqueue(partner: Partner, payload: WirePayload, messageId: String?, envelopeId: String = UUID.randomUUID().toString()) {
         val ciphertext = Protocol.encrypt(signal, identity.deviceId, partner.deviceId, payload.encode())
         db.insertOrThrow("outbox", null, ContentValues().apply {
-            put("envelope_id", UUID.randomUUID().toString())
+            put("envelope_id", envelopeId)
             put("message_uid", messageId)
             put("ciphertext", ciphertext)
             put("created_at", System.currentTimeMillis())
@@ -1156,21 +1221,29 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
             failures = 0
             lastContactAt = System.currentTimeMillis()
             if (BuildConfig.DEBUG) Log.d(TAG, "delivered ${System.currentTimeMillis() - createdAt} ms after send")
+            offering?.takeIf { it.first == envelopeId }?.let { (_, call) ->
+                offering = null
+                onCallReached?.invoke(call)
+            }
             if (vanishing != null) {
                 vanish.delivered(envelopeId)
                 changed()
                 continue
             }
+            val wasShared: Boolean
             db.beginTransaction()
             try {
                 db.execSQL("DELETE FROM outbox WHERE envelope_id = ?", arrayOf<Any>(envelopeId))
                 // The partner's phone answers only after storing the message, so this answer is the delivery receipt.
                 if (messageId != null) db.execSQL("UPDATE messages SET status = 'delivered' WHERE uid = ? AND status IN ('queued', 'sent')", arrayOf<Any>(messageId))
+                wasShared = messageId != null && db.rawQuery("SELECT 1 FROM shared WHERE id = ?", arrayOf(messageId)).use { it.moveToFirst() }
                 db.setTransactionSuccessful()
             } finally {
                 db.endTransaction()
             }
             changed()
+            // "Us" shows what's still on its way: it has arrived now.
+            if (wasShared) _shared.value = _shared.value + 1
         }
         // Tried again now and then, and whenever they come online (their app may have been updated).
         if (refusedNow.isNotEmpty()) flushSoon(REFUSED_RETRY_SECONDS)
@@ -1436,7 +1509,8 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
         private const val CAN = "can"
         private const val CAN_VANISH = "vanish"
         private const val PARTNER_CAN = "partner_can"
-        private val PING_BODY = """{"$CAN":"$CAN_VANISH"}""".encodeToByteArray()
+        /** This run's disappearing room, in pings. */
+        private const val ROOM = "room"
         private val PONG = """{"online":true}""".encodeToByteArray()
         private const val SEND_TIMEOUT_MS = 90_000
         // Reaching a phone for the first time over Tor can take a while.

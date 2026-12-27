@@ -12,6 +12,9 @@ import app.pocketcalc.pet.Felt
 import app.pocketcalc.pet.Heard
 import app.pocketcalc.pet.SosCalm
 import app.pocketcalc.pet.PetModelHost
+import app.pocketcalc.pet.BrainDownload
+import app.pocketcalc.pet.BrainState
+import androidx.compose.runtime.collectAsState
 import app.pocketcalc.pet.PetPrompt
 import app.pocketcalc.pet.PetTalk
 import app.pocketcalc.ui.theme.press
@@ -265,6 +268,8 @@ fun PetScreen(onBack: () -> Unit) {
     var bubble by remember { mutableStateOf<String?>(null) }
     // The brain is writing her words: dots in her bubble until they come.
     var thinking by remember { mutableStateOf(false) }
+    // Her brain, when this phone could hold it but hasn't got it: the offer, then its download.
+    val brainOffer by BrainDownload.state.collectAsState()
     val recent = remember { ArrayDeque<String>() }
     var area by remember { mutableStateOf(IntSize.Zero) }
     var stroked by remember { mutableStateOf(0f) }
@@ -512,6 +517,8 @@ fun PetScreen(onBack: () -> Unit) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             // Her brain is wanted while her screen shows; it's let go a minute after it goes (PetModelHost).
             PetModelHost.open(context)
+            // Or offered, if it isn't here; a download that stopped carries on.
+            launch(Dispatchers.IO) { BrainDownload.refresh(context) }
             try {
             var last = -1L
             var lastZ = 0L
@@ -609,6 +616,8 @@ fun PetScreen(onBack: () -> Unit) {
         while (true) {
             delay(30_000)
             hour = LocalTime.now().hour
+            // Back on Wi-Fi: a download paused for mobile data carries on; the offer's mobile data warning comes and goes.
+            withContext(Dispatchers.IO) { BrainDownload.refresh(context) }
             reload()
             if (pet != null) ChatWatch.shared.next(chatMood(), System.currentTimeMillis())?.let { speak(it, By.NONE) }
         }
@@ -970,6 +979,15 @@ fun PetScreen(onBack: () -> Unit) {
                     .inkSheet(colors.panel, colors.ink, seed = 7)
                     .padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 12.dp),
             ) {
+                if (brainOffer != BrainState.Hidden) {
+                    BrainCard(
+                        state.name, brainOffer, colors,
+                        onGet = { overMobileData -> scope.launch(Dispatchers.IO) { BrainDownload.start(context, overMobileData) } },
+                        onCancel = { scope.launch(Dispatchers.IO) { BrainDownload.cancel(context) } },
+                        onLater = BrainDownload::dismiss,
+                        modifier = Modifier.rise(3),
+                    )
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.rise(3)) {
                     Meter("Full", 100 - state.hunger, colors, 1, Modifier.weight(1f))
                     Meter("Happy", state.happiness, colors, 2, Modifier.weight(1f))
@@ -1463,38 +1481,41 @@ private fun ThinkingDots(ink: Color, modifier: Modifier) {
  */
 @Composable
 private fun Meter(label: String, value: Int, colors: RoomColors, seed: Int, modifier: Modifier) {
-    val shown by animateFloatAsState(value.coerceIn(0, 100) / 100f, spring(dampingRatio = 0.7f, stiffness = 60f), label = "meter")
-    val color = if (value < 45) colors.full else colors.meter
     Column(modifier) {
         Text(label, color = colors.panelText, fontSize = 19.sp, lineHeight = 22.sp, fontFamily = Hand, maxLines = 1)
-        Spacer(
-            Modifier
-                .padding(top = 2.dp)
-                .fillMaxWidth()
-                .height(15.dp)
-                .drawWithCache {
-                    val inset = 2.dp.toPx()
-                    val zig = Path().apply {
-                        val step = 5.5.dp.toPx()
-                        var x = inset
-                        var up = false
-                        moveTo(x, size.height - inset)
-                        while (x < size.width + step) {
-                            x += step
-                            lineTo(x, if (up) size.height - inset else inset)
-                            up = !up
-                        }
-                    }
-                    val outline = wobblyPath(Wobble.closed(size.width, size.height, size.height / 2f, 8.dp.toPx(), 0.7.dp.toPx(), seed))
-                    val scribble = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-                    val edge = Stroke(width = 2.2.dp.toPx())
-                    onDrawBehind {
-                        clipRect(right = size.width * shown) { clipPath(outline) { drawPath(zig, color, style = scribble) } }
-                        drawPath(outline, colors.ink, style = edge)
-                    }
-                },
-        )
+        ScribbleBar(value / 100f, if (value < 45) colors.full else colors.meter, colors.ink, seed, Modifier.padding(top = 2.dp).fillMaxWidth())
     }
+}
+
+/** The meters' bar: [fraction] of it filled with a zigzag scribble, gliding to a new value on a slow spring. */
+@Composable
+internal fun ScribbleBar(fraction: Float, color: Color, ink: Color, seed: Int, modifier: Modifier) {
+    val shown by animateFloatAsState(fraction.coerceIn(0f, 1f), spring(dampingRatio = 0.7f, stiffness = 60f), label = "meter")
+    Spacer(
+        modifier
+            .height(15.dp)
+            .drawWithCache {
+                val inset = 2.dp.toPx()
+                val zig = Path().apply {
+                    val step = 5.5.dp.toPx()
+                    var x = inset
+                    var up = false
+                    moveTo(x, size.height - inset)
+                    while (x < size.width + step) {
+                        x += step
+                        lineTo(x, if (up) size.height - inset else inset)
+                        up = !up
+                    }
+                }
+                val outline = wobblyPath(Wobble.closed(size.width, size.height, size.height / 2f, 8.dp.toPx(), 0.7.dp.toPx(), seed))
+                val scribble = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                val edge = Stroke(width = 2.2.dp.toPx())
+                onDrawBehind {
+                    clipRect(right = size.width * shown) { clipPath(outline) { drawPath(zig, color, style = scribble) } }
+                    drawPath(outline, ink, style = edge)
+                }
+            },
+    )
 }
 
 /** Feed, play or hug: a hand-drawn pill whose outline redraws itself when tapped. */

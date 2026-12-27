@@ -151,7 +151,16 @@ internal fun PhotosCard(photos: List<PhotoRef>, onOpen: (String) -> Unit) {
 
 /** Things to do together. Either of you can add, tick off or remove. */
 @Composable
-internal fun BucketCard(items: List<SharedItem>, done: Set<String>, canShare: Boolean, onAdd: (String) -> Unit, onToggle: (SharedItem, Boolean) -> Unit, onRemove: (SharedItem) -> Unit) {
+internal fun BucketCard(
+    items: List<SharedItem>,
+    done: Set<String>,
+    sending: Set<String>,
+    canShare: Boolean,
+    partner: String,
+    onAdd: (String) -> Unit,
+    onToggle: (SharedItem, Boolean) -> Unit,
+    onRemove: (SharedItem) -> Unit,
+) {
     var draft by remember { mutableStateOf("") }
     GlassCard(Modifier.fillMaxWidth().animateContentSize()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -173,13 +182,16 @@ internal fun BucketCard(items: List<SharedItem>, done: Set<String>, canShare: Bo
                         .border(2.dp, if (ticked) Palette.Mint else Palette.TextFaint, CircleShape),
                 ) { if (ticked) Icon(AppIcons.Check, "Done", tint = Palette.Night, modifier = Modifier.size(18.dp)) }
                 Spacer(Modifier.width(12.dp))
-                Text(
-                    item.data.optString("text"),
-                    color = if (ticked) Palette.TextFaint else Palette.Text,
-                    fontSize = 16.sp,
-                    textDecoration = if (ticked) TextDecoration.LineThrough else null,
-                    modifier = Modifier.weight(1f),
-                )
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        item.data.optString("text"),
+                        color = if (ticked) Palette.TextFaint else Palette.Text,
+                        fontSize = 16.sp,
+                        textDecoration = if (ticked) TextDecoration.LineThrough else null,
+                    )
+                    // Until their phone has it, their list doesn't show this change yet: say so, instead of looking out of step.
+                    if (item.id in sending) Text("Sending to $partner…", color = Palette.TextFaint, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
                 Box(contentAlignment = Alignment.Center, modifier = Modifier.size(36.dp).press(enabled = canShare) { onRemove(item) }.clip(CircleShape)) {
                     Icon(AppIcons.Close, "Remove", tint = Palette.TextFaint, modifier = Modifier.size(18.dp))
                 }

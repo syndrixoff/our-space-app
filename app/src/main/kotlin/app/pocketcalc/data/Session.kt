@@ -85,6 +85,7 @@ object Session {
             it.onTouch = { Touches.arrived(app) }
             it.onCall = { signal -> Calls.onSignal(app, signal) }
             it.onCallStream = { id, stream -> Calls.onStream(id, stream) }
+            it.onCallReached = { id -> Calls.onReached(id) }
             it.start()
         }
 

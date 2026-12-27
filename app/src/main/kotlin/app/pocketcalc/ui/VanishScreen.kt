@@ -42,7 +42,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -77,6 +79,7 @@ import kotlin.math.sin
 import kotlin.random.Random
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -110,6 +113,17 @@ internal fun VanishScreen(chat: Messenger, partner: String, online: Boolean, onL
     }
     BackHandler(onBack = onLeave)
     LaunchedEffect(messages.lastOrNull()?.id) { if (messages.isNotEmpty()) list.animateScrollToItem(0) }
+    // Read means really on screen for a moment: not a bubble the list lays out ahead, just off the edge. Only then does
+    // its time start.
+    val unread by rememberUpdatedState(messages.filter { !it.fromMe && it.goesAt == null }.mapTo(HashSet()) { it.id })
+    LaunchedEffect(list) {
+        snapshotFlow { list.layoutInfo.visibleItemsInfo.map { it.key } to unread }.collectLatest { (shown, waiting) ->
+            val seen = shown.filterIsInstance<String>().filter { it in waiting }
+            if (seen.isEmpty()) return@collectLatest
+            delay(500)
+            withContext(Dispatchers.IO) { seen.forEach { chat.vanishRead(it) } }
+        }
+    }
 
     fun send(body: String, photo: app.pocketcalc.media.PreparedPhoto? = null) {
         problem = null
@@ -165,13 +179,6 @@ internal fun VanishScreen(chat: Messenger, partner: String, online: Boolean, onL
                 modifier = Modifier.fillMaxSize(),
             ) {
                 items(messages.asReversed(), key = { it.id }) { message ->
-                    // On screen for a moment: read. Only then does its time start.
-                    if (!message.fromMe && message.goesAt == null) {
-                        LaunchedEffect(message.id) {
-                            delay(500)
-                            withContext(Dispatchers.IO) { chat.vanishRead(message.id) }
-                        }
-                    }
                     VanishBubble(message, Modifier.animateItem(fadeInSpec = tween(220), placementSpec = spring(dampingRatio = 0.7f, stiffness = 300f), fadeOutSpec = tween(80))) {
                         viewing = message.id
                     }

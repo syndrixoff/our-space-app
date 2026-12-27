@@ -89,6 +89,35 @@ class VanishTest {
     }
 
     @Test
+    fun oursTheirPhoneLostUnreadGoesAgainOnce() {
+        val delivered = theirs("still unread")
+        val read = theirs("already read")
+        val sending = theirs("not out yet")
+        room.sent(delivered, null, VanishRoom.Waiting("e1", delivered.id, byteArrayOf(1), 7))
+        room.sent(read, null, VanishRoom.Waiting("e2", read.id, byteArrayOf(2), 8))
+        room.sent(sending, null, VanishRoom.Waiting("e3", sending.id, byteArrayOf(3), 9))
+        room.delivered("e1")
+        room.delivered("e2")
+        room.readByThem(setOf(read.id))
+        // Only one that got there and hasn't been read: a read one is over, an unsent one is still on its way.
+        assertEquals(listOf(delivered.id), room.unreadByThem().map { it.id })
+
+        room.resend(delivered.id, VanishRoom.Waiting("e4", delivered.id, byteArrayOf(4), 10))
+        assertEquals(VanishMessage.State.WAITING, room.messages.value.first { it.id == delivered.id }.state)
+        assertEquals(listOf("e3", "e4"), room.line().map { it.envelopeId })
+        // Asked again before it went: not queued twice, and the spare envelope is wiped.
+        val spare = byteArrayOf(5, 5)
+        room.resend(delivered.id, VanishRoom.Waiting("e5", delivered.id, spare, 11))
+        assertEquals(listOf("e3", "e4"), room.line().map { it.envelopeId })
+        assertArrayEquals(byteArrayOf(0, 0), spare)
+        // Its day still counts from when it was first sent.
+        now += VanishRoom.UNREAD_MS
+        room.sweep()
+        assertFalse(room.messages.value.any { it.id == delivered.id })
+        assertFalse(room.line().any { it.messageId == delivered.id })
+    }
+
+    @Test
     fun itTravelsAndComesBackTheSame() {
         val words = theirs("hi da 😊")
         assertEquals(words, WirePayload.decode(words.encode()))

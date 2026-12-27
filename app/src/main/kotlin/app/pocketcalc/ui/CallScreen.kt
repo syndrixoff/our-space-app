@@ -29,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -41,17 +42,22 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.pocketcalc.call.CallHealth
 import app.pocketcalc.call.CallState
 import app.pocketcalc.call.Calls
+import app.pocketcalc.data.Session
 import app.pocketcalc.ui.theme.AppIcons
 import app.pocketcalc.ui.theme.GlowBackground
 import app.pocketcalc.ui.theme.LoveGradient
 import app.pocketcalc.ui.theme.Palette
 import app.pocketcalc.ui.theme.press
 import kotlin.math.sin
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /** A voice call with your partner, end-to-end encrypted over Tor. Shown whenever a call is on. */
 @Composable
@@ -65,7 +71,10 @@ fun CallScreen(state: CallState, onAccept: () -> Unit) {
             delay(500)
         }
     }
-    val ringing = state == CallState.Ringing || state == CallState.Calling || state == CallState.Connecting
+    val name by produceState<String?>(null) {
+        value = withContext(Dispatchers.IO) { runCatching { Session.running()?.partnerName() }.getOrNull()?.takeIf { it.isNotBlank() } }
+    }
+    val ringing = state == CallState.Ringing || state is CallState.Calling || state == CallState.Connecting
     val time by rememberInfiniteTransition(label = "call").animateFloat(
         0f, 1f, infiniteRepeatable(tween(2_400, easing = LinearEasing)), label = "t",
     )
@@ -103,10 +112,11 @@ fun CallScreen(state: CallState, onAccept: () -> Unit) {
                 }
             }
             Spacer(Modifier.height(20.dp))
-            Text("Your partner", color = Palette.Text, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
+            Text(name ?: "Your partner", color = Palette.Text, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
             Text(
                 when (state) {
-                    CallState.Calling -> "Calling…"
+                    // "Ringing" only once their phone really has the call: until then, it's still on its way.
+                    is CallState.Calling -> if (state.reached) "Ringing…" else "Calling…"
                     CallState.Ringing -> "Incoming call"
                     CallState.Connecting -> "Connecting securely…"
                     is CallState.Active -> clock(now - state.since)
@@ -119,6 +129,7 @@ fun CallScreen(state: CallState, onAccept: () -> Unit) {
                 modifier = Modifier.padding(top = 6.dp),
             )
             if (state is CallState.Active && state.rttMs > 0) DelayChip(state.rttMs, state.direct)
+            if (state is CallState.Active) trouble(state.health, name)?.let { SoundTrouble(it) }
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 14.dp)) {
                 Icon(AppIcons.Lock, null, tint = Palette.TextFaint, modifier = Modifier.size(14.dp))
                 // A direct call doesn't go over Tor (DirectPath): don't say it does.
@@ -149,12 +160,45 @@ fun CallScreen(state: CallState, onAccept: () -> Unit) {
                         tint = if (state.speaker) Palette.Night else Palette.Text,
                     ) { Calls.setSpeaker(!state.speaker) }
                 }
-                CallState.Calling, CallState.Connecting -> CallButton(AppIcons.HangUp, "Cancel", SolidColor(Palette.Danger)) { Calls.hangUp() }
+                is CallState.Calling, CallState.Connecting -> CallButton(AppIcons.HangUp, "Cancel", SolidColor(Palette.Danger)) { Calls.hangUp() }
                 else -> Unit
             }
             Spacer(Modifier.height(24.dp))
         }
     }
+}
+
+/**
+ * Why there's no sound, when there isn't: this phone's own trouble first (you can fix that one), then theirs, then the
+ * line. A phone whose sound system broke stays that way until it restarts (seen on a vivo after a SIM call).
+ */
+private fun trouble(health: CallHealth, name: String?): String? {
+    val them = name ?: "your partner"
+    val atStart = them.replaceFirstChar { it.uppercase() }
+    return when {
+        !health.myMic -> "Your microphone isn't working, so $them can't hear you. If this keeps up, restart your phone."
+        !health.mySpeaker -> "Your phone can't play sound right now. If this keeps up, restart your phone."
+        !health.theirMic -> "$atStart's microphone isn't working, so you can't hear them."
+        !health.theirSpeaker -> "$atStart's phone can't play sound right now, so they can't hear you."
+        !health.hearing -> "The connection is stuck. Waiting for $them's voice…"
+        else -> null
+    }
+}
+
+@Composable
+private fun SoundTrouble(text: String) {
+    Text(
+        text,
+        color = Palette.Text,
+        fontSize = 14.sp,
+        textAlign = TextAlign.Center,
+        modifier = Modifier
+            .padding(top = 12.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(Palette.Danger.copy(alpha = 0.22f))
+            .border(1.dp, Palette.Danger.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+    )
 }
 
 /** How far behind real time your partner's voice is: green is easy talking, amber needs a little patience. */

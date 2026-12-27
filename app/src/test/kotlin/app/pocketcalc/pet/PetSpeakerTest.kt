@@ -273,7 +273,8 @@ class PetSpeakerTest {
         assertEquals(Source.FALLBACK, spoken.source)
         assertEquals(listOf(Rejection.TIMEOUT), spoken.rejected)
         assertEquals("no retry once time is up", 1, model.calls)
-        assertTrue("took $tookMs ms", tookMs in 200..2_000)
+        // The clock may round a hair under the 200 ms it was given.
+        assertTrue("took $tookMs ms", tookMs in 190..2_000)
         assertNotNull(spoken.reply)
     }
 

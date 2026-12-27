@@ -1,9 +1,12 @@
 package app.pocketcalc.ui
 
+import android.os.Build
+import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -30,6 +33,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -61,11 +65,14 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -173,6 +180,12 @@ fun UsScreen(onBack: () -> Unit) {
     // A date picker shared by everything here that needs one; the callback gets the day picked.
     var pickingFor by remember { mutableStateOf<((LocalDate) -> Unit)?>(null) }
     var bucketDone by remember { mutableStateOf(emptySet<String>()) }
+    // Bucket items whose newest change (added, ticked, removed) hasn't reached the partner yet.
+    var bucketSending by remember { mutableStateOf(emptySet<String>()) }
+    // What you shared that's still on its way to the partner's phone.
+    var waiting by remember { mutableStateOf(emptySet<String>()) }
+    // The face you just tapped, shown at once (before it's stored and read back).
+    var tapped by remember { mutableStateOf<DayMood?>(null) }
     var insightsMine by remember { mutableStateOf(false) }
     var insightsTheirs by remember { mutableStateOf(false) }
     var myInsights by remember { mutableStateOf(emptyMap<LocalDate, Insights.Day>()) }
@@ -202,11 +215,13 @@ fun UsScreen(onBack: () -> Unit) {
                 letters = chat.sharedItems(Kinds.LETTER)
                 lettersOpened = chat.sharedItems(Kinds.LETTER_OPENED).map { it.data.optString("of") }.toSet()
                 photos = chat.photos()
+                waiting = chat.sharedWaiting()
                 val gone = chat.sharedItems(Kinds.BUCKET_GONE).map { it.data.optString("of") }.toSet()
                 bucket = chat.sharedItems(Kinds.BUCKET).filter { it.id !in gone }
                 // The newest tick or un-tick of each item wins.
-                bucketDone = chat.sharedItems(Kinds.BUCKET_DONE).groupBy { it.data.optString("of") }
-                    .filterValues { it.last().data.optBoolean("done") }.keys
+                val ticks = chat.sharedItems(Kinds.BUCKET_DONE).groupBy { it.data.optString("of") }
+                bucketDone = ticks.filterValues { it.last().data.optBoolean("done") }.keys
+                bucketSending = bucket.filter { it.id in waiting || ticks[it.id]?.last()?.id in waiting }.mapTo(HashSet()) { it.id }
                 val switches = chat.sharedItems(Kinds.INSIGHTS_ON)
                 insightsMine = switches.lastOrNull { it.byMe }?.data?.optBoolean("on") == true
                 insightsTheirs = switches.lastOrNull { !it.byMe }?.data?.optBoolean("on") == true
@@ -242,9 +257,12 @@ fun UsScreen(onBack: () -> Unit) {
         }
     }
 
-    fun share(kind: String, data: JSONObject) {
-        val chat = messenger ?: return
-        scope.launch { withContext(Dispatchers.IO) { runCatching { chat.share(kind, data) } } }
+    fun share(kind: String, data: JSONObject, failed: () -> Unit = {}) {
+        val chat = messenger ?: return failed()
+        scope.launch {
+            val done = withContext(Dispatchers.IO) { runCatching { chat.share(kind, data) }.isSuccess }
+            if (!done) failed()
+        }
     }
 
     val partner = partnerName ?: "Your partner"
@@ -252,7 +270,10 @@ fun UsScreen(onBack: () -> Unit) {
     val todayKey = today.toString()
     val mine = answers.lastOrNull { it.byMe && it.data.optString("day") == todayKey }
     val theirs = answers.lastOrNull { !it.byMe && it.data.optString("day") == todayKey }
-    val myMood = DayMood.of(moods.lastOrNull { it.byMe && it.data.optString("day") == todayKey }?.data?.optString("mood"))
+    val myMoodItem = moods.lastOrNull { it.byMe && it.data.optString("day") == todayKey }
+    val myMood = DayMood.of(myMoodItem?.data?.optString("mood"))
+    // Stored and read back: the tap has done its job.
+    LaunchedEffect(myMood) { if (myMood == tapped) tapped = null }
     val theirMood = moods.lastOrNull { !it.byMe && it.data.optString("day") == todayKey }?.let { DayMood.of(it.data.optString("mood")) }
     val (totIndex, totOptions) = remember(today) { ThisOrThat.forDay(today) }
     val myPick = picks.lastOrNull { it.byMe && it.data.optString("day") == todayKey }?.data?.optInt("pick")
@@ -305,12 +326,18 @@ fun UsScreen(onBack: () -> Unit) {
                         ) { if (mine == null) answering = true else readingAnswers = true }
 
                         MoodRow(
-                            chosen = myMood,
+                            chosen = tapped ?: myMood,
                             theirs = theirMood,
                             partner = partner,
                             enabled = canShare,
+                            sending = tapped != null || myMoodItem?.id in waiting,
                             modifier = Modifier.padding(top = 22.dp).rise(2),
-                        ) { mood -> share(Kinds.MOOD, JSONObject().put("day", todayKey).put("mood", mood.emoji)) }
+                        ) { mood ->
+                            if (mood != (tapped ?: myMood)) {
+                                tapped = mood
+                                share(Kinds.MOOD, JSONObject().put("day", todayKey).put("mood", mood.emoji)) { tapped = null }
+                            }
+                        }
 
                         Column(Modifier.padding(top = 18.dp).rise(3)) {
                             DashedLine()
@@ -352,7 +379,7 @@ fun UsScreen(onBack: () -> Unit) {
                             onOpen = { share(Kinds.LETTER_OPENED, JSONObject().put("of", it.id)) },
                         )
                         UsPage.BUCKET -> BucketCard(
-                            bucket, bucketDone, canShare,
+                            bucket, bucketDone, bucketSending, canShare, partner,
                             onAdd = { share(Kinds.BUCKET, JSONObject().put("text", it)) },
                             onToggle = { item, done -> share(Kinds.BUCKET_DONE, JSONObject().put("of", item.id).put("done", done)) },
                             onRemove = { share(Kinds.BUCKET_GONE, JSONObject().put("of", it.id)) },
@@ -594,17 +621,37 @@ private val FACE_MOVES = mapOf(
     DayMood.UPSET to listOf(Key(), Key(x = -5f, turn = -5f), Key(x = 5f, turn = 5f), Key(x = -5f, turn = -5f), Key(x = 5f, turn = 5f), Key()),
 )
 
-/** "How are you today?": five faces, the one you picked in butter yellow, and how your partner is. */
+/**
+ * "How are you today?": the question on its own line, five faces (the one you picked in butter yellow) that shrink to
+ * fit a narrow phone, what became of your tap (sending, or seen by your partner), and how your partner is, with their
+ * face. Nothing squeezes in beside the title.
+ */
 @Composable
-private fun MoodRow(chosen: DayMood?, theirs: DayMood?, partner: String, enabled: Boolean, modifier: Modifier, onPick: (DayMood) -> Unit) {
-    Column(modifier) {
-        Row(verticalAlignment = Alignment.Bottom) {
-            Text("How are you today?", color = Palette.Text, fontSize = 27.sp, lineHeight = 28.sp, fontFamily = Hand, modifier = Modifier.weight(1f))
-            if (theirs != null) Text("$partner feels ${theirs.label.lowercase()}", color = Palette.TextDim, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold)
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 9.dp)) {
+private fun MoodRow(chosen: DayMood?, theirs: DayMood?, partner: String, enabled: Boolean, sending: Boolean, modifier: Modifier, onPick: (DayMood) -> Unit) {
+    Column(modifier.fillMaxWidth()) {
+        Text("How are you today?", color = Palette.Text, fontSize = 27.sp, lineHeight = 30.sp, fontFamily = Hand)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().padding(top = 9.dp)) {
             for (mood in DayMood.entries) {
                 MoodFace(mood, mood == chosen, enabled, Modifier.weight(1f)) { onPick(mood) }
+            }
+        }
+        Text(
+            when {
+                !enabled -> "Pair and confirm your safety number to share how you feel."
+                chosen == null -> "Tap a face: $partner sees it too."
+                sending -> "Sending to $partner…"
+                else -> "$partner can see you feel ${chosen.label.lowercase()} ✓"
+            },
+            color = if (enabled && chosen != null && !sending) Palette.Mint else Palette.TextDim,
+            fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(top = 8.dp),
+        )
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
+            if (theirs != null) {
+                FaceMark(theirs, Modifier.size(26.dp))
+                Text("  $partner feels ${theirs.label.lowercase()} today", color = Palette.Text, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold)
+            } else {
+                Text("$partner hasn't said how they feel today.", color = Palette.TextFaint, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -614,15 +661,20 @@ private fun MoodRow(chosen: DayMood?, theirs: DayMood?, partner: String, enabled
 private fun MoodFace(mood: DayMood, chosen: Boolean, enabled: Boolean, modifier: Modifier, onPick: () -> Unit) {
     val ink = rememberInk()
     val moves = rememberMoves()
+    val view = LocalView.current
     val face = remember(mood) { PathParser().parsePathString(FACES.getValue(mood)).toPath() }
+    // The picked face grows a little, so the change is seen even out of the corner of an eye.
+    val grown by animateFloatAsState(if (chosen) 1.08f else 1f, spring(dampingRatio = 0.45f, stiffness = 500f), label = "picked")
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
             .semantics {
                 contentDescription = mood.label
                 role = Role.Button
+                selected = chosen
             }
             .press(enabled = enabled, ink = ink) {
+                view.performHapticFeedback(if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY)
                 moves.play(FACE_MOVES.getValue(mood), 760)
                 onPick()
             },
@@ -630,7 +682,14 @@ private fun MoodFace(mood: DayMood, chosen: Boolean, enabled: Boolean, modifier:
         Box(
             Modifier
                 .moved(moves, TransformOrigin(0.5f, 0.9f))
-                .size(58.dp)
+                .graphicsLayer {
+                    scaleX = grown
+                    scaleY = grown
+                }
+                // As big as the design (58), smaller where five don't fit.
+                .widthIn(max = 58.dp)
+                .fillMaxWidth()
+                .aspectRatio(1f)
                 .inkShape(if (chosen) Palette.Butter else Palette.PlumHigh, InkCream, ink, 29.dp, seed = 81 + mood.ordinal),
         ) {
             Canvas(Modifier.fillMaxSize()) {
@@ -644,7 +703,28 @@ private fun MoodFace(mood: DayMood, chosen: Boolean, enabled: Boolean, modifier:
                 }
             }
         }
-        Text(mood.label, color = Palette.Text, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp))
+        Text(
+            mood.label,
+            color = if (chosen) Palette.Butter else Palette.Text,
+            fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+    }
+}
+
+/** A mood's face, small and filled, for your partner's line. */
+@Composable
+private fun FaceMark(mood: DayMood, modifier: Modifier) {
+    val face = remember(mood) { PathParser().parsePathString(FACES.getValue(mood)).toPath() }
+    Canvas(modifier.clip(CircleShape).background(Palette.Mint)) {
+        val unit = size.width / 60f
+        scale(unit, unit, Offset.Zero) {
+            translate(8f, 9f) {
+                scale(1.35f, 1.35f, Offset.Zero) {
+                    drawPath(face, Palette.Ink, style = Stroke(3.2f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                }
+            }
+        }
     }
 }
 

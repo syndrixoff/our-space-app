@@ -7,6 +7,7 @@
     <string name="alert_calculator">History synced</string>
     <string name="alert_notes">Notes synced</string>
     <string name="alert_running">Ready</string>
+    <string name="alert_syncing">Syncing</string>
     <string name="channel_running">Background sync</string>
     <string name="channel_updates">Updates</string>
     <string name="channel_location">Location</string>

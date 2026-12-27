@@ -143,31 +143,44 @@ class PetModel private constructor(private var handle: Long, private val samplin
 /**
  * The model file. llama.cpp needs a real file, so it's put into private storage the first time it's needed and
  * checked against [SHA256] before it's ever used. It comes from the complete setup APK, which has it inside
- * (-PwithBrain), or is pushed over adb into this app's folder in shared storage (tools/push_pet_model.ps1). Once here
- * it stays: a small update APK without it doesn't take it away.
+ * (-PwithBrain), or is pushed over adb into this app's folder in shared storage (tools/push_pet_model.ps1), or is
+ * downloaded in the app from [URL] (BrainDownload). Once here it stays: a small update APK without it doesn't take it
+ * away.
  */
 object PetModelFile {
     const val NAME = "pet-brain-q4_k_m.gguf"
     /** Qwen2.5-1.5B-Instruct, tuned on Mochi's moments (tools/pet_training), Q4_K_M. */
     const val SHA256 = "4be29979bd694c28b2a13e3e4bdc421fa754f45d0adc1a388542adad6c15eb61"
+    /** Its size in bytes (940 MB). */
+    const val SIZE = 986_054_688L
+    /**
+     * Where the app downloads it, when neither the APK nor adb brought it: a GitHub release asset, fetched through Tor.
+     * A new brain goes up under a new tag, with a new [SHA256] and [SIZE] here.
+     */
+    const val URL = "https://github.com/syndrixoff/our-space-app/releases/download/brain-1/$NAME"
+
+    /** True while the in-app download writes [NAME].part: nothing else touches that file meanwhile. */
+    @Volatile internal var downloading = false
 
     /** The verified model, or null if it isn't on this phone. Reads all 940 MB the first time: call off the main thread. */
     @Synchronized
     fun ready(context: Context): File? {
-        val dir = File(context.noBackupFilesDir, "pet").apply { mkdirs() }
+        val dir = dir(context)
         val file = File(dir, NAME)
         val checked = File(dir, "$NAME.ok")
-        // Which brain was checked, too: a new SHA256 means the old file is checked again (and goes).
-        fun stamp() = "$SHA256:${file.length()}:${file.lastModified()}"
 
         if (file.exists()) {
-            if (checked.exists() && checked.readText() == stamp()) return file
-            if (file.inputStream().use { hash(it) { _, _ -> } } == SHA256) return file.also { checked.writeText(stamp()) }
+            if (checked.exists() && checked.readText() == stamp(file, SHA256)) return file
+            if (file.inputStream().use { hash(it) { _, _ -> } } == SHA256) return file.also { checked.writeText(stamp(file, SHA256)) }
             file.delete()
             checked.delete()
         }
-        val pushed = context.getExternalFilesDir(null)?.let { File(it, NAME) }?.takeIf { it.isFile }
-        val part = File(dir, "$NAME.part").apply { delete() }   // half unpacked, if the app was closed meanwhile
+        // The download owns the .part until it's whole and checked; then the file above is there.
+        if (downloading) return null
+        val pushed = pushed(context)
+        // Only with a whole copy at hand: otherwise the .part may be a download, to carry on with later.
+        if (pushed == null && !hasBundled(context)) return null
+        val part = part(context).apply { delete() }   // half unpacked or half downloaded: this copy is whole
         val sum = runCatching {
             (pushed?.inputStream() ?: bundled(context, dir) ?: return null).use { input -> part.outputStream().use { out -> hash(input) { b, n -> out.write(b, 0, n) } } }
         }.getOrElse {
@@ -175,13 +188,51 @@ object PetModelFile {
             return null
         }
         pushed?.delete()
-        if (sum != SHA256 || !part.renameTo(file)) {
-            part.delete()
-            return null
-        }
-        checked.writeText(stamp())
-        return file
+        return if (keep(part, file, checked, sum, SHA256)) file else null
     }
+
+    /**
+     * The downloaded [NAME].part, checked against [SHA256] (reads all 940 MB) and kept as the brain. Null if it isn't
+     * the brain: then it's deleted, damaged. Call off the main thread.
+     */
+    @Synchronized
+    fun install(context: Context): File? {
+        val dir = dir(context)
+        val file = File(dir, NAME)
+        return if (adopt(part(context), file, File(dir, "$NAME.ok"), SHA256)) file else null
+    }
+
+    /** Hashes [part] and makes it [file] if it's [expected]; deletes it if not (or if it can't be read). */
+    internal fun adopt(part: File, file: File, checked: File, expected: String): Boolean =
+        keep(part, file, checked, runCatching { part.inputStream().use { hash(it) { _, _ -> } } }.getOrNull(), expected)
+
+    private fun keep(part: File, file: File, checked: File, sum: String?, expected: String): Boolean {
+        if (sum != expected || !part.renameTo(file)) {
+            part.delete()
+            return false
+        }
+        checked.writeText(stamp(file, expected))
+        return true
+    }
+
+    /** Which brain was checked, too: a new SHA256 means the old file is checked again (and goes). */
+    private fun stamp(file: File, sha: String) = "$sha:${file.length()}:${file.lastModified()}"
+
+    /** True if the brain is on this phone (checked when it's loaded, not here). */
+    fun has(context: Context): Boolean = File(dir(context), NAME).isFile
+
+    /** True if a whole copy will be unpacked the next time she's opened: the complete APK's, or one pushed over adb. */
+    fun comesAnotherWay(context: Context): Boolean = pushed(context) != null || hasBundled(context)
+
+    /** Where the brain is written before it's checked: unpacked, or as much as has been downloaded so far. */
+    fun part(context: Context): File = File(dir(context), "$NAME.part")
+
+    /** Her folder in this app's private storage, kept out of backups. */
+    fun dir(context: Context): File = File(context.noBackupFilesDir, "pet").apply { mkdirs() }
+
+    private fun pushed(context: Context): File? = context.getExternalFilesDir(null)?.let { File(it, NAME) }?.takeIf { it.isFile }
+
+    private fun hasBundled(context: Context): Boolean = runCatching { context.assets.openFd(BUNDLED).close() }.isSuccess
 
     /** The one inside the setup APK, or null if this APK has none, or there's no room to unpack it. */
     private fun bundled(context: Context, dir: File): InputStream? {
@@ -191,7 +242,7 @@ object PetModelFile {
 
     private const val BUNDLED = "pet-brain-1.5b-q4_k_m.gguf"
     /** Never fill the phone up for her sake. */
-    private const val SPARE_BYTES = 500L * 1024 * 1024
+    internal const val SPARE_BYTES = 500L * 1024 * 1024
 
     private inline fun hash(input: InputStream, each: (ByteArray, Int) -> Unit): String {
         val digest = MessageDigest.getInstance("SHA-256")

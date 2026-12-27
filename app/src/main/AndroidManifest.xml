@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Tor: the only network use. Everything sent is end-to-end encrypted to the partner's phone. -->
+    <!-- Tor: the only network use. Everything sent is end-to-end encrypted to the partner's phone; public files (map
+         tiles, the pet's brain) are fetched through it too. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- To notice the phone switching networks (Wi-Fi, mobile data) and restart Tor's connections at once. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -15,6 +16,8 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- The pet's brain (940 MB), downloaded when the user asks, keeps going off screen (see background/FetchService.kt). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <!-- Location sharing, only when the owner starts it, always for a set time (see location/ShareService.kt). -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
@@ -90,6 +93,12 @@
             android:name=".call.CallService"
             android:exported="false"
             android:foregroundServiceType="microphone"
+            android:stopWithTask="false" />
+
+        <service
+            android:name=".background.FetchService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync"
             android:stopWithTask="false" />
     </application>
 </manifest>

@@ -29,6 +29,7 @@ object Alerts {
     private const val SOS_ID = 4
     private const val RING_ID = 5
     const val CALL_ID = 6
+    const val SYNC_ID = 7
     private const val CALLS = "calls"
     private const val IN_CALL = "in-call"
     private const val RUNNING = "running"
@@ -87,6 +88,27 @@ object Alerts {
             .setOngoing(true)
             .setSilent(true)
             .setShowWhen(false)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
+            .setContentIntent(open(context, disguise))
+            .build()
+    }
+
+    /**
+     * Shown while a big download runs in the background (the pet's brain): the same quiet look as [running], saying
+     * only "Syncing", with a bar. Never what it is or how big.
+     */
+    fun syncing(context: Context, percent: Int): Notification {
+        val disguise = Disguise.current(context)
+        return NotificationCompat.Builder(context, RUNNING)
+            .setSmallIcon(disguise.statusIcon)
+            .setContentTitle(context.getString(disguise.label))
+            .setContentText(context.getString(R.string.alert_syncing))
+            .setProgress(100, percent, false)
+            .setOngoing(true)
+            .setSilent(true)
+            .setShowWhen(false)
+            .setOnlyAlertOnce(true)
             .setPriority(NotificationCompat.PRIORITY_MIN)
             .setVisibility(NotificationCompat.VISIBILITY_SECRET)
             .setContentIntent(open(context, disguise))

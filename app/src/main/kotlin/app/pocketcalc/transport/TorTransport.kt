@@ -352,10 +352,27 @@ class TorTransport(
         }
     }
 
-    /** Opens a stream to the partner for a call: a signed request, then the connection is the call's. */
+    /**
+     * Opens a stream to the partner for a call: a signed request, then the connection is the call's. Takes over the open
+     * connection when there is one (messages and pings keep it warm), so the call connects at once; otherwise opens one.
+     */
     fun openStream(onionHost: String, path: String, body: ByteArray, timeoutMs: Int): Stream {
         if (!ready || !ONION.matches(onionHost)) throw IOException("tor not ready")
-        val link = connect(onionHost, timeoutMs)
+        synchronized(links) { links.remove(onionHost) }?.let { open ->
+            try {
+                open.socket.soTimeout = REUSED_TIMEOUT_MS
+                return stream(open, path, body)
+            } catch (refused: Refused) {
+                // Their phone answered and said no: a new connection would hear the same.
+                throw refused
+            } catch (stale: IOException) {
+                // The circuit went away meanwhile: open a new connection below.
+            }
+        }
+        return stream(connect(onionHost, timeoutMs), path, body)
+    }
+
+    private fun stream(link: Link, path: String, body: ByteArray): Stream {
         try {
             exchange(link, path, body)
             // (A LocalSocket can't say whether it's closed: the link keeps its own flag.)
@@ -419,11 +436,11 @@ class TorTransport(
      * HTTPS GET of a public file (map tiles) through Tor. The name goes to Tor, never to system DNS, and
      * the certificate must match [host]. Throws on any failure.
      */
-    fun fetch(host: String, path: String, maxBytes: Int, userAgent: String): ByteArray =
-        https(host, "GET $path HTTP/1.0\r\nHost: $host\r\nUser-Agent: $userAgent\r\nAccept: image/png\r\n\r\n", ByteArray(0), maxBytes).let { (status, body) ->
-            if (status != 200) throw IOException("fetch refused: $status")
-            body
-        }
+    fun fetch(host: String, path: String, maxBytes: Int, userAgent: String): ByteArray {
+        val (status, body) = get(host, path, userAgent, "image/png").use { whole(it, 1, maxBytes) }
+        if (status != 200) throw IOException("fetch refused: $status")
+        return body
+    }
 
     /** HTTPS POST of JSON to a public website through Tor, with the same checks as [fetch]. Returns the status and the reply. */
     fun postTo(host: String, path: String, json: ByteArray, maxBytes: Int, userAgent: String): Pair<Int, ByteArray> =
@@ -431,15 +448,51 @@ class TorTransport(
             host,
             "POST $path HTTP/1.0\r\nHost: $host\r\nUser-Agent: $userAgent\r\nAccept: application/json\r\n" +
                 "Content-Type: application/json\r\nContent-Length: ${json.size}\r\n\r\n",
-            json, maxBytes,
-        )
+            json,
+        ).use { whole(it, 0, maxBytes) }
 
     /** New connections take a new path through Tor from now on: for when a website turns one exit away. Open ones stay. */
     fun newPath() {
         runCatching { command("SIGNAL NEWNYM") }
     }
 
-    private fun https(host: String, header: String, send: ByteArray, maxBytes: Int): Pair<Int, ByteArray> {
+    /** The status and the whole body of a small reply; throws above [maxBytes]. */
+    private fun whole(reply: Reply, minBytes: Int, maxBytes: Int): Pair<Int, ByteArray> {
+        val length = reply.headers["content-length"]?.toIntOrNull()
+        if (length != null) {
+            // A refusal may well be empty: only a file that was given must have something in it.
+            if (length !in (if (reply.status == 200) minBytes else 0)..maxBytes) throw IOException("file too large")
+            return reply.status to read(reply.body, length)
+        }
+        val body = ByteArrayOutputStream()
+        val buffer = ByteArray(16 * 1024)
+        while (true) {
+            val n = reply.body.read(buffer)
+            if (n < 0) break
+            body.write(buffer, 0, n)
+            if (body.size() > maxBytes) throw IOException("file too large")
+        }
+        return reply.status to body.toByteArray()
+    }
+
+    /** A public server's answer, read as it comes: [status], [headers] (names in lower case), then the [body]. */
+    class Reply internal constructor(val status: Int, val headers: Map<String, String>, val body: InputStream, private val socket: LocalSocket) : Closeable {
+        override fun close() {
+            runCatching { socket.close() }
+        }
+    }
+
+    /**
+     * HTTPS GET of a public file through Tor, streamed, from byte [from] on (a Range request) for a big file that comes
+     * in several goes (the pet's brain). As [fetch]: the name goes to Tor, the certificate must match [host]. Any
+     * status comes back, redirects too, for the caller to judge; a read that waits 30 s fails. Close it when done.
+     */
+    fun get(host: String, path: String, userAgent: String, accept: String, from: Long = 0): Reply {
+        val range = if (from > 0) "Range: bytes=$from-\r\n" else ""
+        return https(host, "GET $path HTTP/1.0\r\nHost: $host\r\nUser-Agent: $userAgent\r\nAccept: $accept\r\n$range\r\n", ByteArray(0))
+    }
+
+    private fun https(host: String, header: String, send: ByteArray): Reply {
         if (!ready) throw IOException("tor not ready")
         val raw = connectTo(socksPath)
         try {
@@ -449,30 +502,18 @@ class TorTransport(
             // TLS by hand (TlsStreams): no SSLSocket can sit on a Unix socket. Same checks: a trusted chain for [host].
             val tls = TlsStreams(host, 443, rawIn, raw.outputStream)
             tls.handshake()
-            // HTTP/1.0: the reply is the plain body, ending when the server closes the connection.
+            // HTTP/1.0: the reply is the plain body (never chunked), ending when the server closes the connection.
             tls.output.apply {
                 write(header.toByteArray(Charsets.US_ASCII) + send)
                 flush()
             }
             val input = BufferedInputStream(tls.input)
             val status = line(input) ?: throw EOFException()
-            val code = Regex("HTTP/1\\.[01] ([0-9]{3})( .*)?").matchEntire(status)?.groupValues?.get(1)?.toInt() ?: throw IOException("not http")
-            val length = headers(input)["content-length"]?.toIntOrNull()
-            if (length != null) {
-                if (length !in 0..maxBytes) throw IOException("file too large")
-                return code to read(input, length)
-            }
-            val body = ByteArrayOutputStream()
-            val buffer = ByteArray(16 * 1024)
-            while (true) {
-                val n = input.read(buffer)
-                if (n < 0) break
-                body.write(buffer, 0, n)
-                if (body.size() > maxBytes) throw IOException("file too large")
-            }
-            return code to body.toByteArray()
-        } finally {
+            val code = STATUS.matchEntire(status)?.groupValues?.get(1)?.toInt() ?: throw IOException("not http: ${status.take(16)}")
+            return Reply(code, headers(input), input, raw)
+        } catch (failed: Exception) {
             raw.close()
+            throw failed
         }
     }
 
@@ -606,6 +647,7 @@ class TorTransport(
         const val REUSED_TIMEOUT_MS = 10_000
         const val FETCH_TIMEOUT_MS = 30_000
         val ONION = Regex("[a-z2-7]{56}\\.onion")
+        val STATUS = Regex("HTTP/1\\.[01] (\\d{3})(?: .*)?")
 
         fun line(input: InputStream): String? {
             val out = ByteArrayOutputStream()

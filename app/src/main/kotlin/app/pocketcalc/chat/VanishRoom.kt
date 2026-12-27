@@ -31,7 +31,8 @@ class VanishMessage(
  * log and no model, and nothing that reads the chat (the pet, moods, words that set off a moment, the album, backups)
  * is given this class. What waits to be sent waits here too, already encrypted.
  *
- * So a full lock, a restart or the app being closed by Android ends them all, read or not. Otherwise each goes
+ * So a full lock, a restart or the app being closed by Android ends them all here, read or not. Ours that the partner's
+ * phone lost that way before reading them are sent again from here ([unreadByThem], [resend]). Otherwise each goes
  * [VanishMessage.seconds] after it's read: on both phones, as the reader's phone says when it was. Unread ones go
  * after a day. Safe to call from any thread. No Android here.
  */
@@ -89,6 +90,25 @@ class VanishRoom(private val clock: () -> Long) {
     @Synchronized
     fun queue(envelope: Waiting) {
         waiting += envelope
+    }
+
+    /** Ours that reached their phone but haven't been read there: gone from it if their app restarted since. */
+    @Synchronized
+    fun unreadByThem(): List<VanishMessage> = _messages.value.filter { it.fromMe && it.goesAt == null && it.state == VanishMessage.State.DELIVERED }
+
+    /**
+     * One of ours goes again (their phone lost it unread), freshly encrypted: it waits its turn as when it was new. Its
+     * day still counts from when it was first sent. Their phone takes the same one only once.
+     */
+    @Synchronized
+    fun resend(id: String, envelope: Waiting) {
+        val message = _messages.value.firstOrNull { it.id == id && it.fromMe && it.goesAt == null }
+        if (message == null || waiting.any { it.messageId == id }) {
+            envelope.sealed.fill(0)
+            return
+        }
+        waiting += envelope
+        _messages.value = _messages.value.map { if (it.id == id) it.with(VanishMessage.State.WAITING) else it }
     }
 
     /** What's waiting to be sent, oldest first. */

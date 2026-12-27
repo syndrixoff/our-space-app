@@ -25,18 +25,25 @@ import kotlin.concurrent.thread
  *
  * Tor delivers every packet, in order, but unevenly: a short stall, then a burst. Playback keeps a
  * small cushion and, after a burst, skips the oldest audio instead of letting the delay grow.
+ *
+ * The phone's sound system can refuse the microphone or speaker, or die mid-call (it restarts on its own, or after a
+ * phone restart): each side keeps trying to reopen, and [onTrouble] says which one isn't working right now.
  */
-class CallAudio(private val onPacket: (ByteArray) -> Unit) {
+class CallAudio(private val onPacket: (ByteArray) -> Unit, private val onTrouble: (Trouble) -> Unit = {}) {
+    /** What this phone can't do right now: record ([mic]) or play ([speaker]). */
+    data class Trouble(val mic: Boolean = false, val speaker: Boolean = false)
+
     @Volatile var muted = false
     @Volatile private var running = false
     private val incoming = LinkedBlockingDeque<ByteArray>()
     private var threads = emptyList<Thread>()
+    private var trouble = Trouble()
 
     fun start() {
         running = true
         threads = listOf(
-            thread(name = "call-capture") { guarded("capture", ::capture) },
-            thread(name = "call-playback") { guarded("playback", ::playback) },
+            thread(name = "call-capture") { guarded("capture", { report { it.copy(mic = true) } }, ::capture) },
+            thread(name = "call-playback") { guarded("playback", { report { it.copy(speaker = true) } }, ::playback) },
         )
     }
 
@@ -50,57 +57,81 @@ class CallAudio(private val onPacket: (ByteArray) -> Unit) {
         threads.forEach { it.join(500) }
     }
 
-    private fun guarded(what: String, body: () -> Unit) {
-        try {
-            body()
-        } catch (failed: Exception) {
-            // No microphone or speaker (or a codec problem): the call carries on, silent in that direction.
-            if (BuildConfig.DEBUG) Log.w(TAG, "$what stopped: ${failed.javaClass.simpleName}")
+    /** Runs [body] until the call ends; whenever it fails (no microphone, no speaker, a codec), says so and tries again. */
+    private fun guarded(what: String, failed: () -> Unit, body: () -> Unit) {
+        while (running) {
+            try {
+                body()
+            } catch (stopped: Exception) {
+                if (BuildConfig.DEBUG) Log.w(TAG, "$what stopped: ${stopped.javaClass.simpleName} ${stopped.message?.take(60)}")
+                if (!running) return
+                failed()
+                Thread.sleep(RETRY_MS)
+            }
         }
     }
 
+    @Synchronized
+    private fun report(change: (Trouble) -> Trouble) {
+        val now = change(trouble)
+        if (now == trouble) return
+        trouble = now
+        onTrouble(now)
+    }
+
+    /** The voice-call microphone (with the phone's echo cancelling); the plain one if a phone refuses it; null if neither opens. */
     @SuppressLint("MissingPermission") // The call screen asks for the microphone before any call starts.
-    private fun capture() {
+    private fun openRecorder(): AudioRecord? {
         val minBuffer = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-        val recorder = AudioRecord(
-            MediaRecorder.AudioSource.VOICE_COMMUNICATION, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT,
-            maxOf(minBuffer, FRAME_BYTES * 4),
-        )
-        if (recorder.state != AudioRecord.STATE_INITIALIZED) {
+        for (source in listOf(MediaRecorder.AudioSource.VOICE_COMMUNICATION, MediaRecorder.AudioSource.MIC)) {
+            val recorder = runCatching {
+                AudioRecord(source, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(minBuffer, FRAME_BYTES * 4))
+            }.getOrNull() ?: continue
+            if (recorder.state == AudioRecord.STATE_INITIALIZED) return recorder
             recorder.release()
-            throw IllegalStateException("no microphone")
         }
+        return null
+    }
+
+    private fun capture() {
+        val recorder = openRecorder() ?: throw IllegalStateException("no microphone")
         val session = recorder.audioSessionId
         val effects = listOfNotNull(
             if (AcousticEchoCanceler.isAvailable()) AcousticEchoCanceler.create(session) else null,
             if (NoiseSuppressor.isAvailable()) NoiseSuppressor.create(session) else null,
             if (AutomaticGainControl.isAvailable()) AutomaticGainControl.create(session) else null,
         )
-        effects.forEach { it.enabled = true }
-        val encoder = MediaCodec.createEncoderByType(MIME).apply {
-            configure(
-                MediaFormat.createAudioFormat(MIME, RATE, 1).apply {
-                    setInteger(MediaFormat.KEY_BIT_RATE, BITRATE)
-                    setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, FRAME_BYTES)
-                },
-                null, null, MediaCodec.CONFIGURE_FLAG_ENCODE,
-            )
-            start()
-        }
-        val pcm = ByteArray(FRAME_BYTES)
-        val info = MediaCodec.BufferInfo()
-        var timeUs = 0L
-        recorder.startRecording()
+        effects.forEach { runCatching { it.enabled = true } }
+        var encoder: MediaCodec? = null
         try {
+            encoder = MediaCodec.createEncoderByType(MIME).apply {
+                configure(
+                    MediaFormat.createAudioFormat(MIME, RATE, 1).apply {
+                        setInteger(MediaFormat.KEY_BIT_RATE, BITRATE)
+                        setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, FRAME_BYTES)
+                    },
+                    null, null, MediaCodec.CONFIGURE_FLAG_ENCODE,
+                )
+                start()
+            }
+            val pcm = ByteArray(FRAME_BYTES)
+            val info = MediaCodec.BufferInfo()
+            var timeUs = 0L
+            recorder.startRecording()
+            if (recorder.recordingState != AudioRecord.RECORDSTATE_RECORDING) throw IllegalStateException("microphone busy")
+            report { it.copy(mic = false) }
             while (running) {
                 var read = 0
                 while (read < FRAME_BYTES && running) {
                     val n = recorder.read(pcm, read, FRAME_BYTES - read)
-                    if (n <= 0) break
+                    // The sound system died (it restarts by itself) or took the microphone away: open it again.
+                    // Never carry on without it: a failed read returns at once, and silence would flood the call.
+                    if (n <= 0) throw IllegalStateException("microphone stopped: $n")
                     read += n
                 }
+                if (!running) break
                 // Muted still sends (silent) packets, so the partner's playback keeps its rhythm.
-                if (muted || read < FRAME_BYTES) pcm.fill(0)
+                if (muted) pcm.fill(0)
                 val input = encoder.dequeueInputBuffer(10_000)
                 if (input >= 0) {
                     encoder.getInputBuffer(input)!!.apply {
@@ -127,9 +158,11 @@ class CallAudio(private val onPacket: (ByteArray) -> Unit) {
         } finally {
             runCatching { recorder.stop() }
             recorder.release()
-            effects.forEach { it.release() }
-            runCatching { encoder.stop() }
-            encoder.release()
+            effects.forEach { runCatching { it.release() } }
+            encoder?.let {
+                runCatching { it.stop() }
+                it.release()
+            }
         }
     }
 
@@ -168,6 +201,7 @@ class CallAudio(private val onPacket: (ByteArray) -> Unit) {
                     val output = decoder.dequeueOutputBuffer(info, 0)
                     if (output == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                         track?.release()
+                        track = null
                         track = speaker(decoder.outputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE))
                         continue
                     }
@@ -179,7 +213,10 @@ class CallAudio(private val onPacket: (ByteArray) -> Unit) {
                             position(info.offset)
                             get(pcm)
                         }
-                        out.write(pcm, 0, pcm.size)
+                        // The sound system died (it restarts by itself): open the speaker again.
+                        val written = out.write(pcm, 0, pcm.size)
+                        if (written < 0) throw IllegalStateException("speaker stopped: $written")
+                        report { it.copy(speaker = false) }
                     }
                     decoder.releaseOutputBuffer(output, false)
                 }
@@ -194,16 +231,23 @@ class CallAudio(private val onPacket: (ByteArray) -> Unit) {
         }
     }
 
+    /** Throws if the phone won't give us its earpiece or speaker. */
     private fun speaker(rate: Int): AudioTrack {
         val minBuffer = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
-        return AudioTrack.Builder()
+        val track = AudioTrack.Builder()
             .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
             .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(rate).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
             .setTransferMode(AudioTrack.MODE_STREAM)
             .setBufferSizeInBytes(maxOf(minBuffer, rate / 50 * 2 * 3))
             .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
             .build()
-            .also { it.play() }
+        try {
+            track.play()
+        } catch (refused: IllegalStateException) {
+            track.release()
+            throw refused
+        }
+        return track
     }
 
     /** Android's Opus decoder needs the stream header and its delays, which a live call never sends. */
@@ -230,6 +274,8 @@ class CallAudio(private val onPacket: (ByteArray) -> Unit) {
         private const val FRAME_BYTES = RATE / 50 * 2
         private const val FRAME_US = 20_000L
         private const val PRE_SKIP = 312
+        /** Between tries at a microphone or speaker the phone refused. */
+        private const val RETRY_MS = 1_000L
         // 60 ms of cushion; more than 300 ms waiting means we've fallen behind, so skip ahead.
         private const val CUSHION = 3
         private const val MAX_QUEUED = 15

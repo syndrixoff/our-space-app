@@ -41,20 +41,38 @@ object PetModelHost : PetGenerator {
             if (model != null || loading) return
             loading = true
         }
+        worker.post { load(app) }
+    }
+
+    /**
+     * Her brain just arrived on the phone (downloaded in the app): loaded now if her screen is showing, so she talks
+     * with it straight away. After any load already under way, which may have looked before the file was there.
+     */
+    fun arrived(context: Context) {
+        val app = context.applicationContext
+        worker.post {
+            synchronized(lock) {
+                if (users == 0 || model != null || loading) return@post
+                loading = true
+            }
+            load(app)
+        }
+    }
+
+    /** On [worker], with [loading] set. */
+    private fun load(app: Context) {
         if (!watching) {
             watching = true
             app.registerComponentCallbacks(LowMemory)
         }
-        worker.post {
-            val loaded = runCatching {
-                PetModelFile.ready(app)?.takeIf { fits(app, it.length()) }?.let { PetModel.load(app, it, PetPrompt.load(app).sampling) }
-            }.getOrNull()
-            synchronized(lock) {
-                loading = false
-                // Everyone left while it loaded: it goes after the usual minute.
-                model = loaded
-                if (users == 0) worker.postDelayed(unload, UNLOAD_AFTER_MS)
-            }
+        val loaded = runCatching {
+            PetModelFile.ready(app)?.takeIf { fits(app, it.length()) }?.let { PetModel.load(app, it, PetPrompt.load(app).sampling) }
+        }.getOrNull()
+        synchronized(lock) {
+            loading = false
+            // Everyone left while it loaded: it goes after the usual minute.
+            model = loaded
+            if (users == 0) worker.postDelayed(unload, UNLOAD_AFTER_MS)
         }
     }
 
@@ -65,8 +83,15 @@ object PetModelHost : PetGenerator {
      */
     private fun fits(app: Context, bytes: Long): Boolean {
         val memory = ActivityManager.MemoryInfo().also { app.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }
-        return !memory.lowMemory && memory.totalMem >= ENOUGH_RAM && memory.availMem > bytes + SPARE_BYTES
+        return !memory.lowMemory && canHold(memory.totalMem) && memory.availMem > bytes + SPARE_BYTES
     }
+
+    /** A phone with [totalRam] bytes could ever hold her brain: a "6 GB" phone or bigger. */
+    fun canHold(totalRam: Long): Boolean = totalRam >= ENOUGH_RAM
+
+    /** This phone's RAM, all of it (not what's free now). */
+    fun totalRam(context: Context): Long =
+        ActivityManager.MemoryInfo().also { context.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }.totalMem
 
     /** A screen is done with it: unloaded a minute after the last one, unless someone opens it again first. */
     fun close() {
