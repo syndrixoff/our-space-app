@@ -6,6 +6,7 @@
   <a href="https://www.syndrix.tech/couplesapp/test"><b>Download</b></a> &nbsp;·&nbsp;
   <a href="share/HOW-TO-INSTALL-AND-PAIR.md"><b>Install and pair</b></a> &nbsp;·&nbsp;
   <a href="#build-it-yourself"><b>Build it yourself</b></a> &nbsp;·&nbsp;
+  <a href="docs/GUIDE.md"><b>Technical guide</b></a> &nbsp;·&nbsp;
   <a href="https://github.com/syndrixoff/our-space-app/releases"><b>Releases</b></a>
 </p>
 
