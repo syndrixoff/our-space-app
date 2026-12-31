@@ -10,7 +10,7 @@ import kotlin.math.sqrt
  *
  *  - it was held first (tilted for [HELD_MS]): using it on a table from the start never counts as putting it down;
  *  - it now lies flat, face up or down;
- *  - it's been stiller than any hand can hold it for [STILL_MS] ([TYPING_STILL_MS] with the keyboard open);
+ *  - it's been stiller than any hand can hold it for [still] ([TYPING_STILL_MS] at least with the keyboard open);
  *  - the screen hasn't been touched for as long.
  *
  * Any movement starts the wait again. No Android here.
@@ -22,6 +22,9 @@ class PutDown {
     private var tiltedSince: Long? = null
     private var held = false
     private var touchedAt = Long.MIN_VALUE / 2
+
+    /** How long it has to lie there, in ms. */
+    var still = STILL_MS
 
     /** Starts over: the app was just opened, or something it shouldn't interrupt is going on. */
     fun reset() {
@@ -45,7 +48,7 @@ class PutDown {
             return false
         }
         tiltedSince = null
-        val wait = if (typing) TYPING_STILL_MS else STILL_MS
+        val wait = if (typing) max(still, TYPING_STILL_MS) else still
         window.addLast(Sample(at, x, y, z))
         while (at - window.first().at > wait) window.removeFirst()
         if (!held || at - touchedAt < wait || at - window.first().at < wait * 9 / 10) return false
@@ -73,8 +76,8 @@ class PutDown {
         /** Within about 10 degrees of level. */
         const val FLAT = 0.985f
         const val HELD_MS = 1_000L
-        const val STILL_MS = 5_000L
-        const val TYPING_STILL_MS = 20_000L
+        const val STILL_MS = 30_000L
+        const val TYPING_STILL_MS = 60_000L
         /** Measured on a vivo V2422: on a table 0.01 to 0.03, in a hand 0.06 to 3.7. A noisier sensor just never locks. */
         const val STILL = 0.04f
         private const val MIN_SAMPLES = 20

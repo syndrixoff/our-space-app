@@ -67,6 +67,15 @@ sealed interface WirePayload {
     /** The call ended, was declined, or the partner is busy. */
     data class CallEnd(val id: String, val at: Long, val reason: String) : WirePayload
 
+    /** A piece of the partner's own voice from a call you both agreed to record ([of]); [data] is base64. */
+    data class CallTrack(val id: String, val of: String, val part: Int, val parts: Int, val ms: Long, val data: String) : WirePayload
+
+    /** What the partner said in it, written down on their phone (Recordings.write). */
+    data class CallWords(val id: String, val of: String, val words: String) : WirePayload
+
+    /** The partner deleted a recorded call: it goes here too. */
+    data class CallForget(val id: String, val of: String) : WirePayload
+
     /**
      * A kind this version doesn't know yet, from a partner on a newer version. It is accepted and
      * skipped: refusing it would hold up every message queued behind it.
@@ -94,6 +103,9 @@ sealed interface WirePayload {
         is VanishRead -> JSONObject().put("t", "vanish-read").put("id", id).put("at", at).put("of", JSONArray(of))
         is CallOffer -> JSONObject().put("t", "call").put("id", id).put("at", at).put("key", key)
         is CallEnd -> JSONObject().put("t", "call-end").put("id", id).put("at", at).put("reason", reason)
+        is CallTrack -> JSONObject().put("t", "call-track").put("id", id).put("of", of).put("part", part).put("parts", parts).put("ms", ms).put("data", data)
+        is CallWords -> JSONObject().put("t", "call-words").put("id", id).put("of", of).put("words", words)
+        is CallForget -> JSONObject().put("t", "call-forget").put("id", id).put("of", of)
         is Unknown -> throw IllegalStateException("unknown payloads are never sent")
     }.toString().encodeToByteArray()
 
@@ -103,6 +115,8 @@ sealed interface WirePayload {
         private val WORD = Regex("[a-z_]{1,16}")
         /** 32 bytes, base64. */
         private val KEY = Regex("[A-Za-z0-9+/]{43}=")
+        private const val MAX_PARTS = 200
+        private const val MAX_CALL_MS = 3 * 60 * 60_000L
         private const val MAX_PET_NAME = 40
         private const val MAX_SHARED = 4 * 1024
         /** Base64 of the largest photo or voice message: about 315 KB of bytes. */
@@ -111,7 +125,9 @@ sealed interface WirePayload {
         private val WAVE = Regex("[0-9a-f]{0,64}")
 
         fun decode(bytes: ByteArray): WirePayload {
-            val json = JSONObject(bytes.decodeToString())
+            val text = bytes.decodeToString()
+            require(shallow(text)) { "nested too deep" }
+            val json = JSONObject(text)
             val id = json.getString("id")
             require(ID.matches(id)) { "invalid id" }
             return when (json.getString("t")) {
@@ -140,7 +156,7 @@ sealed interface WirePayload {
                 "shared" -> Shared(
                     id, json.getLong("at"),
                     json.getString("kind").also { require(WORD.matches(it)) { "invalid kind" } },
-                    json.getString("data").also { require(it.length <= MAX_SHARED && JSONObject(it).length() >= 0) { "invalid data" } },
+                    json.getString("data").also { require(it.length <= MAX_SHARED && shallow(it) && JSONObject(it).length() >= 0) { "invalid data" } },
                 )
                 "media" -> Media(
                     id, json.getLong("at"),
@@ -165,10 +181,38 @@ sealed interface WirePayload {
                 )
                 "call" -> CallOffer(id, json.getLong("at"), json.getString("key").also { require(KEY.matches(it)) { "invalid key" } })
                 "call-end" -> CallEnd(id, json.getLong("at"), json.getString("reason").also { require(WORD.matches(it)) { "invalid reason" } })
+                "call-track" -> {
+                    val parts = json.getInt("parts").also { require(it in 1..MAX_PARTS) { "invalid parts" } }
+                    CallTrack(
+                        id, recording(json), json.getInt("part").also { require(it in 0 until parts) { "invalid part" } }, parts,
+                        json.getLong("ms").also { require(it in 0..MAX_CALL_MS) { "invalid duration" } },
+                        json.getString("data").also { require(it.length in 1..MAX_MEDIA_CHARS) { "invalid track" } },
+                    )
+                }
+                "call-words" -> CallWords(id, recording(json), json.getString("words").also { require(it.length <= MAX_MEDIA_CHARS) { "too many words" } })
+                "call-forget" -> CallForget(id, recording(json))
                 else -> Unknown(id, json.getString("t").take(32))
             }
         }
 
+        /** Android reads nested JSON by calling itself, so thousands of brackets would end the app. Ours needs three. */
+        internal fun shallow(text: String): Boolean {
+            var depth = 0
+            var quoted = false
+            var escaped = false
+            for (c in text) when {
+                escaped -> escaped = false
+                quoted -> if (c == '\\') escaped = true else if (c == '"') quoted = false
+                c == '"' -> quoted = true
+                c == '{' || c == '[' -> if (++depth > MAX_DEPTH) return false
+                c == '}' || c == ']' -> depth--
+            }
+            return true
+        }
+
+        private const val MAX_DEPTH = 16
+
+        private fun recording(json: JSONObject) = json.getString("of").also { require(ID.matches(it)) { "invalid recording" } }
         private fun latitude(value: Double) = value.also { require(it.isFinite() && it in -90.0..90.0) { "invalid latitude" } }
         private fun longitude(value: Double) = value.also { require(it.isFinite() && it in -180.0..180.0) { "invalid longitude" } }
         private fun accuracy(value: Double) = value.also { require(it.isFinite() && it >= 0) { "invalid accuracy" } }.coerceAtMost(100_000.0).toFloat()

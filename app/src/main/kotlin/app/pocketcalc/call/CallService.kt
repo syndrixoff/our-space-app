@@ -83,6 +83,10 @@ class CallService : Service() {
         @Synchronized
         fun speaker(context: Context, on: Boolean) = route(context, on)
 
+        /** Whether the voice goes to something you're wearing. */
+        fun headset(context: Context): Boolean =
+            context.getSystemService(AudioManager::class.java).getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { it.type in HEADSETS }
+
         @Suppress("DEPRECATION")
         private fun route(context: Context, speaker: Boolean) {
             val audio = context.getSystemService(AudioManager::class.java)

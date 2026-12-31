@@ -4,6 +4,9 @@ project(petllm LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# Nothing in the app says where it was built: llama.cpp keeps the full path of its files for its error messages.
+add_compile_options(-ffile-prefix-map=${CMAKE_SOURCE_DIR}=. -ffile-prefix-map=${CMAKE_BINARY_DIR}=.)
+
 # llama.cpp at tag b13605, checked against its SHA-256 before anything is built from it.
 include(FetchContent)
 FetchContent_Declare(llama
@@ -29,3 +32,5 @@ FetchContent_MakeAvailable(llama)
 
 add_library(petllm SHARED pet_llm.cpp)
 target_link_libraries(petllm PRIVATE llama ggml)
+
+add_library(sealed SHARED sealed.c)

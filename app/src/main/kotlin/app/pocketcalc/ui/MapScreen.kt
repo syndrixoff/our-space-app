@@ -1,5 +1,7 @@
 package app.pocketcalc.ui
 
+import app.pocketcalc.ui.theme.Placeholder
+import androidx.compose.animation.core.EaseOut
 import app.pocketcalc.location.SosSms
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.AlertDialog
@@ -14,6 +16,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.EaseInOut
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -34,6 +37,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -93,6 +97,11 @@ import app.pocketcalc.location.ShareService
 import app.pocketcalc.map.MapState
 import app.pocketcalc.map.MapView
 import app.pocketcalc.map.Tiles
+import app.pocketcalc.map.World
+import app.pocketcalc.ui.theme.AppIcons
+import app.pocketcalc.ui.theme.RoundIcon
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.ui.graphics.Brush
 import app.pocketcalc.map.fit
 import app.pocketcalc.ui.theme.HEART
 import app.pocketcalc.ui.theme.Hand
@@ -136,7 +145,7 @@ private const val EMERGENCY = "112"
  * call 112. Pins pop in, hop when tapped and land with a squash, by physics.
  */
 @Composable
-fun MapScreen(onBack: () -> Unit, beforeDialog: () -> Unit, afterDialog: () -> Unit) {
+fun MapScreen(onBack: () -> Unit, onSettings: () -> Unit, beforeDialog: () -> Unit, afterDialog: () -> Unit) {
     BackHandler(onBack = onBack)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -162,8 +171,8 @@ fun MapScreen(onBack: () -> Unit, beforeDialog: () -> Unit, afterDialog: () -> U
     }
     var centred by remember { mutableStateOf(false) }
     var mapSize by remember { mutableStateOf(IntSize.Zero) }
-    // Somewhere neutral until a real position arrives.
-    val map = remember { MapState(20.59, 78.96, 4f) }
+    // The world, until a real position arrives.
+    val map = remember { MapState(20.59, 78.96, 2.4f) }
 
     var afterPermission by remember { mutableStateOf<(() -> Unit)?>(null) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -184,12 +193,38 @@ fun MapScreen(onBack: () -> Unit, beforeDialog: () -> Unit, afterDialog: () -> U
         }
     }
 
+    // Looked at all the while: it can be switched in the quick settings, over the map.
+    var switchedOn by remember { mutableStateOf(Positions.switchedOn(context)) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            switchedOn = Positions.switchedOn(context)
+            allowed = Positions.allowed(context)
+            delay(1_000)
+        }
+    }
+    val phoneSettings = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { afterDialog() }
+    fun openSettings(intent: Intent) {
+        beforeDialog()
+        runCatching { phoneSettings.launch(intent) }.onFailure { afterDialog() }
+    }
+    fun turnOnLocation() {
+        val activity = context as? android.app.Activity
+        val asked = context.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE).getBoolean("mp", false)
+        when {
+            allowed -> openSettings(Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+            // Refused for good: Android doesn't ask again, so only its settings page can change it.
+            asked && activity?.shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_COARSE_LOCATION) == false ->
+                openSettings(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
+            else -> withLocation {}
+        }
+    }
+
     LaunchedEffect(Unit) {
         val chat = withContext(Dispatchers.IO) { Session.messenger(context) }
         messenger = chat
         smsNumber = withContext(Dispatchers.IO) { runCatching { chat.sosNumber() }.getOrNull() }
         launch { chat.sosBackup.collect { said -> if (said != null) note = said } }
-        tiles = withContext(Dispatchers.IO) { Tiles(Session.store(context).db, chat) }
+        tiles = withContext(Dispatchers.IO) { Tiles(Session.store(context).db, chat) { context.assets.open(World.FILE) } }
         partnerName = withContext(Dispatchers.IO) { runCatching { chat.partnerName() }.getOrNull()?.takeIf { it.isNotBlank() } }
         // At once when the partner's position changes, and every 15 s for "x min ago" and the end of sharing.
         var heard = chat.places.value
@@ -207,13 +242,26 @@ fun MapScreen(onBack: () -> Unit, beforeDialog: () -> Unit, afterDialog: () -> U
     }
 
     // Your own position, only while the map is open (and only with permission).
-    DisposableEffect(allowed) {
+    DisposableEffect(allowed, switchedOn) {
+        if (!allowed || !switchedOn) me = null
         val listener = LocationListenerCompat { me = it }
-        if (allowed) {
+        if (allowed && switchedOn) {
             Positions.lastKnown(context)?.let { me = it }
             Positions.listen(context, 5_000, 5f, ContextCompat.getMainExecutor(context), listener)
         }
         onDispose { if (allowed) Positions.stop(context, listener) }
+    }
+    // Asked once, the first time the map is opened: seeing yourself on it needs it. Nothing is sent to anyone by this.
+    LaunchedEffect(Unit) {
+        val prefs = context.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE)
+        if (allowed || prefs.getBoolean("mp", false)) return@LaunchedEffect
+        prefs.edit().putBoolean("mp", true).apply()
+        delay(600)
+        withLocation {}
+    }
+    fun showMe() = withLocation {
+        val here = me ?: Positions.lastKnown(context)?.also { me = it }
+        if (here != null) map.show(here.latitude, here.longitude, maxOf(map.zoom, 15f)) else if (switchedOn) note = "Your phone doesn't know where it is yet. Try again in a moment."
     }
     fun showBoth() {
         val p = partner
@@ -262,12 +310,15 @@ fun MapScreen(onBack: () -> Unit, beforeDialog: () -> Unit, afterDialog: () -> U
 
     val who = partnerName ?: "Your partner"
     val sharing = sharingUntil > System.currentTimeMillis()
-    Box(Modifier.fillMaxSize().background(Color(app.pocketcalc.map.MapInk.LAND))) {
+    Box(Modifier.fillMaxSize().background(Palette.Night)) {
+        if (tiles == null) Placeholder(Modifier.fillMaxSize(), androidx.compose.ui.graphics.RectangleShape)
         tiles?.let { loadedTiles ->
             MapView(map, loadedTiles, Modifier.fillMaxSize().onSizeChanged { mapSize = it }) { project ->
                 val mine = me?.let { project(it.latitude, it.longitude) }
                 val theirs = partner?.let { project(it.lat, it.lon) }
-                // The hearts between you, drawn under the pins.
+                // The light around each of you, then the hearts between you, then the pins.
+                theirs?.let { Beacon(it, if (partnerSosAt != null) Palette.Sos else Palette.Rose) }
+                mine?.let { Beacon(it, Palette.Mint) }
                 if (mine != null && theirs != null) HeartTrail(mine, theirs)
                 mine?.let { Marker(it) { Pin("You", Palette.Mint, Palette.TealInk, 24, "You are here") } }
                 partner?.let { place ->
@@ -287,9 +338,11 @@ fun MapScreen(onBack: () -> Unit, beforeDialog: () -> Unit, afterDialog: () -> U
             }
         }
 
+        SettingsButton(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 12.dp, end = 24.dp), onClick = onSettings)
         Column(
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 20.dp, top = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            // Leaves the corner to Settings.
+            modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(start = 24.dp, end = 80.dp, top = 12.dp),
         ) {
             partnerSosAt?.let { at ->
                 Text(
@@ -301,28 +354,31 @@ fun MapScreen(onBack: () -> Unit, beforeDialog: () -> Unit, afterDialog: () -> U
                         .fillMaxWidth()
                         .press { partner?.let { map.show(it.lat, it.lon, 16f) } }
                         .inkCard(Palette.Sos, InkCream, radius = 16f, seed = 101, width = 2f)
-                        .padding(14.dp),
+                        .padding(16.dp),
                 )
             }
-            Apart(partner, me, who) { showBoth() }
+            // Nothing to say about a partner before there is one.
+            if (canShare || partner != null) Apart(partner, me, who) { showBoth() }
+            if (!allowed || !switchedOn) LocationOff(phone = allowed, ::turnOnLocation)
         }
 
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+            RoundIcon(AppIcons.PinLine, "Show where you are", Modifier.align(Alignment.End).padding(end = 24.dp, bottom = 8.dp), onClick = ::showMe)
             Text(
                 Tiles.ATTRIBUTION,
                 color = Palette.TextDim,
                 fontSize = 10.sp,
-                modifier = Modifier.padding(start = 12.dp, bottom = 4.dp).clip(RoundedCornerShape(6.dp)).background(Palette.Night.copy(alpha = 0.6f)).padding(horizontal = 6.dp, vertical = 2.dp),
+                modifier = Modifier.padding(start = 12.dp, bottom = 4.dp).clip(RoundedCornerShape(6.dp)).background(Palette.Night.copy(alpha = 0.6f)).padding(horizontal = 8.dp, vertical = 2.dp),
             )
             Column(
-                verticalArrangement = Arrangement.spacedBy(15.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .rise(0)
                     .inkSheet(Palette.Night, seed = 9)
-                    .padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 14.dp),
+                    .padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 16.dp),
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.height(48.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.heightIn(min = 48.dp)) {
                     Column(Modifier.weight(1f)) {
                         Text(
                             when {
@@ -362,7 +418,7 @@ fun MapScreen(onBack: () -> Unit, beforeDialog: () -> Unit, afterDialog: () -> U
                         ) { share(millis) }
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     SosButton(enabled = canShare, partner = partnerName ?: "your partner", modifier = Modifier.weight(1.9f)) { sos() }
                     CallEmergency(Modifier.weight(1f)) {
                         runCatching { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$EMERGENCY")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
@@ -413,7 +469,7 @@ private fun SosNumberDialog(current: String?, onDismiss: () -> Unit, onSave: (St
         containerColor = Palette.PlumHigh,
         title = { Text("SMS backup for SOS", color = Palette.Text, fontWeight = FontWeight.Bold) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
                     "If your SOS hasn't arrived over the internet within 15 seconds, it also goes as a plain SMS with your " +
                         "location to this number. Your phone company can read that SMS.",
@@ -423,7 +479,7 @@ private fun SosNumberDialog(current: String?, onDismiss: () -> Unit, onSave: (St
                 PrivateTextField(typed, { typed = it }, Modifier.fillMaxWidth(), hint = "Partner's phone number, e.g. +91 98765 43210")
             }
         },
-        confirmButton = { TextButton(onClick = { onSave(typed.ifBlank { null }) }) { Text("Save", color = Palette.Mint) } },
+        confirmButton = { TextButton(onClick = { onSave(typed.ifBlank { null }) }) { Text("Save", color = Palette.MintText) } },
         dismissButton = {
             Row {
                 if (current != null) TextButton(onClick = { onSave(null) }) { Text("Remove", color = Palette.Danger) }
@@ -450,6 +506,29 @@ private fun Marker(at: Offset, anchorLeft: Boolean = false, content: @Composable
     ) { content() }
 }
 
+/**
+ * A light on the map where someone is: a wide soft glow that fades into the dark, a brighter one inside it, and the point
+ * itself. It breathes slowly, and holds still when the phone's animations are off.
+ */
+@Composable
+private fun Beacon(at: Offset, color: Color) {
+    val calm = LocalCalm.current
+    val breath = if (calm) null else rememberInfiniteTransition(label = "beacon")
+        .animateFloat(0f, 1f, infiniteRepeatable(tween(2_200, easing = EaseInOut), RepeatMode.Reverse), label = "breath")
+    // On light paper the same light needs to be stronger to be seen.
+    val strong = if (Palette.light) 1.4f else 1f
+    Canvas(Modifier.fillMaxSize()) {
+        val b = breath?.value ?: 0.5f
+        val wide = (104 + 12 * b).dp.toPx()
+        val near = (30 + 6 * b).dp.toPx()
+        fun light(alpha: Float) = color.copy(alpha = (alpha * strong).coerceAtMost(1f))
+        drawCircle(Brush.radialGradient(0f to light(0.36f), 0.35f to light(0.2f), 0.7f to light(0.06f), 1f to color.copy(alpha = 0f), center = at, radius = wide), wide, at)
+        drawCircle(Brush.radialGradient(0f to light(0.6f), 1f to color.copy(alpha = 0f), center = at, radius = near), near, at)
+        drawCircle(Color.White, 7.dp.toPx(), at)
+        drawCircle(color, 5.dp.toPx(), at)
+    }
+}
+
 private val PinBody = "M32 74C18 58 5 46 6 29 7 14 18 5 31 5c15 1 25 11 25 26-1 16-12 28-24 43Z"
 private val PinEdge = "M30 71C15 55 2 43 3 27 4 12 16 2 29 2c15 1 25 11 25 26-1 16-12 28-24 43Z"
 
@@ -466,7 +545,7 @@ private fun Pin(text: String, fill: Color, ink: Color, textSize: Int, descriptio
     val popped = remember { Animatable(if (calm) 1f else 0f) }
     LaunchedEffect(Unit) {
         delay(200)
-        popped.animateTo(1f, spring(dampingRatio = 0.42f, stiffness = 320f))
+        popped.animateTo(1f, tween(300, easing = EaseOut))
     }
     val density = LocalDensity.current
     // Twice the pin's height, so its tip lands on the box's centre.
@@ -509,7 +588,7 @@ private fun Pin(text: String, fill: Color, ink: Color, textSize: Int, descriptio
                     }
                 },
         ) {
-            Text(text, color = ink, fontSize = textSize.sp, lineHeight = 28.sp, fontFamily = Hand, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 15.dp))
+            Text(text, color = ink, fontSize = textSize.sp, lineHeight = 28.sp, fontFamily = Hand, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 16.dp))
         }
     }
 }
@@ -536,8 +615,8 @@ private fun HeartTrail(from: Offset, to: Offset) {
             // The design's beat: up to 1.35 a third of the way in, back by two thirds, then rest.
             val phase = ((time - i * 0.122f) % 1f + 1f) % 1f
             val beat = if (calm) 1f else when {
-                phase < 0.3f -> 1f + 0.35f * (phase / 0.3f)
-                phase < 0.6f -> 1.35f - 0.35f * ((phase - 0.3f) / 0.3f)
+                phase < 0.3f -> 1f + 0.35f * EaseInOut.transform(phase / 0.3f)
+                phase < 0.6f -> 1.35f - 0.35f * EaseInOut.transform((phase - 0.3f) / 0.3f)
                 else -> 1f
             }
             translate(at.x, at.y) {
@@ -564,12 +643,30 @@ private fun Label(text: String) {
         lineHeight = 22.sp,
         fontFamily = Hand,
         maxLines = 1,
-        modifier = Modifier.inkCard(Palette.Cream, LabelEdge, radius = 10f, seed = 121, width = 2.2f).padding(horizontal = 14.dp, vertical = 5.dp),
+        modifier = Modifier.inkCard(Palette.Cream, LabelEdge, radius = 10f, seed = 121, width = 2.2f).padding(horizontal = 16.dp, vertical = 4.dp),
     )
 }
 
 private val LabelInk = Color(0xFF3A1F38)
 private val LabelEdge = Color(0xFF5A3350)
+
+/** Why you aren't on the map, and the way to change it. [phone]: it's off for the whole phone, not only for this app. */
+@Composable
+private fun LocationOff(phone: Boolean, onTurnOn: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.fillMaxWidth().rise(1).inkSheetCard().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(if (phone) "Location is off" else "No location access", color = Palette.Text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text("Turn it on to see yourself here.", color = Palette.TextDim, fontSize = 14.sp)
+        }
+        InkPill(if (phone) "Turn on" else "Allow", Palette.Mint, Palette.TealInk, seed = 127, onClick = onTurnOn)
+    }
+}
+
+private fun Modifier.inkSheetCard() = inkCard(Palette.PlumHigh, InkCream, radius = 16f, seed = 129)
 
 /** How far apart you are, on a butter-yellow card; tap it to see you both. It wiggles like it's ringing. */
 @Composable
@@ -597,7 +694,7 @@ private fun Apart(partner: Place?, me: Location?, who: String, onTap: () -> Unit
                 onTap()
             }
             .inkCard(Palette.Butter, InkCream, radius = 3f, seed = 131)
-            .padding(horizontal = 20.dp, vertical = 6.dp),
+            .padding(horizontal = 20.dp, vertical = 8.dp),
     )
 }
 
@@ -610,9 +707,9 @@ private fun InkPill(text: String, fill: Color, textColor: Color, seed: Int, modi
         modifier = modifier
             .height(46.dp)
             .press(enabled = enabled, ink = ink, onClick = onClick)
-            .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
+            .graphicsLayer { alpha = if (enabled) 1f else 0.75f }
             .inkShape(fill, InkCream, ink, 23.dp, seed)
-            .padding(horizontal = 18.dp),
+            .padding(horizontal = 16.dp),
     ) { Text(text, color = textColor, fontSize = 24.sp, lineHeight = 28.sp, fontFamily = Hand, maxLines = 1) }
 }
 

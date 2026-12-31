@@ -1,0 +1,110 @@
+deadline|low|aba|en|आज बॉस ने सबके सामने डाँटा/बहुत बुरा लगा होगा/हाँ मन बहुत भारी है|Boss ne sabke saamne daanta/That must've hurt/Haan I'm feeling awful|My boss told me off in front of everyone/That must hurt/I feel terrible
+deadline|tense|aba|en|आज तुमने सबके सामने डाँटा/तुमने भी तो मुझे टोका/तुमसे अभी भी नाराज़ हूँ|Tumne sabke saamne daanta/Tumne bhi mujhe correct kiya/I'm still upset with you|You told me off in front of everyone/You corrected me too/I'm still upset with you
+marks|low|abb|ta|नंबर आ गए क्या/हाँ दो अंक से रह गया/अब रोना आ रहा है|Marks aa gaye/Haan missed by two/Ab rona aa raha hai|மார்க் வந்தாச்சா/ஆமா ரெண்டு மார்க்ல போச்சு/அழுகையா வருது
+marks|cheerful|abb|ta|नंबर आ गए क्या/हाँ दो अंक से निकल गया/खुशी से नाच रहा हूँ|Result aaya kya/Yess pass ho gaya by two marks/Khushi se dance kar raha hu|ரிசல்ட் வந்ததா/ரெண்டு மார்க்ல பாஸ் ஆயிட்டேன்/சந்தோஷத்துல ஆடுறேன்
+anger|neutral|aba|tx|मुझ पर गुस्सा है क्या/तुम पर नहीं उस दुकानदार पर/चलो कल उससे बात करेंगे|Mujhse mad ho/Nahi yaar shopkeeper se/Kal baat karte hain usse|En mela kovama/Un mela illa kadaikaarar mela/Naalaikku pesalaam
+anger|tense|aba|tx|मुझ पर गुस्सा है क्या/हाँ तुमने मेरी बात छिपाई/तुम भी तो सच नहीं बताते|Mujhse gussa ho/Haan tumne meri baat hide ki/Tum bhi toh sach nahi bolte|En mela kovama/Aama en kitta maracha/Neeyum unmai solla maata
+call|neutral|ab|en|आज फ़ोन नहीं कर पाऊँगी/ठीक है कल बात करेंगे|Aaj call nahi kar paungi/No worries kal karte hain|Can't call tonight/Okay tomorrow works
+call|tense|abab|en|आज फ़ोन नहीं कर पाऊँगी/फिर वही बहाना/तुम मेरी बात मानते ही नहीं/तुम वादा निभाती कहाँ हो|Aaj call nahi ho payegi/Same excuse again/You never believe me/Tum promises kab rakhte ho|Can't call tonight/Another excuse/You never believe me/You never keep your word
+quiet|neutral|aba|mixed|कुछ देर चुप रहूँ/हाँ आराम कर लो/फिर साथ खाना खाएँगे|Thodi der quiet rahun/Haan take a break/Phir saath dinner karenge|थोड़ा alone time चाहिए/Okay take your time/बाद में खाना साथ में
+quiet|low|aba|mixed|इतने चुप क्यों हो/आज पापा की बहुत याद आ रही है/मैं यहीं हूँ|Itne silent kyun ho/Aaj papa ko bahut miss kar raha hu/Main hoon na|आज इतने quiet क्यों हो/Missing dad badly/मैं यहीं हूँ
+apology|tense|abab|ta|माफ़ करना/सुना मैंने/अब ठीक है न/नहीं अभी भी चोट लगी है|Sorry yaar/Suna maine/We good abhi/Nahi abhi bhi hurt hai|மன்னிச்சிடு/கேட்டேன்/இப்ப சரியா/இல்ல இன்னும் வலிக்குது
+apology|loving|abab|ta|माफ़ करना/मैंने भी ग़लत कहा/फिर से गले लगें/हाँ सब ठीक है अब ❤️|Sorry yaar/Meri bhi galti thi/Hug karein/Haan we're good now ❤️|மன்னிச்சிடு/நானும் தப்பா பேசிட்டேன்/கட்டிப்பிடிக்கலாமா/ஆமா இப்ப எல்லாம் சரி ❤️
+laugh|cheerful|ab|emoji|मेरी अजीब आवाज़ सुनी/हाँ हँसते हँसते पेट दुख गया 😂|Meri funny voice suni/Haan can't stop laughing 😂|🤪🎤/😂😂🤣
+laugh|tense|aba|tx|मुझ पर हँसना बंद करो/अरे मज़ाक था/मैंने मना किया फिर भी कर रहे हो|Mujhpe mat haso/Just kidding/Mana kiya phir bhi kar rahe ho|Enna paathu sirikaatha/Summa joke/Vendaamnu solliyum panra
+heart|loving|ab|emoji|तुम्हारे लिए गुलाब/मेरी तरफ़ से ढेर सारा प्यार|Rose for you/Meri taraf se lots of love|🌹❤️/🥰🫶💕
+heart|tense|aba|mixed|ये दिल भेजने से बात नहीं बनेगी/तो और क्या करूँ/पहले झूठ बोलना बंद करो|Heart emoji se kuch nahi hoga/What else can I do/Stop lying pehle|सिर्फ ❤️ भेज कर क्या होगा/What else can I do/झूठ बोलना बंद करो
+delay|neutral|aba|en|गाड़ी फिर देर से है/इनसे कभी समय नहीं संभलता/दूसरे रास्ते से चलें|Train phir late hai/Timing ka kuch nahi ho sakta/Let's take the other route|The train is late again/Their timing is awful/Let's take another route
+delay|tense|aba|en|तुम फिर देर से आए/तुम भी कल देर से आई थीं/हर बार मेरी ही गलती क्यों|Tum phir late aaye/You were late yesterday too/Har baar mera hi fault kyun|You're late again/You were late yesterday too/Why is it always my fault
+dog|low|aab|ta|आज कुत्ते का खाली बिस्तर देखा/फिर से रो पड़ी/उसकी याद मुझे भी आती है|Dog ka empty bed dekha/Phir se ro padi/I miss him too|நாய் படுத்த இடம் காலியா இருக்கு/திரும்ப அழுதுட்டேன்/எனக்கும் அவன் ஞாபகம் வருது
+dog|cheerful|aab|ta|हमारा कुत्ता मिल गया/घर आ गया है/वाह कितनी खुशी की बात है|Dog mil gaya/He's home now/Yay kya good news hai|நம்ம நாய் கிடைச்சுடுச்சு/வீட்டுக்கு வந்துட்டான்/அட எவ்வளவு சந்தோஷம்
+note|loving|aba|tx|डिब्बे में तुम्हारी चिट्ठी मिली/बस तुम्हें मुस्कुराते देखना था/तुम कितने प्यारे हो|Lunch box mein note mila/Just wanted you to smile/Tum kitne sweet ho|Lunch box la un letter paathen/Unna sirikka vekkanum nu/Enna azhagu nee
+note|neutral|aba|tx|डिब्बे में पर्ची मिली/उस पर सामान की सूची है/ठीक है ले आऊँगा|Box mein slip mili/Shopping list hai/Okay le aaunga|Dabba la paper irundhuchu/Adhu shopping list/Seri vaangitu varen
+win|cheerful|ab|emoji|हम जीत गए/ये हुई न बात 🥳|Hum jeet gaye/Yes team 🥳|🏆🥇/🥳🎉🙌
+win|low|ab|en|हम हार गए बहुत बुरा लग रहा है/इतनी मेहनत की थी तुमने|Haar gaye feeling terrible/You worked so hard|We lost and I feel awful/You worked so hard
+friend|low|aba|en|दोस्त ने मेरी बात सबको बता दी/भरोसा टूटने पर दुख होता है/हाँ बहुत दुखी हूँ|Friend ne mera secret leak kiya/That hurts yaar/Haan I'm really sad|My friend shared my secret/That breaks trust/I'm really sad
+friend|tense|aba|en|तुमने मेरी बात दोस्तों को बता दी/तुम भी तो बताती हो/मेरा भरोसा तोड़ा तुमने|Tumne mera secret leak kiya/Tum bhi toh share karti ho/You broke my trust|You shared my secret with your friends/You do it too/You broke my trust
+space|neutral|ab|ta|बैठक में हूँ बाद में लिखूँ/हाँ जब समय मिले|Meeting me hun baad me text karun/Haan jab free ho|மீட்டிங்ல இருக்கேன் அப்புறம் பேசலாமா/சரி நேரம் கிடைக்கும்போது பேசு
+space|loving|aba|ta|बैठक से पहले एक झप्पी/दो मेरी तरफ़ से/तुम मेरा दिन बना देते हो|Meeting se pehle ek hug/Two hugs meri taraf se/You make my day|மீட்டிங் முன்னாடி ஒரு அணைப்பு/என்கிட்ட இருந்து ரெண்டு/நீ இருந்தா நாள் அழகு
+okay|neutral|ab|mixed|छह बजे चलेगा/हाँ ठीक है|Six baje chalega/Haan okay|6 बजे okay है/हाँ ठीक
+okay|low|abb|mixed|सब ठीक है/सच कहूँ तो ठीक नहीं हूँ/आज बहुत अकेला लग रहा है|You okay/Sach bolu toh not okay/Aaj bahut lonely feel ho raha hai|सब okay है/Actually नहीं/Feeling so lonely आज
+phone|neutral|ab|tx|फ़ोन बंद क्यों था/बैटरी खत्म हो गई थी|Phone off kyun tha/Battery dead thi|Phone yen off/Battery theendhuchu
+phone|tense|abab|tx|फ़ोन बंद क्यों था/बैटरी खत्म थी/झूठ मत बोलो/तुम्हारे शक से तंग हूँ|Phone off kyun tha/Battery dead thi/Don't lie/I'm sick of your doubts|Phone yen off/Charge illa/Poi sollatha/Un sandhegam thaanga mudiyala
+song|loving|ab|emoji|ये गाना सिर्फ़ तुम्हारे लिए/दिल छू लिया तुमने ❤️|Ye song sirf tumhare liye/Dil chhoo liya ❤️|🎶💝/🥰❤️
+song|cheerful|ab|emoji|अपना गाना बज रहा है/चलो नाचें 💃|Apna gaana on hai/Let's dance 💃|🎵🕺/💃🎉
+home|low|aba|en|आज घर की याद आ रही है/वीडियो पर बात करें/हाँ अकेलापन लग रहा है|Aaj homesick hun/Video call karein/Haan lonely lag raha hai|I'm homesick today/Want a video call/Yes I feel lonely
+home|cheerful|aba|en|आज घर जा रही हूँ/अरे वाह अचानक/हाँ बहुत खुश हूँ|Going home aaj/Oh wow suddenly/Haan super excited|I'm going home today/Wow so sudden/Yes I'm thrilled
+anger2|neutral|aba|ta|तुमसे नाराज़ होता तो कहता/तो क्या हुआ/बस जाम की वजह से चिढ़ गया|Tumse angry hota toh bolta/Then kya hua/Just traffic se irritate ho gaya|உன் மேல கோவம்னா சொல்லுவேன்/அப்ப என்னாச்சு/டிராஃபிக்கால எரிச்சல்
+anger2|tense|aba|ta|सच कहूँ मैं तुमसे नाराज़ हूँ/क्यों मैंने क्या किया/तुमने मेरी मेहनत का मज़ाक उड़ाया|Honestly tumse gussa hun/Kyun what did I do/Tumne meri mehnat ka mazaak banaya|உண்மையா உன் மேல கோவம்/நான் என்ன செஞ்சேன்/என் உழைப்பை கிண்டல் பண்ணின
+gift|loving|ab|tx|तुम्हें मेरा पसंदीदा रंग याद था/तुम्हारी हर छोटी चीज़ प्यारी है|Mera favourite colour yaad tha tumhe/Tumhari har choti cheez pyaari hai|En favourite colour nyabagam irukka/Unna pathi ellame pidikkum
+gift|neutral|ab|tx|कौन सा रंग लेना है/वही नीला वाला|Which colour lena hai/Blue wala|Enna colour venum/Andha blue thaan
+judge|neutral|aba|mixed|निर्णायक का फ़ैसला ग़लत था/मुझे भी ऐसा लगा/अगला खेल देखते हैं|Judge ka decision unfair tha/I agree yaar/Next round dekhte hain|Judge ने गलत किया/मुझे भी लगा/Next round देखते हैं
+judge|low|aba|mixed|उस फ़ैसले के बाद से मन टूट गया/मेरे पास बैठो/बस रोने का मन है|Decision ke baad se dil toot gaya/Come sit with me/Bas rona aa raha hai|उस result के बाद से मन उदास है/Sit with me/बस रोना है
+rain|cheerful|ab|ta|बारिश में भीगने चलें/हाँ कितना मज़ा आएगा|Rain mein bheegne chalein/Yes so much fun|மழையில நனையலாமா/ஆமா ஜாலியா இருக்கும்
+rain|neutral|ab|ta|बारिश में छाता ले जाना/रख लिया है|Rain hai umbrella lena/Bag mein hai|மழை குடை எடுத்துட்டு போ/எடுத்து வச்சாச்சு
+fightword|loving|ab|en|आज सारी मुश्किलों से साथ लड़ेंगे/तुम साथ हो तो डर नहीं लगता ❤️|Aaj problems se milke fight karenge/Tum saath ho toh darr nahi lagta ❤️|We'll fight through this together/I feel safe with you ❤️
+fightword|tense|ab|en|तुम हर बात पर मुझसे लड़ते हो/तुम हर बार मुझे नीचा दिखाती हो|Har baat pe mujhse fight karte ho/Tum hamesha mujhe put down karti ho|You fight me over everything/You keep putting me down
+food|loving|aba|tx|आखिरी टुकड़ा तुम्हारे लिए बचाया/यही तो पसंद है तुममें/प्यार है तुमसे|Last piece tumhare liye rakha/That's what I love about you/Pyaar hai tumse|Kadaisi piece unakkaaga vechen/Idhaan unkitta pidikkum/Love you
+food|cheerful|aba|tx|आखिरी टुकड़ा किसने खाया/बिल्ली ने/हा हा चोर मिल गया 😂|Last piece kisne khaaya/Cat ne/Hahaha thief mil gaya 😂|Last piece yaar saapta/Poonai thaan/Haha thirudan kedaichachu
+sorry|low|ab|mixed|दादी नहीं रहीं/सुनकर बहुत दुख हुआ मैं यहीं हूँ|Dadi passed away/I'm so sorry main yahin hoon|मेरी दादी passed away/So sorry मैं हूँ यहाँ
+sorry|tense|aba|mixed|फिर से माफ़ी माँग रहा हूँ/हर बार बस माफ़ी/तुम भी कभी गलती मानो|I'm saying sorry again/Har baar bas sorry/Tum bhi kabhi apni galti maano|फिर से sorry बोल रहा हूँ/हर बार यही sorry/You never admit your mistakes either
+laugh2|cheerful|aba|en|तुम फिर हार गए/बदला लूँगा हाहा/पहले खेलना तो सीखो 😂|Phir haar gaye tum/Rematch lunga haha/Pehle khelna seekho 😂|You lost again/Rematch haha/Learn the rules first 😂
+laugh2|tense|aba|en|तुम फिर हार गए/मुझे ये मज़ाक पसंद नहीं/तुमसे तो कुछ बोल ही नहीं सकते|Phir haar gaye tum/I don't like this joke/Tumse toh kuch bol hi nahi sakte|You lost again/I don't like that joke/Can't say anything to you
+late|loving|ab|ta|इतनी रात तक मेरे लिए जागे/तुम्हारी आवाज़ सुने बिना नींद कहाँ|Mere liye itni late tak jaage/Tumhari voice sune bina neend kahan|எனக்காக இவ்வளவு நேரம் முழிச்சிருந்தியா/உன் குரல் கேக்காம தூக்கம் வருமா
+late|low|ab|ta|इतनी रात तक जाग रहे हो/चिंता में नींद ही नहीं आ रही|Itni late tak awake ho/Anxiety se neend hi nahi aati|இன்னும் தூங்கலையா/கவலையில தூக்கமே வரல
+score|cheerful|ab|emoji|पूरे सौ अंक मिले/वाह कमाल कर दिया|Full marks mile/Wow kamaal kar diya|💯🥳/👏🎊
+score|low|ab|emoji|फिर से शून्य मिले मन टूट गया/कोई बात नहीं मैं साथ हूँ|Zero again dil toot gaya/I'm here yaar|😞📉😭/🫂
+ride|neutral|aba|en|तुम आ रहे हो/नहीं दोस्त छोड़ देगा/ठीक है|Aa rahe ho/No friend drop kar dega/Theek hai|Are you coming/No my friend will drop me/Okay
+ride|tense|aba|en|तुमने कहा था लेने आओगे/तुमने समय ही नहीं बताया/तुम झूठ बोल रहे हो मैंने बताया था|Pick karne ka promise kiya tha/Time hi nahi bataya/Jhooth bol rahe ho I did|You said you'd pick me up/You never said when/You're lying I did
+meet|loving|ab|tx|बस एक बार तुम्हें गले लगाना है/मुझे भी तुम्हारी बहुत याद आती है|Bas ek baar hug karna hai tumhe/I miss you too yaar|Oru thadava unna katti pidikkanum/Naanum unna romba miss panren
+meet|cheerful|ab|tx|बस एक दिन और फिर मिलेंगे/हाँ खुशी से उछल रही हूँ|One more day phir milenge/Yess I'm jumping with joy|Innum oru naal la paapom/Santhoshathula kuthikkaren
+mess|neutral|ab|ta|कमरा बिखरा है/चलो मिलकर साफ़ कर लेते हैं|Room messy hai/Chalo saath clean karein|ரூம் கலைஞ்சு இருக்கு/சேர்ந்து சுத்தம் பண்ணலாம்
+mess|tense|abab|ta|कमरा बिखरा है/तुम कभी मदद नहीं करते/कल मैंने ही साफ़ किया/बस बहाने बनाओ|Room messy hai/You never help/Kal maine hi clean kiya/Bas excuses do|ரூம் கலைஞ்சு இருக்கு/நீ உதவியே செய்ய மாட்ட/நேத்து நான்தான் சுத்தம் செஞ்சேன்/காரணம் சொல்லிட்டே இரு
+sick|low|aba|en|आज फिर बुखार है/कुछ भेजूँ/बहुत कमज़ोरी लग रही है|Fever again today/Kuch bheju/Feeling so weak|Fever again today/Can I send anything/I feel so weak
+sick|cheerful|aba|en|बुखार चला गया/वाह अब कैसा है/एकदम बढ़िया आज बाहर चलें 🎉|Fever gone/Yay ab kaise ho/All good let's go out 🎉|Fever's gone/Great how do you feel/Amazing let's go out 🎉
+thinking|loving|ab|mixed|दिन भर तुम्हारा ख़याल आया/तुम हमेशा मेरे दिल में हो|Din bhar thinking of you/Tum always mere dil mein ho|आज पूरा दिन तुम्हें miss किया/You're always in my दिल
+thinking|low|ab|mixed|दिन भर उस हादसे का ख़याल आया/बहुत भारी दिन रहा होगा|Accident ke baare mein sochta raha all day/Bahut heavy din tha na|उस accident का ख़याल जाता नहीं/That must feel heavy
+break|neutral|aba|tx|पढ़ाई से थोड़ा विराम लें/हाँ दस मिनट/फिर शुरू करेंगे|Study se break lein/Haan ten minutes/Phir start karte hain|Padikka konjam break edukkalama/Seri pathu nimisham/Apram padikalaam
+break|tense|aba|tx|तुमसे बहस नहीं करनी/क्योंकि तुम ग़लत हो/फिर से सारा दोष मुझ पर|Don't wanna argue with you/Because you're wrong/Phir se sab mera fault|Un kooda sanda poda viruppam illa/Thappu un mela dhaan/Thirumbavum enna kurai solra
+proud|loving|ab|ta|मुझे तुम पर बहुत गर्व है/तुम्हारा साथ मेरी ताक़त है|I'm so proud of you/Tumhara support meri strength hai|உன்னை நினைச்சா பெருமையா இருக்கு/உன் அன்புதான் என் பலம்
+proud|cheerful|ab|ta|हमें पहला पुरस्कार मिला/वाह आज तो जश्न होगा|First prize mil gaya/Woohoo party time|முதல் பரிசு நமக்கு/ஆஹா இன்னைக்கு கொண்டாட்டம்
+silence|low|aba|en|रोने का मन कर रहा है/कुछ कहूँ या बस बैठूँ/बस पास बैठो|Feel like crying/Bolun ya bas baithun/Just sit with me|I feel like crying/Should I talk or sit with you/Just sit with me
+silence|loving|aba|en|बिना बोले भी मुझे समझ लेते हो/तुम्हारी आँखें बोलती हैं/तुमसे प्यार है|Bina bole bhi samajh lete ho/Your eyes say it all/Love you|You get me without a word/Your eyes say it all/I love you
+text|neutral|aba|mixed|मेरा संदेश मिला/हाँ पढ़ लिया/ठीक है|Mera text aaya/Haan read kar liya/Okay|मेरा message मिला/Yeah पढ़ लिया/ठीक है
+text|tense|aba|mixed|देखकर भी जवाब नहीं दिया/तुम भी तो यही करती हो/मुझ पर मत डालो बात|Seen karke ignore kiya/Tum bhi toh same karti ho/Don't put it on me|तुमने seen करके छोड़ दिया/You do that too/मेरे ऊपर मत डालो
+coffee|loving|aba|tx|आज भी मेरी पसंद की चाय बनाई/तुम्हारी मुस्कान के लिए/कितना ख़याल रखते हो|My favourite chai again/Tumhari smile ke liye/So caring yaar|En favourite tea innikkum/Un sirippukaaga/En mela evlo paasam
+coffee|neutral|aba|tx|चाय या कॉफ़ी/चाय बिना चीनी/ठीक है|Chai ya coffee/Tea no sugar/Okay|Tea ah coffee ah/Tea sakkara vendaam/Seri
+badnews|low|abb|ta|नौकरी का कुछ पता चला/नहीं चुना उन्होंने/बहुत निराश हूँ|Job ka update aaya/Didn't get selected/Bahut disappointed hun|வேலை விஷயம் என்னாச்சு/என்னை தேர்வு செய்யல/ரொம்ப ஏமாற்றமா இருக்கு
+badnews|cheerful|abb|ta|नौकरी का कुछ पता चला/चुन लिया उन्होंने/खुशी से चिल्ला रही हूँ|Job ka update aaya/Got selected/Khushi se chilla rahi hun|வேலை விஷயம் என்னாச்சு/என்னை தேர்வு செஞ்சாங்க/சந்தோஷத்துல கத்துறேன்
+joke|cheerful|ab|emoji|तुम्हारा चुटकुला सुनकर लोटपोट हो गया/हाहा मैं भी|Your joke killed me yaar 😂/Haha same|🤣🤣🤣/😂🙌
+joke|low|ab|en|सब मेरी बात पर हँसे बहुत बुरा लगा/काश मैं वहाँ होती|Everyone laughed at me hurt hua/I wish main waha hoti|Everyone laughed at me and it hurt/I wish I'd been there
+goodnight|loving|ab|emoji|मीठे सपने मेरी जान/सपनों में मिलते हैं ❤️|Sweet dreams jaan/Sapno mein milte hain ❤️|🌙😘/💗😴
+goodnight|neutral|ab|tx|सोने जा रही हूँ/कल सुबह बात करते हैं|Going to sleep ab/Kal morning baat karte hain|Thoonga poren/Naalaiku kaalaila pesalaam
+surprise|cheerful|aba|tx|अंदाज़ा लगाओ कौन आया/तुम्हारी बहन/हाँ बिल्कुल मज़ा आ गया|Guess who's here/Tumhari sister/Yess so excited|Yaar vanthuruka guess pannu/Un akka va/Aama semma happy
+surprise|loving|aba|tx|तुमने ये फूल भेजे/हाँ तुम्हें पसंद हैं न/तुम कितने प्यारे हो|Flowers tumne bheje/Yes tumhare favourite hain na/You're so sweet|Nee dhaan poo anuppuniya/Aama unakku pidikkume/Evvalavu paasam unakku
+miss|loving|ab|mixed|तुम बहुत याद आते हो/मुझे भी बस तुम्हारा इंतज़ार है|Miss you so much yaar/Main bhi tumhara wait kar rahi hun|I miss you बहुत/मुझे भी तुम्हारा इंतज़ार है ❤️
+miss|low|ab|mixed|माँ बहुत याद आती हैं रोना आता है/तुम्हारी बात सुन रही हूँ|Miss mom so much rona aa raha hai/I'm listening|I miss माँ इतना रोना आता है/I'm here सुन रही हूँ
+bound|tense|aba|ta|मेरी तस्वीर क्यों डाली/इसमें क्या बुराई है/मैंने मना किया था फिर भी डाली|Meri photo kyun post ki/What's the big deal/Mana kiya tha phir bhi daal di|என் படத்தை ஏன் போட்ட/இதுல என்ன இருக்கு/வேண்டாம்னு சொல்லியும் போட்ட
+bound|neutral|aba|ta|ये तस्वीर डाल दूँ/नहीं इसे अपने पास रखो/ठीक है नहीं डालूँगा|Ye photo post karun/No private rakho/Okay won't post|இந்த படம் போடவா/வேண்டாம் நமக்குள்ள இருக்கட்டும்/சரி போடல
+lost|low|ab|emoji|आज बहुत रोई हूँ/पास बैठूँ क्या|Been crying all day/Paas baithun kya|😔😢😭/🫂🤍
+lost|cheerful|ab|mixed|खुशी के आँसू हैं मेरा दाखिला हो गया/वाह बधाई हो 🎉|Happy tears admission mil gaya/Wow congrats 🎉|खुशी के आँसू हैं I got in/बधाई 🎉
+movie|neutral|aba|en|फ़िल्म में दोनों की लड़ाई हुई/फिर क्या हुआ/कल बताएँगे|Movie mein dono fought/Then kya hua/Kal pata chalega|They fought in the movie/Then what happened/We'll find out tomorrow
+movie|tense|aba|en|फ़िल्म के बीच में तुम चिल्लाए/तुमने मेरा मज़ाक उड़ाया/मुझे दोष मत दो|Movie ke beech tum chillaye/You mocked me/Mujhe blame mat karo|You shouted during the movie/You mocked me/Stop blaming me
+together|loving|ab|ta|तुम साथ हो तो सब आसान लगता है/हम हमेशा एक दूसरे के साथ हैं ❤️|With you sab easy lagta hai/Hum hamesha saath hain ❤️|நீ கூட இருந்தா எல்லாம் சுலபம்/எப்பவும் உன் கூட இருப்பேன் ❤️
+together|cheerful|ab|ta|हम दोनों का चयन हो गया/क्या बात है साथ में जाएँगे 🎉|Dono select ho gaye/Wow we'll go together 🎉|நாம ரெண்டு பேரும் தேர்வாகிட்டோம்/ஹை ஜாலி சேர்ந்து போகலாம் 🎉
+repair|tense|aba|tx|मैंने माफ़ तो किया/फिर नाराज़ क्यों हो/क्योंकि तुमने फिर वही किया|I did forgive you/Phir upset kyun ho/Because tumne repeat kiya|Mannichuten dhaan/Appo yen kovam/Thirumbavum adhe senja
+repair|loving|aba|tx|मैंने माफ़ कर दिया/गलती समझ आ गई/अच्छा लगा चलो गले लगें|I forgive you/Meri mistake samajh aayi/Good ab hug karo|Unna mannichuten/En thappu purinjiduchu/Sandhosham va kattikalaam
+ring|neutral|ab|mixed|घंटी सुनी क्या/हाँ दरवाज़ा खोल रही हूँ|Bell suni kya/Haan opening the door|Doorbell सुनी/हाँ खोल रही हूँ
+ring|cheerful|aba|en|घंटी बजी/कौन आया/हमारा नया सामान आ गया वाह|Bell baji/Who's there/New stuff aa gaya yay|The doorbell rang/Who is it/Our new stuff is here yay
+sleep|low|ab|tx|पूरी रात रोती रही थक गई हूँ/आज आराम कर लो|Cried all night I'm exhausted/Aaj rest kar lo|Raathiri fulla azhuthu tired aayiten/Innikku rest edu
+sleep|loving|ab|tx|तुम्हारी आवाज़ सुनकर ही सुकून मिला/हमेशा तुम्हारे साथ हूँ|Tumhari voice se sukoon mila/I'm always there for you|Un kural ketta nimmadhi/Eppavum un kooda irukken
+tickets|cheerful|ab|emoji|टिकट मिल गए चलो घूमने/वाह बहुत मज़ा आएगा|Tickets booked let's go/Yay maza aayega|🎟️✈️🥳/🙌🎉
+tickets|tense|aba|mixed|तुमने बिना पूछे टिकट क्यों लिए/तुमने भी तो पिछली बार ऐसा किया/बात मत बदलो|Bina pooche tickets kyun book kiye/Last time tumne bhi kiya/Don't change the topic|बिना पूछे booking कर ली/You did that too/बात मत बदलो
+light|loving|ab|en|तुम्हारी मुस्कान से मेरा दिन रोशन हो जाता है/मेरी मुस्कान की वजह तुम हो|Your smile se mera din ban jata hai/Tum ho meri smile ki wajah|Your smile lights up my day/You're the reason I smile
+light|neutral|ab|en|बत्ती बंद कर दी क्या/हाँ अभी की|Light off kar di/Haan just now|Did you turn off the light/Yes just now
+class|low|ab|mixed|आज कक्षा में किसी ने बात नहीं की उदास हूँ/सुन रहा हूँ बताओ|Class mein nobody talked to me feeling sad/Main sun raha hun|Class में nobody spoke to me उदास हूँ/I'm listening
+class|cheerful|ab|mixed|आज कक्षा में नए दोस्त बन गए/वाह बड़ी अच्छी ख़बर है|Made new friends in class aaj/Yay great news|आज class में नए friends बन गए/वाह I'm so happy
+smile|loving|aba|ta|इतना मुस्कुरा क्यों रही हो/तुम्हारा संदेश पढ़ा/मुझे भी तुमसे प्यार है|Itni smile kyun/Tumhara message padha/Love you too|ஏன் இப்படி சிரிக்கிற/உன் மெசேஜ் படிச்சேன்/எனக்கும் உன்னை பிடிக்கும்
+smile|tense|aba|ta|मुस्कुराने से बात नहीं टलेगी/तुम भी तो हर बात टालती हो/फिर मुझ पर दोष डाल रहे हो|Smile se baat nahi talegi/Tum bhi toh avoid karti ho/Again blaming me|சிரிச்சு சமாளிக்காத/நீயும் தான் தப்பிக்கிற/திரும்ப என்னை குறை சொல்ற
+dance|cheerful|ab|emoji|मंच पर हमने कमाल कर दिया/तालियाँ रुक ही नहीं रहीं|Stage pe we rocked/Clapping ruk hi nahi rahi|💃🕺👏/🥳🎉
+dance|low|ab|en|मंच पर मैं सब भूल गई बहुत बुरा लग रहा है/मैं साथ हूँ|Stage pe sab bhool gayi feeling so bad/I'm here|I forgot everything on stage and feel terrible/I'm here with you

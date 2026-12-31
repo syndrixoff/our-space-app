@@ -25,8 +25,14 @@ class PutDownLock(
 
     fun start() {
         on = isOn(context)
-        down.reset()
+        waitAsChosen()
         sensors?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let { sensors?.registerListener(this, it, SensorManager.SENSOR_DELAY_UI) }
+    }
+
+    /** The wait may just have been changed in Settings. */
+    fun waitAsChosen() {
+        down.still = PutDownAfter.of(context).millis
+        down.reset()
     }
 
     fun stop() {

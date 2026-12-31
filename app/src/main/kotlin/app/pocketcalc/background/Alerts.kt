@@ -15,7 +15,11 @@ import android.text.format.DateFormat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import app.pocketcalc.R
+import app.pocketcalc.call.CallState
+import app.pocketcalc.call.Calls
+import app.pocketcalc.chat.ChatOptions
 import app.pocketcalc.disguise.Disguise
+import app.pocketcalc.disguise.Hints
 import java.util.Date
 
 /**
@@ -117,12 +121,16 @@ object Alerts {
 
     /** A message arrived while the chat wasn't on screen. */
     fun messageArrived(context: Context) {
+        if (chatOnScreen && ChatOptions.chimes && Calls.state.value == CallState.Idle) Chime.play()
         if (chatOnScreen || !allowed(context)) return
         val disguise = Disguise.current(context)
+        // Several messages in a row are one alert: it keeps its line until it's opened or swiped away.
+        val shown = context.getSystemService(NotificationManager::class.java).activeNotifications.firstOrNull { it.id == UPDATE_ID }
+            ?.notification?.extras?.getCharSequence(Notification.EXTRA_TEXT)
         val notification = NotificationCompat.Builder(context, UPDATES)
             .setSmallIcon(disguise.statusIcon)
             .setContentTitle(context.getString(disguise.label))
-            .setContentText(context.getString(disguise.alert))
+            .setContentText(shown ?: Hints.next(context, disguise))
             .setAutoCancel(true)
             // The text gives nothing away, and "contents hidden" on a calculator would.
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
@@ -165,7 +173,7 @@ object Alerts {
         context.getSystemService(NotificationManager::class.java).notify(SOS_ID, notification)
     }
 
-    /** The partner is calling: rings until answered, declined or missed (insistent = repeats the ringtone). */
+    /** The partner is calling: rings until answered, declined or missed (insistent = repeats the ringtone). Never says it's a call. */
     fun incomingCall(context: Context) {
         if (!allowed(context)) return
         channels(context)
@@ -173,7 +181,7 @@ object Alerts {
         val notification = NotificationCompat.Builder(context, CALLS)
             .setSmallIcon(disguise.statusIcon)
             .setContentTitle(context.getString(disguise.label))
-            .setContentText(context.getString(R.string.alert_call))
+            .setContentText(Hints.ringing(disguise))
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setOngoing(true)
@@ -194,12 +202,12 @@ object Alerts {
         return NotificationCompat.Builder(context, IN_CALL)
             .setSmallIcon(disguise.statusIcon)
             .setContentTitle(context.getString(disguise.label))
-            .setContentText(context.getString(R.string.alert_in_call))
+            .setContentText(Hints.during(disguise))
             .setOngoing(true)
             .setSilent(true)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setContentIntent(open(context, disguise))
-            .addAction(0, context.getString(R.string.alert_hang_up), hangUp)
+            .addAction(0, context.getString(R.string.alert_stop), hangUp)
             .build()
     }
 

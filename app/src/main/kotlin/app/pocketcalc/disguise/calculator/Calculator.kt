@@ -33,6 +33,24 @@ object Calculator {
         return if (magnitude >= 12 || magnitude < -9) rounded.toString() else rounded.toPlainString()
     }
 
+    /** The one key for both brackets: closes an open one when it can, else opens one. */
+    fun bracket(input: String): String {
+        val last = input.lastOrNull()
+        val closes = unclosed(input) > 0 && last != null && (last.isDigit() || last == ')' || last == '%')
+        return press(input, if (closes) ')' else '(')
+    }
+
+    /** [input] with its open brackets closed, as "=" takes it. */
+    fun closed(input: String): String = input + ")".repeat(unclosed(input))
+
+    private fun unclosed(input: String) = input.count { it == '(' } - input.count { it == ')' }
+
+    private val whole = Regex("(?<![\\d.])\\d{4,}")
+
+    /** For the display: 1234567.8901 as 1,234,567.8901, and the typographic minus. */
+    fun shown(input: String): String =
+        whole.replace(input) { it.value.reversed().chunked(3).joinToString(",").reversed() }.replace('-', '−')
+
     /** Applies one key press to the current input, keeping it well-formed as the user types. */
     fun press(input: String, key: Char): String {
         val last = input.lastOrNull()

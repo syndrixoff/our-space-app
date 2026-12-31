@@ -39,8 +39,7 @@ class PetTalk(prompt: PetPrompt, zone: ZoneId = ZoneId.systemDefault()) {
      */
     fun line(heard: Heard, keeper: PetKeeper?, turn: Int, onWords: ((String) -> Unit)? = null): Spoken {
         val wanted = { isNewest(turn) }
-        return keeper?.withMemory { speaker.speak(heard, PetModelHost, it, wanted = wanted, onWords = onWords) }
-            ?: speaker.speak(heard, PetModelHost, null, wanted = wanted, onWords = onWords)
+        return speaker.speak(heard, PetModelHost, null, keeper = keeper, wanted = wanted, onWords = onWords)
     }
 
     fun close() {
@@ -77,6 +76,10 @@ object SosCalm {
 
     /** Moves allowed while calm: nothing playful. */
     fun allows(anim: Anim): Boolean = anim == Anim.LOOK_AROUND || anim == Anim.NUZZLE
+
+    /** While calm, only the SOS itself gets words: anything else (a feed, a tap, the chat) stays wordless. */
+    fun mutes(cue: PetCue, now: Long = System.currentTimeMillis()): Boolean =
+        active(now) && cue != PetCue.SOS_SENT && cue != PetCue.SOS_RECEIVED
 
     internal fun clear() {
         until = 0L

@@ -169,7 +169,7 @@ class Mochi3DState {
      * as [motion]'s planned move (2D, and the 3D moves built live).
      */
     fun play(anim: Anim, motion: BunnyMotion) {
-        val seconds = if (ready) actor.play(anim) else 0f
+        val seconds = if (ready && !motion.still) actor.play(anim) else 0f
         if (seconds > 0f) {
             BunnyActs.face(Move.of(anim))?.let { motion.showFace(it, (seconds * 1000).toInt()) }
             wake((seconds * 1000).toLong())

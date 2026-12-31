@@ -16,7 +16,7 @@ import kotlin.concurrent.thread
  * end to end, this makes the call as private as the chat even if the Tor layer were ever broken.
  * The nonce is the direction plus a counter, so frames can't be replayed, reordered or reflected.
  *
- * With [direct] allowed, the phones also try a direct path ([DirectPath]): their addresses go over this stream, and if
+ * If both of you want it, the phones also try a direct path ([DirectPath]): their addresses go over this stream, and if
  * one answers, the audio goes straight between the phones (about 0.1 s instead of Tor's 0.5-2 s), back over Tor
  * whenever the direct path goes quiet. The Tor stream stays open all call long, as the fallback.
  */
@@ -24,9 +24,19 @@ class CallSession(
     private val stream: TorTransport.Stream,
     key: ByteArray,
     caller: Boolean,
+    /** What this phone's owner chose for calls. Whether this one goes direct is for both to say ([RouteDeal]). */
     direct: Boolean = false,
+    private val onRoute: (RouteState) -> Unit = {},
+    /** Their version of the app can show pictures. */
+    private val onCanVideo: () -> Unit = {},
+    /** Their camera went on or off, or its picture has another shape (0 x 0 until known). */
+    private val onTheirCamera: (on: Boolean, width: Int, height: Int) -> Unit = { _, _, _ -> },
     private val onPath: (Boolean) -> Unit = {},
     private val onHealth: (CallHealth) -> Unit = {},
+    /** About recording this call (RecordingDeal), from the partner's phone. */
+    private val onRecording: (ByteArray) -> Unit = {},
+    /** Every packet of this phone's own voice. */
+    private val onOwnVoice: (ByteArray) -> Unit = {},
     private val onRtt: (Int) -> Unit,
 ) {
     private val key = SecretKeySpec(key.copyOf(), "AES")
@@ -38,7 +48,26 @@ class CallSession(
     private val input = DataInputStream(stream.input)
     private val audio = CallAudio(::queueAudio, ::onTrouble)
     @Volatile private var closed = false
-    private val path: DirectPath? = if (direct) runCatching { DirectPath(key, caller) }.getOrNull() else null
+    @Volatile private var lastRtt = 0
+    private val callKey = key.copyOf()
+    private val isCaller = caller
+    // Not there until both said yes: before that, this phone's address isn't given to anyone.
+    @Volatile private var path: DirectPath? = null
+    @Volatile private var theirAddresses = emptyList<java.net.InetSocketAddress>()
+    private val route = RouteDeal(direct, { send(ROUTE, it) }, onRoute, ::openPath)
+    private val lag = LineLag(PING_MS)
+    val video = CallVideo(
+        sendPiece = { piece -> if (path?.let { it.healthy && it.send(VIDEO, piece) } != true) send(VIDEO, piece) },
+        askForKey = { send(VIDEO_KEY, ByteArray(0)) },
+        confirm = { number ->
+            val body = ByteBuffer.allocate(4).putInt(number).array()
+            if (path?.let { it.healthy && it.send(VIDEO_GOT, body) } != true) send(VIDEO_GOT, body)
+        },
+        isDirect = { path?.healthy == true },
+        isBehind = { lag.behind(System.nanoTime() / 1_000_000) },
+        onShape = { width, height -> if (theirCamera) onTheirCamera(true, width, height) },
+    )
+    @Volatile private var theirCamera = false
     @Volatile private var wasDirect = false
     private val healthLock = Any()
     private var health = CallHealth()
@@ -58,6 +87,55 @@ class CallSession(
             audio.muted = value
         }
 
+    fun sendRecording(body: ByteArray) = send(RECORDING, body)
+
+    /** Your answer when their calls go direct and yours use Tor. */
+    fun goDirect(yes: Boolean) = route.answer(yes)
+
+    /** Tells them this phone's camera is on or off. */
+    @Synchronized
+    fun setCamera(on: Boolean) {
+        video.sending = on
+        send(CAMERA, byteArrayOf(if (on) 1 else 0))
+    }
+
+    /** Both said yes: open the direct path and tell them where this phone is. */
+    private fun openPath() {
+        if (closed || path != null) return
+        val direct = runCatching { DirectPath(callKey, isCaller) }.getOrNull() ?: return
+        path = direct
+        // The call ended meanwhile: close() may have looked before the path was there.
+        if (closed) return direct.close()
+        thread(name = "call-direct", isDaemon = true) { direct.receive(::onDirect) }
+        // Pings keep the direct path's firewall holes open and say when it's gone quiet.
+        thread(name = "call-direct-ping", isDaemon = true) {
+            while (!closed) {
+                direct.send(PING, ByteBuffer.allocate(8).putLong(System.nanoTime()).array())
+                val healthy = direct.healthy
+                if (healthy != wasDirect) {
+                    wasDirect = healthy
+                    onPath(healthy)
+                }
+                Thread.sleep(DIRECT_PING_MS)
+            }
+        }
+        thread(name = "call-punch", isDaemon = true) {
+            // Firewalls don't always open on the first try: keep trying now and then, all call long.
+            var ms = PUNCH_MS
+            while (!closed) {
+                val theirs = theirAddresses
+                if (theirs.isEmpty()) {
+                    Thread.sleep(100)
+                    continue
+                }
+                if (direct.punch(theirs, ms)) break
+                Thread.sleep(REPUNCH_MS)
+                ms = REPUNCH_BURST_MS
+            }
+        }
+        send(CANDIDATES, DirectPath.encode(direct.candidates()))
+    }
+
     /** Runs the call on this thread until either side hangs up or the connection drops. */
     fun run() {
         stream.timeoutMs = SILENCE_TIMEOUT_MS
@@ -66,30 +144,17 @@ class CallSession(
         runCatching { stream.sendBuffer(SEND_BUFFER) }
         audio.start()
         thread(name = "call-ping", isDaemon = true) {
+            var seconds = 0
             while (!closed) {
                 send(PING, ByteBuffer.allocate(8).putLong(System.nanoTime()).array())
                 // A muted partner still sends (silent) voice, so nothing at all means the line is stuck.
                 val hearing = System.nanoTime() - heardAt < QUIET_MS * 1_000_000L
                 updateHealth { it.copy(hearing = hearing) }
+                if (++seconds % 5 == 0) CallMeter.report(path?.healthy == true, lastRtt)
                 Thread.sleep(PING_MS)
             }
         }
-        path?.let { direct ->
-            thread(name = "call-direct", isDaemon = true) { direct.receive(::onDirect) }
-            // Pings keep the direct path's firewall holes open and say when it's gone quiet.
-            thread(name = "call-direct-ping", isDaemon = true) {
-                while (!closed) {
-                    direct.send(PING, ByteBuffer.allocate(8).putLong(System.nanoTime()).array())
-                    val healthy = direct.healthy
-                    if (healthy != wasDirect) {
-                        wasDirect = healthy
-                        onPath(healthy)
-                    }
-                    Thread.sleep(DIRECT_PING_MS)
-                }
-            }
-            send(CANDIDATES, DirectPath.encode(direct.candidates()))
-        }
+        route.start()
         try {
             while (!closed) {
                 val (type, body) = receive()
@@ -98,26 +163,31 @@ class CallSession(
                     PING -> send(PONG, body)
                     PONG -> if (body.size == 8) {
                         val rtt = ((System.nanoTime() - ByteBuffer.wrap(body).long) / 1_000_000).toInt()
+                        System.nanoTime().let { now -> lag.answered(ByteBuffer.wrap(body).long / 1_000_000, now / 1_000_000) }
                         perBundle = if (rtt > SLOW_RTT_MS) MAX_BUNDLE else BUNDLE
-                        if (path?.healthy != true) onRtt(rtt)
+                        if (path?.healthy != true) rtt(rtt)
                     }
-                    // Their addresses: try to reach them directly (a phone without direct calls never sends these).
-                    CANDIDATES -> path?.let { direct ->
-                        val theirs = DirectPath.decode(body)
-                        if (theirs.isNotEmpty()) thread(name = "call-punch", isDaemon = true) {
-                            // Firewalls don't always open on the first try: keep trying now and then, all call long.
-                            var ms = PUNCH_MS
-                            while (!closed && !direct.punch(theirs, ms)) {
-                                Thread.sleep(REPUNCH_MS)
-                                ms = REPUNCH_BURST_MS
-                            }
-                        }
+                    // Their addresses, kept until this phone may use them.
+                    CANDIDATES -> {
+                        theirAddresses = DirectPath.decode(body)
+                        route.addressesCame()
                     }
+                    ROUTE -> {
+                        // Said at the start of a call by every version that has video too.
+                        onCanVideo()
+                        route.received(body)
+                    }
+                    CAMERA -> if (body.size == 1) {
+                        theirCamera = body[0] == 1.toByte()
+                        onTheirCamera(theirCamera, 0, 0)
+                    }
+                    VIDEO, VIDEO_KEY, VIDEO_GOT -> onVideo(type, body)
                     // What their phone can't do (an older version never sends this).
                     STATUS -> if (body.size == 1) {
                         val flags = body[0].toInt()
                         updateHealth { it.copy(theirMic = flags and MIC_DOWN == 0, theirSpeaker = flags and SPEAKER_DOWN == 0) }
                     }
+                    RECORDING -> onRecording(body)
                     BYE -> break
                 }
             }
@@ -133,6 +203,7 @@ class CallSession(
         runCatching { send(BYE, ByteArray(0)) }
         closed = true
         audio.stop()
+        video.close()
         stream.close()
         path?.close()
     }
@@ -153,6 +224,14 @@ class CallSession(
         onHealth(now)
     }
 
+    private fun onVideo(type: Byte, body: ByteArray) {
+        when (type) {
+            VIDEO -> if (theirCamera) video.received(body)
+            VIDEO_KEY -> video.keyWanted()
+            VIDEO_GOT -> if (body.size == 4) video.arrived(ByteBuffer.wrap(body).int)
+        }
+    }
+
     /** A packet on the direct path. */
     private fun onDirect(type: Byte, body: ByteArray) {
         when (type) {
@@ -161,13 +240,20 @@ class CallSession(
                 audio.play(body)
             }
             PING -> path?.send(PONG, body)
-            PONG -> if (body.size == 8) onRtt(((System.nanoTime() - ByteBuffer.wrap(body).long) / 1_000_000).toInt())
+            VIDEO, VIDEO_KEY, VIDEO_GOT -> onVideo(type, body)
+            PONG -> if (body.size == 8) rtt(((System.nanoTime() - ByteBuffer.wrap(body).long) / 1_000_000).toInt())
         }
     }
 
+    private fun rtt(ms: Int) {
+        lastRtt = ms
+        onRtt(ms)
+    }
+
     private fun queueAudio(packet: ByteArray) {
+        onOwnVoice(packet)
         // Direct: each 20 ms packet goes on its own at once, no bundling (a datagram costs little).
-        if (path?.healthy == true && path.send(AUDIO, packet)) return
+        if (path?.let { it.healthy && it.send(AUDIO, packet) } == true) return
         val ready = synchronized(bundle) {
             bundle += packet
             if (bundle.size < perBundle) return
@@ -242,6 +328,15 @@ class CallSession(
         const val CANDIDATES: Byte = 5
         /** What this phone can't do right now: one byte of [MIC_DOWN] and [SPEAKER_DOWN]. */
         const val STATUS: Byte = 6
+        /** Asking to record, the answer, and stopping (RecordingDeal). An older version ignores it, which counts as no. */
+        const val RECORDING: Byte = 7
+        /** Direct or Tor: what each of you chose, and the answer when it differs (RouteDeal). Older versions ignore it. */
+        const val ROUTE: Byte = 8
+        // 10 and 11 are the direct path's own.
+        const val CAMERA: Byte = 12
+        const val VIDEO: Byte = 13
+        const val VIDEO_KEY: Byte = 14
+        const val VIDEO_GOT: Byte = 15
         const val MIC_DOWN = 1
         const val SPEAKER_DOWN = 2
         /** How long the phones first try to reach each other directly; then a shorter try every [REPUNCH_MS]. */

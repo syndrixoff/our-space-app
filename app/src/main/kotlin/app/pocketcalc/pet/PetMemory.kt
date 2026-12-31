@@ -34,6 +34,26 @@ class PetMemory(private val store: Store, private val zone: ZoneId = ZoneId.syst
     private var habitsDay: LocalDate? = null
     private var habits = JSONObject()
 
+    /** Once per local slot. The timestamp stays in the encrypted memory and is erased on wipe. */
+    fun opening(now: Long): PetCue {
+        val last = meta.optLong("lastVisit", 0L)
+        val slot = when (hour(now)) {
+            in 6..11 -> "morningVisit"
+            in 21..23 -> "nightVisit"
+            else -> null
+        }
+        val first = slot != null && meta.optString(slot) != day(now).toString()
+        meta.put("lastVisit", now)
+        if (slot != null) meta.put(slot, day(now).toString())
+        save()
+        return when {
+            last > 0 && now - last >= 7 * DAY -> PetCue.LONG_ABSENCE
+            first && slot == "morningVisit" -> PetCue.GOOD_MORNING
+            first -> PetCue.GOODNIGHT
+            else -> PetCue.OPENED_APP
+        }
+    }
+
     init {
         store.load()?.let { text ->               // a read error must surface here, or the next save would wipe the memory
             val o = JSONObject(text)

@@ -92,7 +92,11 @@ class TorTransport(
             socket.sendBufferSize = bytes
         }
 
+        @Volatile var closed = false
+            private set
+
         override fun close() {
+            closed = true
             runCatching { socket.close() }
         }
     }
@@ -391,8 +395,29 @@ class TorTransport(
             return Link(onionHost, socket).also { socks(it.input, it.output, onionHost) }
         } catch (failed: IOException) {
             runCatching { socket.close() }
+            lookAgain()
             throw failed
         }
+    }
+
+    // When the partner's phone last reached ours, and when Tor was last told to forget the way to theirs.
+    @Volatile private var heardAt = Long.MIN_VALUE / 2
+    private var forgotAt = Long.MIN_VALUE / 2
+
+    /**
+     * Couldn't reach the partner. Tor keeps their address record, and won't ask for it again for many minutes: if their app
+     * has started afresh since, that way leads nowhere. So it's told to forget the record and look again: soon if they
+     * can reach us, so they are certainly online, and now and then if not.
+     */
+    private fun lookAgain() {
+        val now = SystemClock.elapsedRealtime()
+        val wait = if (now - heardAt < HEARD_LATELY_MS) LOOK_AGAIN_MS else LOOK_AGAIN_QUIET_MS
+        synchronized(links) {
+            if (closed || now - forgotAt < wait) return
+            forgotAt = now
+        }
+        if (BuildConfig.DEBUG) Log.i(TAG, "looking for the partner's address again")
+        newPath()
     }
 
     /** The partner's phone answered but wouldn't take the request. */
@@ -437,10 +462,54 @@ class TorTransport(
      * the certificate must match [host]. Throws on any failure.
      */
     fun fetch(host: String, path: String, maxBytes: Int, userAgent: String): ByteArray {
-        val (status, body) = get(host, path, userAgent, "image/png").use { whole(it, 1, maxBytes) }
-        if (status != 200) throw IOException("fetch refused: $status")
-        return body
+        // A new way through Tor takes seconds, so the last one is used again while it's fresh.
+        val idle = synchronized(webLines) {
+            webLines.removeAll { line -> (SystemClock.elapsedRealtime() - line.usedAt > WEB_LINE_MS).also { if (it) line.close() } }
+            webLines.lastOrNull { it.host == host }?.also { webLines.remove(it) }
+        }
+        if (idle != null) {
+            try {
+                return ask(idle, path, maxBytes, userAgent)
+            } catch (gone: NoFile) {
+                throw gone
+            } catch (closedByThem: IOException) {
+                // The website hung up in the meantime: once more, on a new line.
+            }
+        }
+        return ask(webLine(host), path, maxBytes, userAgent)
     }
+
+    private class NoFile(status: Int) : IOException("fetch refused: $status")
+
+    /** One GET on [line], which is kept for the next one if the answer ended cleanly. */
+    private fun ask(line: WebLine, path: String, maxBytes: Int, userAgent: String): ByteArray {
+        var keep = false
+        try {
+            line.output.write("GET $path HTTP/1.1\r\nHost: ${line.host}\r\nUser-Agent: $userAgent\r\nAccept: image/png\r\nConnection: keep-alive\r\n\r\n".toByteArray(Charsets.US_ASCII))
+            line.output.flush()
+            val status = STATUS.matchEntire(line(line.input) ?: throw EOFException())?.groupValues?.get(1)?.toInt() ?: throw IOException("not http")
+            val headers = headers(line.input)
+            val length = headers["content-length"]?.toIntOrNull()
+            if (status != 200) throw NoFile(status)
+            if (length == null || length !in 1..maxBytes) throw IOException("no usable length")
+            val body = read(line.input, length)
+            keep = !closed && !headers["connection"].equals("close", ignoreCase = true)
+            return body
+        } finally {
+            line.usedAt = SystemClock.elapsedRealtime()
+            if (keep) synchronized(webLines) { webLines += line } else line.close()
+        }
+    }
+
+    /** An open, checked TLS line to a public website. */
+    private class WebLine(val host: String, private val socket: LocalSocket, val input: InputStream, val output: OutputStream) : Closeable {
+        var usedAt = 0L
+        override fun close() {
+            runCatching { socket.close() }
+        }
+    }
+
+    private val webLines = ArrayList<WebLine>()
 
     /** HTTPS POST of JSON to a public website through Tor, with the same checks as [fetch]. Returns the status and the reply. */
     fun postTo(host: String, path: String, json: ByteArray, maxBytes: Int, userAgent: String): Pair<Int, ByteArray> =
@@ -490,6 +559,22 @@ class TorTransport(
     fun get(host: String, path: String, userAgent: String, accept: String, from: Long = 0): Reply {
         val range = if (from > 0) "Range: bytes=$from-\r\n" else ""
         return https(host, "GET $path HTTP/1.0\r\nHost: $host\r\nUser-Agent: $userAgent\r\nAccept: $accept\r\n$range\r\n", ByteArray(0))
+    }
+
+    private fun webLine(host: String): WebLine {
+        if (!ready) throw IOException("tor not ready")
+        val raw = connectTo(socksPath)
+        try {
+            raw.soTimeout = FETCH_TIMEOUT_MS
+            val rawIn = BufferedInputStream(raw.inputStream)
+            socks(rawIn, raw.outputStream, host, 443)
+            val tls = TlsStreams(host, 443, rawIn, raw.outputStream)
+            tls.handshake()
+            return WebLine(host, raw, BufferedInputStream(tls.input), tls.output)
+        } catch (failed: Exception) {
+            raw.close()
+            throw failed
+        }
     }
 
     private fun https(host: String, header: String, send: ByteArray): Reply {
@@ -554,8 +639,9 @@ class TorTransport(
     private fun serve(socket: LocalSocket) {
         socket.use { client ->
             try {
-                client.soTimeout = FIRST_REQUEST_TIMEOUT_MS
-                val input = BufferedInputStream(client.inputStream)
+                val timed = TimedInput(client.inputStream, { client.soTimeout = it })
+                timed.within(FIRST_REQUEST_TIMEOUT_MS)
+                val input = BufferedInputStream(timed)
                 val output = client.outputStream
                 // Every request is authenticated on its own; the connection stays open only after one succeeds.
                 while (!closed) {
@@ -576,6 +662,7 @@ class TorTransport(
                     if (stranger && !strangerLimit.take()) return reply(output, "429 Too Many Requests")
                     val time = headers["x-pc-time"]?.toLongOrNull() ?: return reply(output, "403 Forbidden")
                     val nonce = headers["x-pc-nonce"]
+                    timed.within(BODY_TIMEOUT_MS)
                     val body = read(input, size)
                     // A stranger proves itself with the device key in the invite it carries.
                     val key = known?.key ?: host.pairingKey(sender, body) ?: return reply(output, "403 Forbidden")
@@ -586,8 +673,10 @@ class TorTransport(
                     val now = System.currentTimeMillis()
                     if (!PeerAuth.inWindow(now, time)) return reply(output, "422 Unprocessable Content")
                     if (!nonces.claim(sender, nonce!!, time, now)) return reply(output, "403 Forbidden")
+                    if (known != null) heardAt = SystemClock.elapsedRealtime()
                     if (path == PeerAuth.CALL_PATH) {
                         // From here the connection is the call's, until it ends.
+                        timed.within(null)
                         reply(output, "200 OK", keepOpen = true)
                         host.onStream(sender, body, Stream(client, input, output))
                         return
@@ -596,7 +685,7 @@ class TorTransport(
                     // A stranger gets its answer and nothing more: the connection stays open for the partner only.
                     if (stranger) return reply(output, "200 OK", answer)
                     reply(output, "200 OK", answer, keepOpen = true)
-                    client.soTimeout = IDLE_TIMEOUT_MS
+                    timed.within(IDLE_TIMEOUT_MS)
                 }
             } catch (invalid: Exception) {
                 // Malformed, timed out or closed by the partner: drop it without detail.
@@ -632,6 +721,10 @@ class TorTransport(
             links.values.forEach { it.close() }
             links.clear()
         }
+        synchronized(webLines) {
+            webLines.forEach { it.close() }
+            webLines.clear()
+        }
         authSeed.fill(0)
     }
 
@@ -642,10 +735,17 @@ class TorTransport(
         // A new connection gets 15 s to authenticate; an authenticated one stays open while the partner pings.
         const val FIRST_REQUEST_TIMEOUT_MS = 15_000
         const val IDLE_TIMEOUT_MS = 15 * 60_000
+        // The largest request (768 KB) over a slow Tor line. The sender gives up after 90 s anyway.
+        const val BODY_TIMEOUT_MS = 120_000
         // On an open connection the answer comes in a second or two, even on mobile data; 10 s means the circuit is
         // gone. Giving up sooner on one that's only slow would cost far more: a new connection takes 20-60 s.
         const val REUSED_TIMEOUT_MS = 10_000
         const val FETCH_TIMEOUT_MS = 30_000
+        const val HEARD_LATELY_MS = 3 * 60_000L
+        const val LOOK_AGAIN_MS = 45_000L
+        const val LOOK_AGAIN_QUIET_MS = 10 * 60_000L
+        /** How long an idle line to a website is worth keeping. */
+        private const val WEB_LINE_MS = 45_000L
         val ONION = Regex("[a-z2-7]{56}\\.onion")
         val STATUS = Regex("HTTP/1\\.[01] (\\d{3})(?: .*)?")
 

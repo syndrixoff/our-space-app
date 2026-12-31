@@ -1,5 +1,6 @@
 package app.pocketcalc.ui.theme
 
+import androidx.compose.animation.core.EaseOut
 import android.content.Context
 import android.provider.Settings
 import androidx.compose.animation.core.Animatable
@@ -51,23 +52,21 @@ internal const val PRESS_TILT = -2f
 
 // …then back on a spring (Components.kt).
 
-/** A screen's sections rise 34 dp into place, one after another. */
-internal const val RISE_MS = 550
-internal const val RISE_STAGGER_MS = 100L
-internal val RiseEasing = CubicBezierEasing(0.2f, 1.4f, 0.4f, 1f)
-private val RiseDistance = 34.dp
+/** A screen's sections rise 16 dp into place, one after another, slowing down as they arrive. */
+internal const val RISE_MS = 200
+internal const val RISE_STAGGER_MS = 40L
+private val RiseDistance = 16.dp
 
-/** The selected tab's blob grows from a fifth of its size and overshoots. */
-internal const val BLOB_MS = 550
-internal val BlobEasing = CubicBezierEasing(0.3f, 1.9f, 0.5f, 1f)
+/** The selected tab's blob grows from a fifth of its size. */
+internal const val BLOB_MS = 240
 
 /** Ink lines redraw themselves after a tap, each starting a little after the one before. */
 internal const val INK_LINE_MS = 520f
 internal const val INK_STAGGER_MS = 70f
 private val InkEasing = CubicBezierEasing(0f, 0f, 0.58f, 1f)
 
-/** The ink's colour (cream on the dark screens) and width. */
-val InkCream = Color(0xFFFFF3EA)
+/** The ink's colour (cream on the dark looks, dark on the light ones) and width. */
+val InkCream: Color get() = Looks.now.line
 internal const val INK_WIDTH = 1.8f
 
 /**
@@ -94,8 +93,8 @@ fun rememberCalm(): Boolean {
 }
 
 /**
- * How far section [order] of a screen has risen into place: 0 → 1 (overshooting a little), starting [order] × 100 ms
- * after the screen appears. For things drawn on a canvas; [rise] does the same for a whole composable.
+ * How far section [order] of a screen has risen into place: 0 → 1, starting [order] × 40 ms
+ * after the change of screen. For things drawn on a canvas; [rise] does the same for a whole composable.
  */
 @Composable
 fun rememberRise(order: Int): Animatable<Float, *> {
@@ -103,14 +102,14 @@ fun rememberRise(order: Int): Animatable<Float, *> {
     val shown = remember { Animatable(if (calm) 1f else 0f) }
     LaunchedEffect(Unit) {
         if (shown.value < 1f) {
-            delay(order * RISE_STAGGER_MS)
-            shown.animateTo(1f, tween(RISE_MS, easing = RiseEasing))
+            delay(PAGE_WAIT_MS + order * RISE_STAGGER_MS)
+            shown.animateTo(1f, tween(RISE_MS, easing = EaseOut))
         }
     }
     return shown
 }
 
-/** Rises into place as section [order] of its screen: up from 34 dp below, fading in. It can be tapped all along. */
+/** Rises into place as section [order] of its screen: up from 16 dp below, fading in. It can be tapped all along. */
 fun Modifier.rise(order: Int): Modifier = composed {
     val shown = rememberRise(order)
     graphicsLayer {
@@ -228,6 +227,11 @@ internal fun wobblyLine(points: FloatArray, dy: Float): Path {
  */
 fun Modifier.inkShape(fill: Color, inkColor: Color, ink: Ink?, radius: Dp, seed: Int): Modifier = drawWithCache {
     val r = radius.toPx()
+    val pen = Looks.hand
+    if (pen != Pen.INK) {
+        val draw = penned(pen, size.width, size.height, r, seed, fill, inkColor)
+        return@drawWithCache onDrawBehind { draw(ink) }
+    }
     val step = 9.dp.toPx()
     val jitter = 1.1.dp.toPx()
     val off = 2.5.dp.toPx()
@@ -256,6 +260,7 @@ object InkIcons {
 
     // The chat's buttons.
     val Phone = arrayOf("M5 4.500c1.500-1 3-1 4-.3l1.500 4.300-2.200 2c1.200 2.500 3 4.300 5.300 5.400l2-2.200 4.200 1.700c.7 1.500.5 3-.5 4.300C11 21 3 12.500 5 4.500Z")
+    val Gear = arrayOf("M10.0 5.6L10.3 3.0Q12.0 2.3 13.7 3.0L14.0 5.6Q14.5 5.9 15.1 6.1L15.1 6.1L17.2 4.4Q18.9 5.1 19.6 6.8L17.9 8.9Q18.1 9.5 18.4 10.0L18.4 10.0L21.0 10.3Q21.7 12.0 21.0 13.7L18.4 14.0Q18.1 14.5 17.9 15.1L17.9 15.1L19.6 17.2Q18.9 18.9 17.2 19.6L15.1 17.9Q14.5 18.1 14.0 18.4L14.0 18.4L13.7 21.0Q12.0 21.7 10.3 21.0L10.0 18.4Q9.5 18.1 8.9 17.9L8.9 17.9L6.8 19.6Q5.1 18.9 4.4 17.2L6.1 15.1Q5.9 14.5 5.6 14.0L5.6 14.0L3.0 13.7Q2.3 12.0 3.0 10.3L5.6 10.0Q5.9 9.5 6.1 8.9L6.1 8.9L4.4 6.8Q5.1 5.1 6.8 4.4L8.9 6.1Q9.5 5.9 10.0 5.6Z", "M12 9.200c1.700-.1 3 1.200 2.900 2.900-.1 1.600-1.300 2.800-2.900 2.700-1.600 0-2.900-1.200-2.800-2.800 0-1.600 1.200-2.700 2.800-2.800Z")
     val Sliders = arrayOf("M4 7.300c3-.4 6-.3 9 0M19 7h1.500M3.500 17h1.200M11 17c3-.4 6-.2 9 0M13.500 7c.2-3.200 5.200-3 5 .2-.2 3-5.200 3-5-.2ZM5 17c.2-3 5.300-3 5 .2-.3 2.800-5 2.800-5-.2Z")
     val Plus = arrayOf("M12 5c.3 4.500.3 9.500 0 14.500M5 12.300c4.500-.5 9.500-.5 14.300 0")
     val Mic = arrayOf("M12 3.500c4 0 3.500 10.500 0 10.700-3.700 0-3.800-10.700 0-10.700ZM5.500 11.500c.5 9 12.500 9 13 .2M12 18.300l.2 3")

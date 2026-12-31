@@ -1,5 +1,9 @@
 package app.pocketcalc.pet
 
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 import android.app.ActivityManager
 import android.content.ComponentCallbacks2
 import android.content.Context
@@ -7,6 +11,9 @@ import android.content.res.Configuration
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Process
+import android.os.PowerManager
+import android.os.Build
+import app.pocketcalc.BuildConfig
 
 /**
  * The pet's AI brain, shared by whoever needs it. Mochi's screen [open]s it (it loads in the background) and [close]s
@@ -21,9 +28,19 @@ object PetModelHost : PetGenerator {
     private const val ENOUGH_RAM = 5_300L * 1024 * 1024
 
     private val lock = Object()
-    private var model: PetModel? = null
+    private var model: Brain? = null
     private var users = 0
     private var writing = 0
+    private var retiring: Brain? = null
+    private var reopen: Context? = null
+    @Volatile private var power: PowerManager? = null
+    @Volatile private var source = "Built-in lines"
+    /** Tests only: try this model and no other. */
+    @Volatile internal var debugOnly: Lfm? = null
+    val debugSource get() = if (BuildConfig.DEBUG) source else ""
+    // Prefer built-in lines while thermally throttled. Check again for each streamed sentence.
+    private fun tooHot() = Build.VERSION.SDK_INT >= 29 &&
+        (power?.currentThermalStatus ?: 0) >= PowerManager.THERMAL_STATUS_SEVERE
     private var loading = false
     private var watching = false
     private val worker by lazy { Handler(HandlerThread("pet-brain", Process.THREAD_PRIORITY_BACKGROUND).apply { start() }.looper) }
@@ -38,6 +55,10 @@ object PetModelHost : PetGenerator {
         synchronized(lock) {
             users++
             worker.removeCallbacks(unload)
+            if (retiring != null) {
+                reopen = app
+                return
+            }
             if (model != null || loading) return
             loading = true
         }
@@ -53,6 +74,10 @@ object PetModelHost : PetGenerator {
         worker.post {
             synchronized(lock) {
                 if (users == 0 || model != null || loading) return@post
+                if (retiring != null) {
+                    reopen = app
+                    return@post
+                }
                 loading = true
             }
             load(app)
@@ -61,17 +86,38 @@ object PetModelHost : PetGenerator {
 
     /** On [worker], with [loading] set. */
     private fun load(app: Context) {
+        power = app.getSystemService(PowerManager::class.java)
         if (!watching) {
             watching = true
             app.registerComponentCallbacks(LowMemory)
         }
-        val loaded = runCatching {
-            PetModelFile.ready(app)?.takeIf { fits(app, it.length()) }?.let { PetModel.load(app, it, PetPrompt.load(app).sampling) }
+        fun tryLoad(source: () -> java.io.File?) = runCatching {
+            if (tooHot()) null else source()?.takeIf { !tooHot() && fits(app, it.length()) }
+                ?.let { PetModel.load(app, it, PetPrompt.load(app).sampling) }
         }.getOrNull()
+        val lfm = listOf(Lfm.SMALL, Lfm.OMNI).filter { !BuildConfig.DEBUG || debugOnly == null || it == debugOnly }.firstNotNullOfOrNull { which ->
+            runCatching {
+                if (tooHot() || !fits(app, which)) null
+                else Hardware.ways(app, which).firstNotNullOfOrNull { way ->
+                    LfmFile.ready(app, way.file)?.takeIf { !tooHot() && fits(app, which) }?.let { file ->
+                        val load = { Hardware.starting(app, way) { LfmModel.load(app, file, which, listOf(way.on.name))?.also { it.warm() } } }
+                        if (which == Lfm.OMNI) apart.withLock(load) else load()
+                    }
+                }
+            }.getOrNull()
+        }
+        val candidate = if (lfm != null) null else tryLoad { PetModelFile.candidate(app) }
+        val loaded = lfm ?: candidate ?: tryLoad { PetModelFile.ready(app) }
         synchronized(lock) {
             loading = false
             // Everyone left while it loaded: it goes after the usual minute.
             model = loaded
+            source = when {
+                lfm != null -> "LFM ${lfm.which.name.lowercase()} on ${lfm.backend}"
+                candidate != null -> "V2.3 " + BuildConfig.MOCHI_VOICE_SHA256.take(8)
+                loaded != null -> "Release " + PetModelFile.SHA256.take(8)
+                else -> "Built-in lines"
+            }
             if (users == 0) worker.postDelayed(unload, UNLOAD_AFTER_MS)
         }
     }
@@ -84,6 +130,11 @@ object PetModelHost : PetGenerator {
     private fun fits(app: Context, bytes: Long): Boolean {
         val memory = ActivityManager.MemoryInfo().also { app.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }
         return !memory.lowMemory && canHold(memory.totalMem) && memory.availMem > bytes + SPARE_BYTES
+    }
+
+    private fun fits(app: Context, which: Lfm): Boolean {
+        val memory = ActivityManager.MemoryInfo().also { app.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }
+        return !memory.lowMemory && which.fits(memory.totalMem, memory.availMem)
     }
 
     /** A phone with [totalRam] bytes could ever hold her brain: a "6 GB" phone or bigger. */
@@ -104,33 +155,90 @@ object PetModelHost : PetGenerator {
         }
     }
 
-    /** Frees it now (any reply in progress is stopped first). The next [open] loads it again. */
+    /** Detach immediately. Never block the worker waiting for JNI or free a live writer's handle. */
     fun unloadNow() {
         val m = synchronized(lock) {
             val m = model ?: return
             model = null
+            source = "Built-in lines"
             m.cancel()
-            while (writing > 0) lock.wait(5_000)
+            if (writing > 0) {
+                retiring = m
+                return
+            }
             m
         }
         m.close()
     }
 
+    fun memoryFree(context: Context): Long =
+        ActivityManager.MemoryInfo().also { context.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }.availMem
+
+    /**
+     * Runs [work], which needs [bytes] of free memory. If there isn't that much, the brain is put away first and is back when
+     * this returns, if a screen still wants it. Never while she is writing. Omni always makes way, however much is free: with
+     * the speech model beside it the app took 7.4 GB. Slow: call off the main thread.
+     */
+    fun <T> aside(context: Context, bytes: Long, work: () -> T): T {
+        if (memoryFree(context) >= bytes && !hears) return apart.withLock(work)
+        val away = synchronized(lock) { if (writing > 0) null else model?.also { model = null; source = "Built-in lines" } } ?: return apart.withLock(work)
+        away.close()
+        try {
+            return apart.withLock(work)
+        } finally {
+            arrived(context)
+            // The worker does one thing at a time, so this waits for the loading.
+            CountDownLatch(1).also { back -> worker.post(back::countDown) }.await(60, TimeUnit.SECONDS)
+        }
+    }
+
+    /** Held by whatever mustn't be in memory together with Omni, and while Omni loads. */
+    private val apart = ReentrantLock()
+
+    /** A screen wants her brain, or it is Omni and still in memory: not the time to write recordings down. */
+    val wanted: Boolean get() = synchronized(lock) { users > 0 || (model as? LfmModel)?.hears == true }
+
+    /** Someone can type to her: only the LFM models hold a conversation, and only while one is in memory. */
+    val talks: Boolean get() = synchronized(lock) { model is LfmModel }
+
+    /** The model in memory can answer a recording itself. */
+    val hears: Boolean get() = synchronized(lock) { (model as? LfmModel)?.hears == true }
+
+    /** Her answer to someone talking to her (LfmTalk), typed or as [sound]; null if she can't right now. */
+    fun talk(system: String, before: List<Said>, said: String, name: String, seed: Int, sound: ShortArray? = null, soFar: (String) -> Boolean): String? =
+        write { it.resume(); (it as? LfmModel)?.takeIf { sound == null || it.hears }?.talk(system, before, said, name, seed, sound) { words -> !tooHot() && soFar(words) } }
+
+    /** What a picture shows, in her words; null if she can't look right now. */
+    fun see(jpeg: ByteArray): String? = write { it.resume(); (it as? LfmModel)?.see(jpeg) }
+
+    /** Something is being written or looked at. */
+    val busy: Boolean get() = synchronized(lock) { writing > 0 || loading }
+
     override fun generate(prompt: String, grammar: String, seed: Int): String? = write { it.generate(prompt, grammar, seed) }
 
     override fun generateStreaming(prompt: String, grammar: String, seed: Int, soFar: (String) -> Boolean): String? =
-        write { it.generateStreaming(prompt, grammar, seed, soFar) }
+        write { it.generateStreaming(prompt, grammar, seed) { words -> !tooHot() && soFar(words) } }
 
-    private inline fun write(reply: (PetModel) -> String?): String? {
+    private inline fun write(reply: (Brain) -> String?): String? {
+        if (tooHot()) return null
         val m = synchronized(lock) { model?.also { writing++ } } ?: return null
         // The model's own worker threads are made from this one and take its priority: below drawing.
-        Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
         try {
+            Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
             return reply(m)
         } finally {
             synchronized(lock) {
                 writing--
-                lock.notifyAll()
+                if (writing == 0 && retiring === m) worker.post {
+                    m.close()
+                    val app = synchronized(lock) {
+                        retiring = null
+                        val pending = reopen
+                        reopen = null
+                        if (users > 0) pending else null
+                    }
+                    if (app != null) arrived(app)
+                }
             }
         }
     }

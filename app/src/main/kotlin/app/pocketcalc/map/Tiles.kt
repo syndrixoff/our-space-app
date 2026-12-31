@@ -9,12 +9,19 @@ import app.pocketcalc.chat.Messenger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import net.zetetic.database.sqlcipher.SQLiteDatabase
 
 /** One map tile: zoom level, and column/row in the Web Mercator grid. */
 data class TileKey(val z: Int, val x: Int, val y: Int) {
     val id: String get() = "osm/$z/$x/$y"
+
+    /** The tile [by] zooms further out that this one is a part of. */
+    fun up(by: Int) = TileKey(z - by, x shr by, y shr by)
+
+    /** One of its four quarters, a zoom closer in: [right] and [down] are 0 or 1. */
+    fun quarter(right: Int, down: Int) = TileKey(z + 1, x * 2 + right, y * 2 + down)
 }
 
 /**
@@ -22,7 +29,10 @@ data class TileKey(val z: Int, val x: Int, val y: Int) {
  * encrypted database, because which areas were looked at is private too. Following the OSM tile
  * usage policy: an app User-Agent, at most two downloads at a time, and tiles kept, not re-fetched.
  */
-class Tiles(private val db: SQLiteDatabase, private val messenger: Messenger) {
+class Tiles(private val db: SQLiteDatabase, private val messenger: Messenger, openWorld: () -> java.io.InputStream) {
+    /** Always there, also offline. */
+    val world: World by lazy { World(openWorld()) }
+    private val worldTiles = LruCache<TileKey, ImageBitmap>(WORLD_TILES)
     private val memory = object : LruCache<TileKey, ImageBitmap>(MEMORY_KB) {
         override fun sizeOf(key: TileKey, value: ImageBitmap) = value.width * value.height * 4 / 1024
     }
@@ -34,12 +44,20 @@ class Tiles(private val db: SQLiteDatabase, private val messenger: Messenger) {
         db.execSQL("DELETE FROM tiles WHERE key NOT LIKE 'osm/%'")
     }
 
-    fun cached(key: TileKey): ImageBitmap? = memory.get(key)
+    fun cached(key: TileKey): ImageBitmap? = if (key.z <= World.ZOOM) worldTiles.get(key) else memory.get(key)
 
-    /** From memory, the encrypted cache, or over Tor; null if it can't be had right now. */
-    suspend fun load(key: TileKey): ImageBitmap? = withContext(Dispatchers.IO) {
+    /**
+     * From memory, the encrypted cache, or over Tor; null if it can't be had right now. One that is no longer [wanted]
+     * by the time its turn comes (the map has moved on) isn't downloaded, so it holds up nothing.
+     */
+    suspend fun load(key: TileKey, wanted: () -> Boolean = { true }): ImageBitmap? = withContext(Dispatchers.IO) {
+        if (key.z <= World.ZOOM) return@withContext worldTiles.get(key) ?: world.tile(key).also { worldTiles.put(key, it) }
         memory.get(key) ?: run {
-            val png = fromDisk(key) ?: downloads.withPermit { download(key) }?.also { save(key, it) }
+            val png = fromDisk(key) ?: run {
+                // A level that is only passed through while pinching asks for nothing.
+                delay(PASSING_MS)
+                downloads.withPermit { if (wanted()) download(key) else null }?.also { save(key, it) }
+            }
             png?.let(::decode)?.also { memory.put(key, it) }
         }
     }
@@ -77,8 +95,11 @@ class Tiles(private val db: SQLiteDatabase, private val messenger: Messenger) {
         const val ATTRIBUTION = "© OpenStreetMap contributors"
         private const val HOST = "tile.openstreetmap.org"
         private const val USER_AGENT = "PocketCalc/0.1 (Android)"
+        // 1 MB each, and more than fit on a screen.
+        private const val WORLD_TILES = 48
         private const val MEMORY_KB = 48 * 1024
         private const val PARALLEL = 2
+        private const val PASSING_MS = 200L
         private const val DISK_TILES = 4000
         private const val MAX_TILE_BYTES = 512 * 1024
         private val PNG = byteArrayOf(0x89.toByte(), 'P'.code.toByte(), 'N'.code.toByte(), 'G'.code.toByte(), 13, 10, 26, 10)

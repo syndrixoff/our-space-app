@@ -12,6 +12,7 @@ import org.signal.libsignal.protocol.IdentityKeyPair
 import org.signal.libsignal.protocol.SessionBuilder
 import org.signal.libsignal.protocol.SessionCipher
 import org.signal.libsignal.protocol.SignalProtocolAddress
+import org.signal.libsignal.protocol.UntrustedIdentityException
 import org.signal.libsignal.protocol.ecc.ECKeyPair
 import org.signal.libsignal.protocol.ecc.ECPublicKey
 import org.signal.libsignal.protocol.fingerprint.NumericFingerprintGenerator
@@ -108,6 +109,10 @@ object Protocol {
             Crypto.wipe(padded)
         }
     }
+
+    /** Whether a message was refused because it was made with another identity key than the partner's. */
+    fun isChangedIdentity(why: Throwable): Boolean =
+        generateSequence(why) { it.cause }.take(8).any { it is UntrustedIdentityException || it is SecurityException }
 
     /**
      * The 60-digit safety number, identical on both phones. Comparing it in person proves that

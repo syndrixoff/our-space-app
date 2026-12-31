@@ -83,6 +83,7 @@ internal fun rememberBackups(onRestored: () -> Unit): Backups {
                         digest.digest()
                     }.getOrNull()
                     check(kept == null || kept.contentEquals(written.digest())) { "the copy differs" }
+                    runCatching { Session.store(context).setMeta(Backup.LAST, System.currentTimeMillis().toString()) }
                 }.onFailure { runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) } }.isSuccess
             }
             busy = false

@@ -75,6 +75,13 @@ object Insights {
     }
 
     private val NEGATIONS = setOf("not", "no", "never", "dont", "don't", "isnt", "isn't", "illa", "illai", "ille", "venam", "vendam")
+    /** Negations written after the word, in Tanglish and Tamil script: "kovam illa", "கோபம் இல்லை", "panic panna koodadhu". */
+    private val AFTER = setOf(
+        "illa", "illai", "ille", "koodadhu", "kudadhu", "koodathu", "kudathu", "venam", "venaam", "vendam",
+        "இல்லை", "இல்ல", "இல்லே", "வேண்டாம்", "வேணாம்", "கூடாது",
+    )
+    /** Small words that can come between a word and its negation: "happy ah illa", "kavalai pada vendam". */
+    private val BETWEEN = setOf("ah", "a", "aa", "aaga", "panna", "pada")
     private val TOKEN = Regex("[\\p{L}\\p{M}']+")
 
     /** The feelings in one message, counted. */
@@ -85,7 +92,8 @@ object Insights {
         for ((i, token) in tokens.withIndex()) {
             val feeling = WORDS[token] ?: TAMIL.firstOrNull { token.startsWith(it.first) }?.second ?: continue
             // "not happy", "happy illa": a negated bright word counts as a low one; a negated low word counts for nothing.
-            val negated = tokens.getOrNull(i - 1) in NEGATIONS || tokens.getOrNull(i + 1) in setOf("illa", "illai", "ille")
+            val negated = tokens.getOrNull(i - 1) in NEGATIONS || tokens.getOrNull(i + 1) in AFTER ||
+                (tokens.getOrNull(i + 1) in BETWEEN && tokens.getOrNull(i + 2) in AFTER)
             val counted = when {
                 !negated -> feeling
                 feeling.weight > 0 -> Feeling.SAD

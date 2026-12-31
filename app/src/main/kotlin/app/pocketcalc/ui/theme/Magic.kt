@@ -223,7 +223,8 @@ private fun DrawScope.party(t: Float, random: Random) {
         val speed = 0.9f + random.nextFloat() * 0.75f
         val lean = 0.12f + random.nextFloat() * 0.62f
         val spin = 200f + random.nextFloat() * 500f
-        val color = CONFETTI[random.nextInt(CONFETTI.size)]
+        val paper = if (Looks.now.id == 0) CONFETTI else Looks.now.sparks
+        val color = paper[random.nextInt(paper.size)]
         val a = s - delay
         if (a <= 0f) return@repeat
         // Thrown up, slowed by the air, falling at a flutter.

@@ -1,5 +1,15 @@
 package app.pocketcalc.ui
 
+import app.pocketcalc.ui.theme.fadingScroll
+import app.pocketcalc.together.Coming
+import app.pocketcalc.together.LookBack
+import app.pocketcalc.together.MochiRituals
+import app.pocketcalc.together.coming
+import app.pocketcalc.ui.theme.Info
+import app.pocketcalc.ui.theme.AppIcons
+import app.pocketcalc.ui.theme.PlaceholderUs
+import app.pocketcalc.ui.theme.PageColumn
+import androidx.compose.animation.core.EaseOut
 import android.os.Build
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
@@ -34,9 +44,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.DatePicker
@@ -105,6 +113,7 @@ import app.pocketcalc.ui.theme.InkCream
 import app.pocketcalc.ui.theme.InkIcon
 import app.pocketcalc.ui.theme.InkIcons
 import app.pocketcalc.ui.theme.InkLine
+import app.pocketcalc.ui.theme.Looks
 import app.pocketcalc.ui.theme.Key
 import app.pocketcalc.ui.theme.LocalCalm
 import app.pocketcalc.ui.theme.Palette
@@ -137,17 +146,21 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 /** The things on "Us", each on its own page. */
-private enum class UsPage(val title: String, val icon: Array<String>, val color: Color) {
-    DATES("Dates", InkIcons.Dates, Palette.Mint),
-    PHOTOS("Photos", InkIcons.Photos, Palette.Rose),
-    LETTERS("Letters", InkIcons.Letter, Palette.Butter),
-    BUCKET("Bucket list", InkIcons.Bucket, Palette.Rose),
-    THIS_OR_THAT("This or that", InkIcons.Mountains, Palette.Butter),
-    MOODS("Our moods", InkIcons.Wave, Palette.Mint),
+private enum class UsPage(val title: String, val icon: Array<String>, private val paint: () -> Color) {
+    DATES("Dates", InkIcons.Dates, { Palette.Mint }),
+    PHOTOS("Photos", InkIcons.Photos, { Palette.RoseText }),
+    LETTERS("Letters", InkIcons.Letter, { Palette.ButterLine }),
+    BUCKET("Bucket list", InkIcons.Bucket, { Palette.RoseText }),
+    THIS_OR_THAT("This or that", InkIcons.Mountains, { Palette.ButterLine }),
+    MOODS("Our moods", InkIcons.Wave, { Palette.Mint }),
+    CALLS("Recorded calls", InkIcons.Phone, { Palette.RoseText });
+
+    /** Asked for each time, so it follows the look. */
+    val color: Color get() = paint()
 }
 
 /** The wallpaper's doodles here, a shade darker than the chat's. */
-private val UsDoodle = Color(0xFF3C2944)
+private val UsDoodle get() = if (Looks.now.id == 0) Color(0xFF3C2944) else Palette.Doodle
 
 /**
  * "Us", as in the design: how many days you've been together in big brush numbers, your pet (heart-eyed, alive; tap
@@ -157,7 +170,7 @@ private val UsDoodle = Color(0xFF3C2944)
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun UsScreen(onBack: () -> Unit) {
+fun UsScreen(onBack: () -> Unit, onSettings: () -> Unit) {
     var page by remember { mutableStateOf<UsPage?>(null) }
     BackHandler { if (page != null) page = null else onBack() }
     val context = LocalContext.current
@@ -192,8 +205,11 @@ fun UsScreen(onBack: () -> Unit) {
     var theirInsights by remember { mutableStateOf(emptyMap<LocalDate, Insights.Day>()) }
     var partnerName by remember { mutableStateOf<String?>(null) }
     var species by remember { mutableStateOf<Species?>(null) }
+    var back by remember { mutableStateOf<LookBack?>(null) }
     var answering by remember { mutableStateOf(false) }
     var readingAnswers by remember { mutableStateOf(false) }
+    // Everything above has been read once: until then the page shows shapes, not "None yet".
+    var loaded by remember { mutableStateOf(false) }
     val week = remember(today) { (6 downTo 0).map { today.minusDays(it.toLong()) } }
 
     LaunchedEffect(Unit) {
@@ -203,6 +219,7 @@ fun UsScreen(onBack: () -> Unit) {
             partnerName = runCatching { chat.partnerName() }.getOrNull()?.takeIf { it.isNotBlank() }
             species = runCatching { PetLogic.state(chat.petEvents(), System.currentTimeMillis(), zone)?.species }.getOrNull()
         }
+        launch { back = withContext(Dispatchers.IO) { runCatching { chat.lookBack(today, zone) }.getOrNull() } }
         chat.shared.collect {
             withContext(Dispatchers.IO) {
                 answers = chat.sharedItems(Kinds.ANSWER)
@@ -254,6 +271,7 @@ fun UsScreen(onBack: () -> Unit) {
                     }
                 }
             }
+            loaded = true
         }
     }
 
@@ -288,17 +306,19 @@ fun UsScreen(onBack: () -> Unit) {
     AnimatedContent(
         page,
         transitionSpec = {
-            // A page slides in from the right on a spring and slides back out the same way.
+            // A page slides in from the right and slides back out the same way.
             val forward = targetState != null
-            (slideInHorizontally(spring(dampingRatio = 0.82f, stiffness = 380f)) { if (forward) it / 3 else -it / 4 } + fadeIn(tween(200))) togetherWith
-                (slideOutHorizontally(tween(220)) { if (forward) -it / 5 else it / 3 } + fadeOut(tween(160)))
+            (slideInHorizontally(tween(220, easing = EaseOut)) { if (forward) it / 4 else -it / 5 } + fadeIn(tween(140))) togetherWith
+                (slideOutHorizontally(tween(180)) { if (forward) -it / 5 else it / 4 } + fadeOut(tween(90)))
         },
         label = "us",
     ) { shown ->
         Box(Modifier.fillMaxSize().background(Palette.Night)) {
             DoodleWallpaper(UsDoodle, seed = 2)
-            if (shown == null) {
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+            if (shown == null && !loaded) {
+                PlaceholderUs()
+            } else if (shown == null) {
+                Column(Modifier.fillMaxSize().fadingScroll(clock = true)) {
                     UsHeader(
                         since = since,
                         today = today,
@@ -306,12 +326,13 @@ fun UsScreen(onBack: () -> Unit) {
                         species = species,
                         motion = motion,
                         onSet = { pickingSince = true },
+                        onSettings = onSettings,
                         onHop = { at ->
                             if (!motion.still) motion.play(Anim.JUMP)
                             fountain.burst(at, count = 6, power = 1.1f)
                         },
                     )
-                    Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 20.dp)) {
+                    Column(Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 20.dp)) {
                         QuestionCard(
                             question = question,
                             status = when {
@@ -322,6 +343,7 @@ fun UsScreen(onBack: () -> Unit) {
                             },
                             action = if (mine == null) "Answer" else "Read",
                             enabled = canShare || mine != null,
+                            mochi = MochiRituals.onQuestion(mine != null, theirs != null),
                             modifier = Modifier.rise(1),
                         ) { if (mine == null) answering = true else readingAnswers = true }
 
@@ -331,7 +353,7 @@ fun UsScreen(onBack: () -> Unit) {
                             partner = partner,
                             enabled = canShare,
                             sending = tapped != null || myMoodItem?.id in waiting,
-                            modifier = Modifier.padding(top = 22.dp).rise(2),
+                            modifier = Modifier.padding(top = 24.dp).rise(2),
                         ) { mood ->
                             if (mood != (tapped ?: myMood)) {
                                 tapped = mood
@@ -339,7 +361,16 @@ fun UsScreen(onBack: () -> Unit) {
                             }
                         }
 
-                        Column(Modifier.padding(top = 18.dp).rise(3)) {
+                        val next = coming(
+                            dates.mapNotNull { item ->
+                                runCatching { LocalDate.parse(item.data.optString("date")) }.getOrNull()?.let { Triple(item.data.optString("title"), it, item.data.optBoolean("yearly")) }
+                            },
+                            today,
+                        )
+                        next?.let { ComingCard(it, Modifier.padding(top = 24.dp).rise(3)) { page = UsPage.DATES } }
+                        back?.let { LookBackCard(it, partner, Modifier.padding(top = 24.dp).rise(4)) { uid -> viewing = uid } }
+
+                        Column(Modifier.padding(top = 16.dp)) {
                             DashedLine()
                             val subs = mapOf(
                                 UsPage.DATES to datesLine(dates, today),
@@ -354,11 +385,12 @@ fun UsScreen(onBack: () -> Unit) {
                                     else -> "You differ today"
                                 },
                                 UsPage.MOODS to "The last 30 days",
+                                UsPage.CALLS to "Only if you both agreed",
                             )
-                            for (pair in UsPage.entries.chunked(2)) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.padding(top = 6.dp)) {
-                                    for (thing in pair) {
-                                        Thing(thing, subs[thing].orEmpty(), Modifier.weight(1f)) { page = thing }
+                            for ((row, pair) in UsPage.entries.chunked(2).withIndex()) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.padding(top = 8.dp)) {
+                                    for ((side, thing) in pair.withIndex()) {
+                                        Thing(thing, subs[thing].orEmpty(), Modifier.weight(1f).rise(3 + row * 2 + side)) { page = thing }
                                     }
                                 }
                             }
@@ -387,6 +419,7 @@ fun UsScreen(onBack: () -> Unit) {
                         UsPage.THIS_OR_THAT -> ThisOrThatCard(totOptions, myPick, theirPick, canShare) { pick ->
                             share(Kinds.THIS_OR_THAT, JSONObject().put("day", todayKey).put("q", totIndex).put("pick", pick))
                         }
+                        UsPage.CALLS -> RecordedCalls(messenger?.recordings, partner)
                         UsPage.MOODS -> {
                             MoodMonth(moods, today, partner)
                             InsightsCard(insightsMine, insightsTheirs, canShare, week, myInsights, theirInsights) { on ->
@@ -413,6 +446,7 @@ fun UsScreen(onBack: () -> Unit) {
                 Text(question, color = Palette.Text, fontSize = 28.sp, lineHeight = 30.sp, fontFamily = Hand)
                 Answer("You", mine.data.optString("text"))
                 if (theirs != null) Answer(partner, theirs.data.optString("text")) else Text("Waiting for $partner's answer 💭", color = Palette.TextDim, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                if (theirs != null) Answer("Mochi", DailyQuestion.mochi(questionIndex))
                 PrimaryButton("Close", Modifier.fillMaxWidth()) { readingAnswers = false }
             }
         }
@@ -470,6 +504,7 @@ private fun UsHeader(
     species: Species?,
     motion: BunnyMotion,
     onSet: () -> Unit,
+    onSettings: () -> Unit,
     onHop: (Offset) -> Unit,
 ) {
     val calm = LocalCalm.current
@@ -479,7 +514,7 @@ private fun UsHeader(
         drawn.animateTo(1f, tween(1_000, easing = FastOutSlowInEasing))
     }
     val petSpot = remember { Spot() }
-    Box(Modifier.fillMaxWidth().inkHeader(Palette.Hero, seed = 21).statusBarsPadding().height(172.dp)) {
+    Box(Modifier.fillMaxWidth().inkHeader(Palette.Hero, seed = 21).statusBarsPadding().height(200.dp)) {
         // The doodles around the number, as in the design.
         Canvas(Modifier.fillMaxSize()) {
             val unit = density
@@ -492,13 +527,13 @@ private fun UsHeader(
                 }
             }
             doodle("M12 4v5M12 15v5M4 12h5M15 12h5", 186f, 54f, 10f, 0.9f, Palette.Mint, 2.3f)
-            doodle(HEART, 204f, 108f, -14f, 0.8f, Palette.Rose, 2.6f)
-            doodle("M12 3.500l2.300 5.400 6 .5-4.600 3.800 1.600 5.900-5.400-3.300-5.200 3.500 1.500-6L3.600 9.600l5.900-.6Z", 330f.coerceAtMost(size.width / unit - 40f), 0f, 12f, 0.9f, Palette.Butter, 2.1f)
+            doodle(HEART, 204f, 108f, -14f, 0.8f, Palette.RoseText, 2.6f)
+            doodle("M12 3.500l2.300 5.400 6 .5-4.600 3.800 1.600 5.900-5.400-3.300-5.200 3.500 1.500-6L3.600 9.600l5.900-.6Z", 286f.coerceAtMost(size.width / unit - 112f), 0f, 12f, 0.9f, Palette.ButterLine, 2.1f)
             doodle("M3 13c2-5 4-5 5 0s4 5 5 0 4-5 6-1", 204f, 142f, 0f, 1f, Palette.Mint, 1.9f)
         }
         Column(
             Modifier
-                .padding(start = 20.dp, top = 2.dp)
+                .padding(start = 20.dp, top = 12.dp)
                 .width(IntrinsicSize.Max)
                 .then(if (canSet) Modifier.clickable(onClick = onSet) else Modifier),
         ) {
@@ -508,7 +543,7 @@ private fun UsHeader(
                 } else {
                     Text("Our story", color = Palette.Text, fontSize = 58.sp, lineHeight = 88.sp, fontFamily = Hand, maxLines = 1)
                 }
-                Crown(Modifier.padding(start = 2.dp, top = 6.dp).size(46.dp, 30.dp))
+                Crown(Modifier.padding(start = 2.dp, top = 8.dp).size(46.dp, 30.dp))
             }
             Underline(drawn.value, Modifier.fillMaxWidth(0.82f).height(20.dp))
             Text(if (since != null) "days together" else "Tap to set the day it began", color = Palette.Text, fontSize = if (since != null) 28.sp else 20.sp, lineHeight = 28.sp, fontFamily = Hand, modifier = Modifier.padding(top = 2.dp))
@@ -523,7 +558,7 @@ private fun UsHeader(
             species,
             Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 14.dp)
+                .padding(end = 16.dp)
                 .offset(y = 10.dp)
                 .size(150.dp, 169.dp)
                 .spot(petSpot)
@@ -534,6 +569,7 @@ private fun UsHeader(
                 .clickable(interactionSource = null, indication = null) { onHop(Offset(petSpot.at.x, petSpot.at.y - 20f)) },
             motion,
         )
+        SettingsButton(Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 24.dp), onClick = onSettings)
     }
 }
 
@@ -561,14 +597,14 @@ private fun Underline(drawn: Float, modifier: Modifier) {
     Canvas(modifier) {
         val unit = size.width / 142f
         scale(unit, unit, Offset.Zero) {
-            line.draw(this, drawn, Palette.Rose, Stroke(3.33f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            line.draw(this, drawn, Palette.RoseText, Stroke(3.33f, cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
     }
 }
 
 /** Today's question, on a pink card with a strip of tape: what to do next, and the dark button that does it. */
 @Composable
-private fun QuestionCard(question: String, status: String, action: String, enabled: Boolean, modifier: Modifier, onAction: () -> Unit) {
+private fun QuestionCard(question: String, status: String, action: String, enabled: Boolean, mochi: String, modifier: Modifier, onAction: () -> Unit) {
     val moves = rememberMoves()
     val ink = rememberInk()
     Box(modifier.fillMaxWidth().padding(top = 12.dp).moved(moves)) {
@@ -576,12 +612,12 @@ private fun QuestionCard(question: String, status: String, action: String, enabl
             Modifier
                 .fillMaxWidth()
                 .inkCard(Palette.Rose, InkCream, radius = 6f, seed = 31, width = 1.9f)
-                .padding(start = 18.dp, end = 18.dp, top = 20.dp, bottom = 16.dp),
+                .padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 16.dp),
         ) {
             Text(question, color = Palette.Ink, fontSize = 28.sp, lineHeight = 29.sp, fontFamily = Hand)
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 12.dp)) {
                 Text(status, color = Palette.Ink, fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
-                Spacer(Modifier.width(14.dp))
+                Spacer(Modifier.width(16.dp))
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
@@ -593,13 +629,55 @@ private fun QuestionCard(question: String, status: String, action: String, enabl
                         }
                         .inkShape(Palette.Ink, Palette.Ink, ink, 23.dp, seed = 33)
                         .padding(horizontal = 24.dp),
-                ) { Text(action, color = Palette.Text, fontSize = 25.sp, fontFamily = Hand, maxLines = 1) }
+                ) { Text(action, color = Palette.OnInk, fontSize = 25.sp, fontFamily = Hand, maxLines = 1) }
             }
+            Text("Mochi: $mochi", color = Palette.Ink, fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
         }
         // A strip of tape holding it to the page.
         Canvas(Modifier.align(Alignment.TopCenter).offset(y = 2.dp).size(62.dp, 19.dp)) {
             rotate(-3f) { drawRect(Palette.Butter.copy(alpha = 0.95f)) }
         }
+    }
+}
+
+/** The next day to look forward to, with the number of sleeps in big letters. Tapping it opens your dates. */
+@Composable
+private fun ComingCard(coming: Coming, modifier: Modifier, onOpen: () -> Unit) {
+    GlassCard(modifier.fillMaxWidth().press(onClick = onOpen)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(coming.title, color = Palette.Text, fontSize = 28.sp, lineHeight = 30.sp, fontFamily = Hand)
+                Text("Mochi: ${MochiRituals.onComing(coming)}", color = Palette.TextDim, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
+            }
+            Spacer(Modifier.width(16.dp))
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(if (coming.days == 0L) "Today" else "${coming.days}", color = Palette.MintText, fontSize = if (coming.days == 0L) 32.sp else 56.sp, lineHeight = 48.sp, fontFamily = Hand, maxLines = 1)
+                if (coming.days > 0) Text(if (coming.days == 1L) "day" else "days", color = Palette.TextDim, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+/** "On this day": a few words, photos and answers from an earlier year. */
+@Composable
+private fun LookBackCard(back: LookBack, partner: String, modifier: Modifier, onPhoto: (String) -> Unit) {
+    GlassCard(modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(back.ago, color = Palette.Text, fontSize = 28.sp, lineHeight = 30.sp, fontFamily = Hand)
+                Text(back.day.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)), color = Palette.TextDim, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            }
+            Info("Picked on this phone from your chat, answers and photos. Days that sound sad or angry are left out.", "on this day")
+        }
+        for (moment in back.words) Answer(if (moment.byMe) "You" else partner, moment.text.orEmpty())
+        if (back.question != null) {
+            Text(back.question, color = Palette.Text, fontSize = 24.sp, lineHeight = 26.sp, fontFamily = Hand)
+            Answer("You", back.mine.orEmpty())
+            Answer(partner, back.theirs.orEmpty())
+        }
+        val first = back.photos.firstOrNull()?.photo
+        if (first != null) SecondaryButton(if (back.photos.size == 1) "See photo" else "See ${back.photos.size} photos", Modifier.fillMaxWidth(), icon = AppIcons.Picture) { onPhoto(first) }
+        Text("Mochi: ${MochiRituals.onLookBack(back)}", color = Palette.TextDim, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -630,7 +708,7 @@ private val FACE_MOVES = mapOf(
 private fun MoodRow(chosen: DayMood?, theirs: DayMood?, partner: String, enabled: Boolean, sending: Boolean, modifier: Modifier, onPick: (DayMood) -> Unit) {
     Column(modifier.fillMaxWidth()) {
         Text("How are you today?", color = Palette.Text, fontSize = 27.sp, lineHeight = 30.sp, fontFamily = Hand)
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().padding(top = 9.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
             for (mood in DayMood.entries) {
                 MoodFace(mood, mood == chosen, enabled, Modifier.weight(1f)) { onPick(mood) }
             }
@@ -642,11 +720,11 @@ private fun MoodRow(chosen: DayMood?, theirs: DayMood?, partner: String, enabled
                 sending -> "Sending to $partner…"
                 else -> "$partner can see you feel ${chosen.label.lowercase()} ✓"
             },
-            color = if (enabled && chosen != null && !sending) Palette.Mint else Palette.TextDim,
+            color = if (enabled && chosen != null && !sending) Palette.MintText else Palette.TextDim,
             fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(top = 8.dp),
         )
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
             if (theirs != null) {
                 FaceMark(theirs, Modifier.size(26.dp))
                 Text("  $partner feels ${theirs.label.lowercase()} today", color = Palette.Text, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold)
@@ -664,7 +742,7 @@ private fun MoodFace(mood: DayMood, chosen: Boolean, enabled: Boolean, modifier:
     val view = LocalView.current
     val face = remember(mood) { PathParser().parsePathString(FACES.getValue(mood)).toPath() }
     // The picked face grows a little, so the change is seen even out of the corner of an eye.
-    val grown by animateFloatAsState(if (chosen) 1.08f else 1f, spring(dampingRatio = 0.45f, stiffness = 500f), label = "picked")
+    val grown by animateFloatAsState(if (chosen) 1.08f else 1f, tween(240, easing = EaseOut), label = "picked")
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
@@ -705,7 +783,7 @@ private fun MoodFace(mood: DayMood, chosen: Boolean, enabled: Boolean, modifier:
         }
         Text(
             mood.label,
-            color = if (chosen) Palette.Butter else Palette.Text,
+            color = if (chosen) Palette.ButterLine else Palette.Text,
             fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false,
             modifier = Modifier.padding(top = 4.dp),
         )
@@ -741,7 +819,7 @@ private fun DashedLine() {
     }
 }
 
-private val DashColor = Color(0xFF8A6A90)
+private val DashColor get() = if (Looks.now.id == 0) Color(0xFF8A6A90) else Palette.TextFaint
 
 /** Each thing's own little move when tapped: hop, pop, fly, wobble, flip, stretch. */
 private val THING_MOVES = mapOf(
@@ -751,6 +829,7 @@ private val THING_MOVES = mapOf(
     UsPage.BUCKET to listOf(Key(), Key(turn = -10f), Key(turn = 10f), Key()),
     UsPage.THIS_OR_THAT to listOf(Key(), Key(sx = -1f, sy = 1f), Key()),
     UsPage.MOODS to listOf(Key(), Key(sx = 1f, sy = 1.45f), Key(sx = 1f, sy = 0.7f), Key()),
+    UsPage.CALLS to listOf(Key(), Key(turn = -12f), Key(turn = 12f), Key()),
 )
 
 /** One of the things you keep together: its ink icon (which redraws and moves on a tap), name and how it stands. */
@@ -762,7 +841,7 @@ private fun Thing(thing: UsPage, sub: String, modifier: Modifier, onOpen: () -> 
     val calm = LocalCalm.current
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(11.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         modifier = modifier
             .height(62.dp)
             .press(ink = ink) {
@@ -794,7 +873,7 @@ private fun UsPageFrame(title: String, onBack: () -> Unit, content: @Composable 
                 .fillMaxWidth()
                 .inkHeader(Palette.Hero, seed = 27)
                 .statusBarsPadding()
-                .padding(start = 16.dp, end = 20.dp, top = 10.dp, bottom = 16.dp),
+                .padding(start = 16.dp, end = 20.dp, top = 12.dp, bottom = 16.dp),
         ) {
             Box(
                 contentAlignment = Alignment.Center,
@@ -809,9 +888,9 @@ private fun UsPageFrame(title: String, onBack: () -> Unit, content: @Composable 
             ) { InkIcon(InkIcons.Back, Palette.Text, ink, size = 26.dp, width = 2.4f) }
             Text(title, color = Palette.Text, fontSize = 40.sp, lineHeight = 40.sp, fontFamily = Hand, maxLines = 1)
         }
-        Column(
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 24.dp).rise(1),
+        PageColumn(
+            gap = 16.dp,
+            modifier = Modifier.fillMaxSize().fadingScroll().padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 24.dp),
             content = content,
         )
     }
@@ -835,11 +914,11 @@ private fun DatesCard(dates: List<SharedItem>, today: LocalDate, canShare: Boole
                         color = Palette.TextDim, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                     )
                 }
-                Text(countdown(date, yearly, today), color = Palette.Mint, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Text(countdown(date, yearly, today), color = Palette.MintText, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 val ink = rememberInk()
                 Box(
                     contentAlignment = Alignment.Center,
-                    modifier = Modifier.size(40.dp).press(enabled = canShare, ink = ink) { onRemove(item) },
+                    modifier = Modifier.size(44.dp).press(enabled = canShare, ink = ink) { onRemove(item) },
                 ) { InkIcon(InkIcons.Close, Palette.TextDim, ink, size = 16.dp, width = 2.6f, first = 0) }
             }
         }
@@ -852,7 +931,7 @@ private fun DatesCard(dates: List<SharedItem>, today: LocalDate, canShare: Boole
                 onCancel = { adding = false },
             )
         } else {
-            SecondaryButton("+ Add a date", Modifier.fillMaxWidth(), enabled = canShare, color = Palette.Rose) { adding = true }
+            SecondaryButton("Add date", Modifier.fillMaxWidth(), enabled = canShare, color = Palette.RoseText) { adding = true }
         }
     }
 }
@@ -868,14 +947,14 @@ private fun MoodMonth(moods: List<SharedItem>, today: LocalDate, partner: String
                 moods.filter { it.byMe == byMe }.groupBy { it.data.optString("day") }.mapValues { (_, items) -> DayMood.of(items.last().data.optString("mood")) }
             }
             Text(who, color = Palette.TextDim, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-            Row(horizontalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.fillMaxWidth()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
                 for (day in days) {
                     val mood = byDay[day.toString()]
                     Box(Modifier.weight(1f).aspectRatio(0.55f).clip(CircleShape).background(mood?.let { MOOD_COLORS.getValue(it) } ?: Palette.PlumHigh))
                 }
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             for (mood in DayMood.entries) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(9.dp).clip(CircleShape).background(MOOD_COLORS.getValue(mood)))
@@ -886,10 +965,10 @@ private fun MoodMonth(moods: List<SharedItem>, today: LocalDate, partner: String
     }
 }
 
-private val MOOD_COLORS = mapOf(
-    DayMood.GREAT to Palette.Butter,
+private val MOOD_COLORS get() = mapOf(
+    DayMood.GREAT to Palette.ButterLine,
     DayMood.GOOD to Palette.Mint,
-    DayMood.OKAY to Color(0xFF8A6A90),
+    DayMood.OKAY to DashColor,
     DayMood.LOW to Palette.Violet,
     DayMood.UPSET to Palette.Rose,
 )
@@ -908,8 +987,8 @@ private fun AnswerDialog(question: String, partner: String, theyAnswered: Boolea
             Field {
                 PrivateTextField(value = draft, onValueChange = { draft = it.take(500) }, hint = "Your answer", singleLine = false, modifier = Modifier.fillMaxWidth())
             }
-            PrimaryButton("Share my answer", Modifier.fillMaxWidth(), enabled = canShare && draft.isNotBlank()) { onShare(draft.trim()) }
-            SecondaryButton("Not now", Modifier.fillMaxWidth(), onClick = onDismiss)
+            PrimaryButton("Share", Modifier.fillMaxWidth(), enabled = canShare && draft.isNotBlank()) { onShare(draft.trim()) }
+            SecondaryButton("Skip", Modifier.fillMaxWidth(), onClick = onDismiss)
         }
     }
 }
@@ -926,7 +1005,7 @@ private fun AddDate(onAdd: (String, LocalDate, Boolean) -> Unit, onCancel: () ->
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
         TextButton(onClick = { picking = true }) {
-            Text(date?.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)) ?: "Pick the date", color = Palette.Rose, fontSize = 20.sp, fontFamily = Hand)
+            Text(date?.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)) ?: "Pick the date", color = Palette.RoseText, fontSize = 20.sp, fontFamily = Hand)
         }
         Checkbox(checked = yearly, onCheckedChange = { yearly = it }, colors = CheckboxDefaults.colors(checkedColor = Palette.Rose, checkmarkColor = Palette.Ink))
         Text("Every year", color = Palette.Text, fontWeight = FontWeight.SemiBold)
@@ -953,7 +1032,7 @@ private fun PickDate(onPicked: (LocalDate) -> Unit, onCancel: () -> Unit) {
         confirmButton = {
             TextButton(onClick = {
                 state.selectedDateMillis?.let { onPicked(Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()) } ?: onCancel()
-            }) { Text("OK", color = Palette.Rose, fontSize = 22.sp, fontFamily = Hand) }
+            }) { Text("OK", color = Palette.RoseText, fontSize = 22.sp, fontFamily = Hand) }
         },
         dismissButton = { TextButton(onClick = onCancel) { Text("Cancel", color = Palette.TextDim, fontSize = 22.sp, fontFamily = Hand) } },
         colors = pickerColors(),
@@ -982,7 +1061,7 @@ private fun pickerColors() = androidx.compose.material3.DatePickerDefaults.color
 @Composable
 private fun Answer(who: String, text: String) {
     Column {
-        Text(who, color = Palette.Rose, fontSize = 20.sp, lineHeight = 22.sp, fontFamily = Hand)
+        Text(who, color = Palette.RoseText, fontSize = 20.sp, lineHeight = 22.sp, fontFamily = Hand)
         Text(text, color = Palette.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
     }
 }

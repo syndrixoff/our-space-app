@@ -11,9 +11,10 @@ import app.pocketcalc.R
  * Each disguise is an `<activity-alias>` in the manifest with its own icon and label.
  * Exactly one is enabled; switching changes the launcher icon without reinstalling.
  */
-enum class Disguise(private val aliasName: String, @StringRes val label: Int, @DrawableRes val statusIcon: Int, @StringRes val alert: Int) {
-    CALCULATOR("Calculator", R.string.disguise_calculator, R.drawable.ic_stat_calculator, R.string.alert_calculator),
-    NOTES("Notes", R.string.disguise_notes, R.drawable.ic_stat_notes, R.string.alert_notes);
+enum class Disguise(private val aliasName: String, @StringRes val label: Int, @DrawableRes val statusIcon: Int, @DrawableRes val icon: Int) {
+    CALCULATOR("Calculator", R.string.disguise_calculator, R.drawable.ic_stat_calculator, R.mipmap.ic_calculator),
+    NOTES("Notes", R.string.disguise_notes, R.drawable.ic_stat_notes, R.mipmap.ic_notes),
+    SATELLA("Satella", R.string.disguise_satella, R.drawable.ic_stat_satella, R.mipmap.ic_satella);
 
     fun component(context: Context) = ComponentName(context.packageName, "$NAMESPACE.$aliasName")
 

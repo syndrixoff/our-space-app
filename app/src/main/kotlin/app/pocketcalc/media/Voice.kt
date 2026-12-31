@@ -227,14 +227,21 @@ object VoicePlayer {
     val playing: StateFlow<Playing?> = _playing
     @Volatile private var generation = 0
 
+    /** Each voice message that played to its end. */
+    private val _finished = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val finished: kotlinx.coroutines.flow.SharedFlow<String> = _finished
+
     fun toggle(uid: String, clip: ByteArray, durationMs: Long) {
         if (_playing.value?.uid == uid) return stop()
         stop()
         val mine = ++generation
         _playing.value = Playing(uid, 0f)
         thread(name = "voice-play") {
-            runCatching { play(mine, uid, clip, durationMs) }
-            if (generation == mine) _playing.value = null
+            val whole = runCatching { play(mine, uid, clip, durationMs) }.isSuccess
+            if (generation == mine) {
+                _playing.value = null
+                if (whole) _finished.tryEmit(uid)
+            }
         }
     }
 
@@ -327,7 +334,7 @@ object VoicePlayer {
     }
 
     /** Android's Opus decoder needs the stream header and its delays, which our packets don't carry. */
-    private fun opusFormat(): MediaFormat = MediaFormat.createAudioFormat(VoiceRecorder.MIME, VoiceRecorder.RATE, 1).apply {
+    internal fun opusFormat(): MediaFormat = MediaFormat.createAudioFormat(VoiceRecorder.MIME, VoiceRecorder.RATE, 1).apply {
         val preSkip = 312
         val head = ByteBuffer.allocate(19).order(ByteOrder.LITTLE_ENDIAN).apply {
             put("OpusHead".toByteArray(Charsets.US_ASCII))

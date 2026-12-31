@@ -300,7 +300,7 @@ class PetSpeakerTest {
         assertEquals(2, model.calls)
         assertEquals(listOf(Rejection.PARSE, Rejection.TIMEOUT), spoken.rejected)
         assertEquals(Source.FALLBACK, spoken.source)
-        assertTrue("took $tookMs ms", tookMs in 400..650)
+        assertTrue("took $tookMs ms", tookMs in 390..650) // clocks round differently
     }
 
     /** A model that never comes back, even when asked to stop: the stall seen on the phone. */

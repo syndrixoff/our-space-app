@@ -1,5 +1,9 @@
 package app.pocketcalc.ui.pairing
 
+import app.pocketcalc.ui.theme.fadingScroll
+import app.pocketcalc.ui.theme.PlaceholderLine
+import app.pocketcalc.ui.theme.Placeholder
+import app.pocketcalc.ui.theme.PageColumn
 import android.content.Intent
 import android.content.ClipData
 import android.content.ClipDescription
@@ -33,11 +37,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -63,6 +65,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -107,6 +110,8 @@ fun PairingScreen(startAtSafetyNumber: Boolean, onDone: () -> Unit, beforeShare:
     var pasted by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var safetyNumber by remember { mutableStateOf<String?>(null) }
+    // Confirmed earlier, and only being looked at again.
+    var confirmed by remember { mutableStateOf(false) }
     var myName by remember { mutableStateOf("") }
     var nameLoaded by remember { mutableStateOf(false) }
 
@@ -122,6 +127,12 @@ fun PairingScreen(startAtSafetyNumber: Boolean, onDone: () -> Unit, beforeShare:
         }
     }
     BackHandler { back() }
+    // Both phones have to keep this open while Tor finds the way, and a screen that goes off locks the app.
+    val view = LocalView.current
+    DisposableEffect(view) {
+        view.keepScreenOn = true
+        onDispose { view.keepScreenOn = false }
+    }
 
     LaunchedEffect(Unit) {
         val chat = withContext(Dispatchers.IO) { Session.messenger(context) }
@@ -145,7 +156,10 @@ fun PairingScreen(startAtSafetyNumber: Boolean, onDone: () -> Unit, beforeShare:
         withContext(Dispatchers.IO) { chat.setMyName(myName) }
     }
     LaunchedEffect(step, messenger) {
-        if (step == Step.SafetyNumber) safetyNumber = withContext(Dispatchers.IO) { messenger?.safetyNumber() }
+        if (step != Step.SafetyNumber) return@LaunchedEffect
+        val (known, number) = withContext(Dispatchers.IO) { (messenger?.status()?.partner?.verified == true) to messenger?.safetyNumber() }
+        confirmed = known
+        safetyNumber = number
     }
     // While this screen is open, a phone that scans this one's code may ask to pair. Leaving drops any request, and
     // stops waiting for an answer to ours (nothing is kept from it).
@@ -225,13 +239,13 @@ fun PairingScreen(startAtSafetyNumber: Boolean, onDone: () -> Unit, beforeShare:
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .verticalScroll(rememberScrollState(), enabled = step != Step.Scan)
-                    .padding(horizontal = 20.dp)
+                    .fadingScroll(enabled = step != Step.Scan)
+                    .padding(horizontal = 24.dp)
                     .padding(top = 8.dp, bottom = 32.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 AnimatedContent(step, transitionSpec = { (fadeIn(tween(220)) + slideInHorizontally { it / 6 }) togetherWith fadeOut(tween(120)) }, label = "step") { shown ->
-                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    PageColumn(gap = 16.dp) {
                         when (shown) {
                             Step.Codes -> {
                                 Text(
@@ -241,7 +255,7 @@ fun PairingScreen(startAtSafetyNumber: Boolean, onDone: () -> Unit, beforeShare:
                                 )
                                 FormMessage(error)
                                 GlassCard(Modifier.fillMaxWidth()) {
-                                    SectionLabel("Your name")
+                                    SectionLabel("Your name", above = 0.dp)
                                     Text("Your partner sees it when you pair.", color = Palette.TextDim, fontSize = 14.sp)
                                     Field {
                                         PrivateTextField(
@@ -253,16 +267,15 @@ fun PairingScreen(startAtSafetyNumber: Boolean, onDone: () -> Unit, beforeShare:
                                     }
                                 }
                                 GlassCard(Modifier.fillMaxWidth()) {
-                                    SectionLabel("Your code")
+                                    SectionLabel("Your code", above = 0.dp)
                                     val code = myCode
                                     if (code == null) {
-                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                            CircularProgressIndicator(color = Palette.Rose, strokeWidth = 3.dp, modifier = Modifier.size(28.dp))
-                                            Text("Preparing your private address… $torProgress%", color = Palette.TextDim)
-                                        }
+                                        // Where the code will be.
+                                        Placeholder(Modifier.fillMaxWidth().aspectRatio(1f), RoundedCornerShape(22.dp))
+                                        Text("Preparing your private address… $torProgress%", color = Palette.TextDim)
                                         LinearProgressIndicator(
                                             progress = { torProgress / 100f },
-                                            color = Palette.Rose,
+                                            color = Palette.RoseText,
                                             trackColor = Palette.Stroke,
                                             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)),
                                         )
@@ -277,15 +290,15 @@ fun PairingScreen(startAtSafetyNumber: Boolean, onDone: () -> Unit, beforeShare:
                                                 .padding(4.dp)
                                                 .clip(RoundedCornerShape(19.dp))
                                                 .background(Color.White),
-                                        ) { QrImage(code, Modifier.fillMaxSize().padding(14.dp)) }
+                                        ) { QrImage(code, Modifier.fillMaxSize().padding(16.dp)) }
                                         // Far apart: send the code in any app. The app doesn't lock for the couple of minutes that
                                         // takes (as for the photo picker), so this screen is still open when their phone asks.
-                                        PrimaryButton("Send it to them", Modifier.fillMaxWidth()) {
+                                        PrimaryButton("Send", Modifier.fillMaxWidth()) {
                                             beforeShare()
                                             val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, code)
                                             runCatching { context.startActivity(Intent.createChooser(send, null)) }
                                         }
-                                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                             SecondaryButton(if (showText) "Hide text" else "Show as text", Modifier.weight(1f)) { showText = !showText }
                                             SecondaryButton("Copy", Modifier.weight(1f)) {
                                                 copySensitive(context, code)
@@ -301,12 +314,12 @@ fun PairingScreen(startAtSafetyNumber: Boolean, onDone: () -> Unit, beforeShare:
                                     }
                                 }
                                 GlassCard(Modifier.fillMaxWidth()) {
-                                    SectionLabel("Or scan theirs")
-                                    PrimaryButton("Scan their QR code", Modifier.fillMaxWidth()) {
+                                    SectionLabel("Or scan theirs", above = 0.dp)
+                                    PrimaryButton("Scan", Modifier.fillMaxWidth()) {
                                         error = null
                                         step = Step.Scan
                                     }
-                                    SecondaryButton("Paste their code instead", Modifier.fillMaxWidth()) {
+                                    SecondaryButton("Paste code", Modifier.fillMaxWidth()) {
                                         error = null
                                         step = Step.Paste
                                     }
@@ -341,7 +354,7 @@ fun PairingScreen(startAtSafetyNumber: Boolean, onDone: () -> Unit, beforeShare:
                             Step.Waiting -> {
                                 GlassCard(Modifier.fillMaxWidth()) {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                        CircularProgressIndicator(color = Palette.Rose, strokeWidth = 3.dp, modifier = Modifier.size(28.dp))
+                                        CircularProgressIndicator(color = Palette.RoseText, strokeWidth = 3.dp, modifier = Modifier.size(28.dp))
                                         Text("Asking their phone…", color = Palette.Text, fontWeight = FontWeight.Bold)
                                     }
                                     Text(
@@ -355,9 +368,10 @@ fun PairingScreen(startAtSafetyNumber: Boolean, onDone: () -> Unit, beforeShare:
 
                             Step.SafetyNumber -> SafetyNumber(
                                 number = safetyNumber,
+                                confirmed = confirmed,
                                 onMatch = {
                                     scope.launch {
-                                        withContext(Dispatchers.IO) { messenger?.confirmVerified() }
+                                        if (!confirmed) withContext(Dispatchers.IO) { messenger?.confirmVerified() }
                                         onDone()
                                     }
                                 },
@@ -391,7 +405,7 @@ private fun PairAsk(name: String?, onAccept: (String) -> Unit, onDecline: () -> 
                 color = Palette.TextDim,
                 fontSize = 15.sp,
             )
-            SectionLabel("Save as")
+            SectionLabel("Save as", above = 0.dp)
             Field {
                 PrivateTextField(value = saveAs, onValueChange = { saveAs = it.take(PairRequest.MAX_NAME * 2) }, hint = "Their name", modifier = Modifier.fillMaxWidth())
             }
@@ -407,7 +421,7 @@ private fun Steps(current: Int) {
     Row(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.padding(horizontal = 20.dp),
+        modifier = Modifier.padding(horizontal = 24.dp),
     ) {
         listOf("Scan one code", "Compare").forEachIndexed { i, label ->
             val on = i <= current
@@ -435,20 +449,20 @@ private fun ScanLine(modifier: Modifier) {
 }
 
 @Composable
-private fun SafetyNumber(number: String?, onMatch: () -> Unit, onMismatch: () -> Unit) {
+private fun SafetyNumber(number: String?, confirmed: Boolean, onMatch: () -> Unit, onMismatch: () -> Unit) {
     Text(
         "Hold your phones side by side. Every digit must be the same on both screens. If they are, nobody could have swapped your codes.",
         color = Palette.TextDim,
         fontSize = 15.sp,
     )
     if (number == null) {
-        CircularProgressIndicator(color = Palette.Rose)
+        GlassCard(Modifier.fillMaxWidth()) { repeat(4) { PlaceholderLine(1f, 26.dp) } }
         return
     }
     // 12 groups of 5 digits, 3 per line, as Signal shows it.
     GlassCard(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(AppIcons.Lock, null, tint = Palette.Rose, modifier = Modifier.size(18.dp))
+            Icon(AppIcons.Lock, null, tint = Palette.RoseText, modifier = Modifier.size(18.dp))
             Text("  Your safety number", color = Palette.TextDim, fontWeight = FontWeight.Bold, fontSize = 14.sp)
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
@@ -461,13 +475,15 @@ private fun SafetyNumber(number: String?, onMatch: () -> Unit, onMismatch: () ->
                     fontFamily = FontFamily.Monospace,
                     textAlign = TextAlign.Center,
                     softWrap = false,
-                    modifier = Modifier.padding(vertical = 3.dp),
+                    modifier = Modifier.padding(vertical = 4.dp),
                 )
             }
         }
     }
-    PrimaryButton("They match", Modifier.fillMaxWidth(), onClick = onMatch)
-    SecondaryButton("They don't match", Modifier.fillMaxWidth(), color = Palette.Danger, onClick = onMismatch)
+    PrimaryButton(if (confirmed) "Done" else "They match", Modifier.fillMaxWidth(), onClick = onMatch)
+    // It unpairs, so when someone is only looking it takes a second tap.
+    var sure by remember(confirmed) { mutableStateOf(!confirmed) }
+    SecondaryButton(if (confirmed && sure) "Tap again to unpair" else "They don't match", Modifier.fillMaxWidth(), color = Palette.Danger) { if (sure) onMismatch() else sure = true }
 }
 
 /** Copies the code, flagged sensitive so Android 13+ hides it from the clipboard preview. */

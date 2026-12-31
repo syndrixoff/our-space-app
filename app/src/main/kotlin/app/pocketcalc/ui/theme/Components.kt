@@ -3,7 +3,7 @@ package app.pocketcalc.ui.theme
 import android.view.HapticFeedbackConstants
 import android.view.View
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.EaseInOut
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -39,6 +39,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
@@ -64,10 +65,10 @@ fun Modifier.press(enabled: Boolean = true, ink: Ink? = null, onClick: () -> Uni
         if (calm) return@LaunchedEffect
         interaction.interactions.collect { event ->
             when (event) {
-                is PressInteraction.Press -> launch { sunk.animateTo(1f, tween(PRESS_MS, easing = LinearEasing)) }
+                is PressInteraction.Press -> launch { sunk.animateTo(1f, tween(PRESS_MS, easing = EaseInOut)) }
                 is PressInteraction.Release, is PressInteraction.Cancel -> launch {
                     // A quick tap still dips all the way before springing back.
-                    if (sunk.value < 1f) sunk.animateTo(1f, tween(((1f - sunk.value) * PRESS_MS).toInt(), easing = LinearEasing))
+                    if (sunk.value < 1f) sunk.animateTo(1f, tween(((1f - sunk.value) * PRESS_MS).toInt(), easing = EaseInOut))
                     sunk.animateTo(0f, PressSpring)
                 }
             }
@@ -94,7 +95,7 @@ private val PressSpring = spring<Float>(dampingRatio = 0.4f, stiffness = 500f)
 
 /** A card: a plum surface with a faint hand-drawn edge, as everything in the design is drawn. */
 @Composable
-fun GlassCard(modifier: Modifier = Modifier, padding: Dp = 18.dp, content: @Composable ColumnScope.() -> Unit) {
+fun GlassCard(modifier: Modifier = Modifier, padding: Dp = 24.dp, content: @Composable ColumnScope.() -> Unit) {
     Column(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = modifier
@@ -106,32 +107,42 @@ fun GlassCard(modifier: Modifier = Modifier, padding: Dp = 18.dp, content: @Comp
 
 /** The main action on a screen: a hand-drawn pink pill, its brush lettering dark, its outline redrawn on a tap. */
 @Composable
-fun PrimaryButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
+fun PrimaryButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, icon: ImageVector? = null, onClick: () -> Unit) {
     val ink = rememberInk()
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .height(54.dp)
             .press(enabled, ink = ink, onClick = onClick)
-            .alpha(if (enabled) 1f else 0.45f)
-            .inkShape(if (enabled) Palette.Rose else Palette.PlumHigh, InkCream, ink, 27.dp, seed = text.hashCode())
+            .inkShape(if (enabled) Palette.Rose else Palette.PlumHigh, if (enabled) InkCream else InkCream.copy(alpha = 0.3f), ink, 27.dp, seed = text.hashCode())
             .padding(horizontal = 24.dp),
-    ) { Text(text, color = if (enabled) Palette.Ink else Palette.Text, fontSize = 25.sp, fontFamily = Hand, maxLines = 1) }
+    ) { Labelled(text, icon, if (enabled) Palette.Ink else Palette.TextFaint, 25.sp) }
+}
+
+/** A button's words, with an icon before them if it has one. */
+@Composable
+private fun Labelled(text: String, icon: ImageVector?, color: Color, size: TextUnit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (icon != null) {
+            Icon(icon, null, tint = color, modifier = Modifier.size(20.dp))
+            Box(Modifier.size(8.dp))
+        }
+        Text(text, color = color, fontSize = size, fontFamily = Hand, maxLines = 1)
+    }
 }
 
 /** A quieter action: a hand-drawn plum pill. */
 @Composable
-fun SecondaryButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, color: Color = Palette.Text, onClick: () -> Unit) {
+fun SecondaryButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, icon: ImageVector? = null, color: Color = Palette.Text, onClick: () -> Unit) {
     val ink = rememberInk()
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .height(50.dp)
             .press(enabled, ink = ink, onClick = onClick)
-            .alpha(if (enabled) 1f else 0.45f)
-            .inkShape(Palette.PlumHigh, InkCream, ink, 25.dp, seed = text.hashCode() + 7)
+            .inkShape(Palette.PlumHigh, if (enabled) InkCream else InkCream.copy(alpha = 0.3f), ink, 25.dp, seed = text.hashCode() + 7)
             .padding(horizontal = 20.dp),
-    ) { Text(text, color = color, fontSize = 23.sp, fontFamily = Hand, maxLines = 1) }
+    ) { Labelled(text, icon, if (enabled) color else Palette.TextFaint, 23.sp) }
 }
 
 /** A round icon button, drawn in ink like the design's. */
@@ -160,10 +171,10 @@ fun RoundIcon(
 
 /** The bar at the top of a secondary screen: back arrow and title. */
 @Composable
-fun ScreenTitle(title: String, onBack: (() -> Unit)?, modifier: Modifier = Modifier, trailing: @Composable () -> Unit = {}) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+fun ScreenTitle(title: String, onBack: (() -> Unit)?, modifier: Modifier = Modifier, sides: Dp = 24.dp, trailing: @Composable () -> Unit = {}) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = modifier.fillMaxWidth().rise(0).padding(horizontal = sides, vertical = 8.dp)) {
         if (onBack != null) {
-            RoundIcon(AppIcons.Back, "Back", size = 42.dp, onClick = onBack)
+            RoundIcon(AppIcons.Back, "Back", size = 44.dp, onClick = onBack)
             Box(Modifier.size(12.dp))
         }
         Text(title, color = Palette.Text, fontSize = 36.sp, lineHeight = 38.sp, fontFamily = Hand, modifier = Modifier.weight(1f))
@@ -171,8 +182,14 @@ fun ScreenTitle(title: String, onBack: (() -> Unit)?, modifier: Modifier = Modif
     }
 }
 
-/** A section's name above a group of settings or cards, in the design's brush lettering. */
+/** A section's name, 32 dp under the group before it (this and the page's own gap), above a group of settings or cards, in the design's brush lettering. */
 @Composable
-fun SectionLabel(text: String, modifier: Modifier = Modifier) {
-    Text(text, color = Palette.TextDim, fontSize = 22.sp, lineHeight = 24.sp, fontFamily = Hand, modifier = modifier.padding(start = 4.dp))
+fun SectionLabel(text: String, modifier: Modifier = Modifier, above: Dp = 16.dp, icon: ImageVector? = null) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = modifier.padding(top = above)) {
+        if (icon != null) {
+            Icon(icon, null, tint = Palette.TextDim, modifier = Modifier.size(20.dp))
+            Box(Modifier.size(8.dp))
+        }
+        Text(text, color = Palette.TextDim, fontSize = 22.sp, lineHeight = 24.sp, fontFamily = Hand)
+    }
 }

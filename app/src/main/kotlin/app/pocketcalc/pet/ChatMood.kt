@@ -4,9 +4,23 @@ import app.pocketcalc.together.Insights
 import app.pocketcalc.together.Insights.Feeling
 
 /** One message as the chat's mood needs it: whose, when, and the feelings in it (Insights.feelings), never its words. */
-data class Felt(val fromMe: Boolean, val at: Long, val feelings: Set<Feeling>) {
+data class Felt(val fromMe: Boolean, val at: Long, val feelings: Set<Feeling>,
+                val directed: Boolean = false, val external: Boolean = false) {
     companion object {
-        fun of(fromMe: Boolean, at: Long, text: String) = Felt(fromMe, at, Insights.feelings(text).keys)
+        // A pronoun by itself is not evidence of conflict. Keep only the flags, never the message.
+        private val grievance = Regex(
+            """\b(you (lied to me|ignored|broke my trust|hurt me|blamed me|didn't listen)|you (do not|don't) (care|listen|respect|understand)|stop (ignoring|blaming|yelling|interrupting|lying)|still hurt by you|nee (enna (ignore|hurt)|poi sonna)|enna mathikka)\b|நீ (என்னை மதிக்க|பொய் சொன்ன)|என்னை குறை சொல்லாத"""
+        )
+        private val directedAnger = Regex("""\b((angry|mad|upset|annoyed) (with|at) you|you (always|never)|un (mela|mele)|nee (eppavum|epovum))\b|உன் மேல|நீ எப்பவும்""")
+        private val outside = Regex(
+            """\b(work|office|meeting|deadline|client|manager|boss|coworker|teacher|exam\w*|traffic|landlord|referee|driver|train|bus|assignment|project|angry for you|velai|vela|padippu|office[ul]a)\b|வேலை|ஆபீஸ்|தேர்வு|பரீட்சை|அலுவலக|போக்குவரத்து|வீட்டுக்கார"""
+        )
+        fun of(fromMe: Boolean, at: Long, text: String): Felt {
+            val feelings = Insights.feelings(text).keys
+            val s = text.lowercase().replace('’', '\'')
+            val direct = grievance.containsMatchIn(s) || (Feeling.ANGRY in feelings && directedAnger.containsMatchIn(s))
+            return Felt(fromMe, at, feelings, direct, outside.containsMatchIn(s))
+        }
     }
 }
 
@@ -24,15 +38,17 @@ object ChatMood {
         if (recent.size < ENOUGH) return null
         fun count(feelings: Set<Feeling>, from: Boolean? = null) =
             recent.count { (from == null || it.fromMe == from) && it.feelings.any { f -> f in feelings } }
-        val upset = setOf(Feeling.ANGRY, Feeling.STRESS)
+        val upset = setOf(Feeling.ANGRY)
         val upsetMine = count(upset, from = true)
         val upsetTheirs = count(upset, from = false)
         val sad = count(setOf(Feeling.SAD))
         val love = count(setOf(Feeling.LOVE))
         val joy = count(setOf(Feeling.JOY))
         return when {
-            // Upset words on both sides, more than the sweet ones.
-            upsetMine >= 1 && upsetTheirs >= 1 && upsetMine + upsetTheirs >= 3 && upsetMine + upsetTheirs > love -> "tense"
+            // Two-sided anger can quiet the pet. Speaking about it needs stronger evidence.
+            upsetMine >= 1 && upsetTheirs >= 1 && upsetMine + upsetTheirs > love &&
+                (upsetMine + upsetTheirs >= 3 || recent.takeLast(4).filter { it.directed && Feeling.ANGRY in it.feelings }
+                    .map { it.fromMe }.distinct().size == 2) && recent.takeLast(4).none { it.external } -> "tense"
             sad >= 2 && sad > joy + love -> "low"
             love >= 3 && love >= joy -> "loving"
             joy >= 3 -> "cheerful"
@@ -50,6 +66,12 @@ class ChatWatch(private val quietMs: Long = 20 * 60_000L, private val madeUpWith
     private var last: String? = null
     private var tenseAt: Long? = null
     private var spokeAt = Long.MIN_VALUE / 2
+
+    @Synchronized fun clear() {
+        last = null
+        tenseAt = null
+        spokeAt = Long.MIN_VALUE / 2
+    }
 
     /** The cue for a change of the chat's [mood], or null if there's nothing to say. */
     @Synchronized
@@ -71,7 +93,11 @@ class ChatWatch(private val quietMs: Long = 20 * 60_000L, private val madeUpWith
     }
 
     companion object {
-        /** The one the pet's screen uses: it lasts while the app runs. */
-        val shared = ChatWatch()
+        /** A chat cue can go stale between selection, animation and streamed words. */
+        fun fits(cue: PetCue, mood: String?): Boolean = when (cue) {
+            PetCue.MADE_UP -> mood == "loving" || mood == "cheerful"
+            PetCue.CHAT_TENSE -> mood == "tense"
+            else -> true
+        }
     }
 }

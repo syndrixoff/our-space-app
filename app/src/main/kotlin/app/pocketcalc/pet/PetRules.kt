@@ -71,9 +71,17 @@ object PetRules {
             if (v != days && !(event == "streak_milestone" && v == streak)) return false
         }
         val s = say.lowercase()
-        if (Regex("\\b(yesterday|last night|still remember)\\b").containsMatchIn(s) && yesterday == null) return false
+        if (Regex("\\b(yesterday|last night|still remember)\\b").containsMatchIn(s)) {
+            if (yesterday == null) return false
+            val day = Regex("""\b(yesterday|last night|still remember)\b""")
+            for (sentence in s.split('.', '!', '?')) {
+                if (day.containsMatchIn(sentence) && activities.any { (action, pattern) ->
+                        action != yesterday && pattern.containsMatchIn(sentence)
+                    }) return false
+            }
+        }
         if (Regex("\\bfirst (time|ever|hug|bath|meal|game|pets|tickle|poke)\\b").containsMatchIn(s) && now != "first") return false
-        if (Regex("\\b(as usual|as always|right on time|every (day|night|evening|morning|afternoon))\\b").containsMatchIn(s) && now != "usual") return false
+        if (Regex("\\b(as usual|usually|normally|our usual|as always|right on time|every (day|night|evening|morning|afternoon))\\b").containsMatchIn(s) && now != "usual") return false
         if (Regex("\\b(been (a while|ages|so long))\\b").containsMatchIn(s) && now != "rare" && event != "long_absence") return false
         if (Regex("\\b(almost as nice as|thinking about|this calls for|perfect day|i remembered|dream team)\\b").containsMatchIn(s) &&
             likes.none { it.lowercase() in s }) return false
@@ -81,6 +89,15 @@ object PetRules {
     }
 
     private val SIDES = Regex("\\b(fault|blame\\w*|started it|fight\\w*|argu\\w*|quarrel\\w*)\\b")
+    private val activities = mapOf(
+        "fed" to Regex("""\b(feed|feeding|fed|meal|snack|breakfast|dinner)s?\b"""),
+        "played" to Regex("""\b(play|playing|played|game)s?\b"""),
+        "hugged" to Regex("""\b(hug|hugged|hugging|cuddle|cuddled)s?\b"""),
+        "petted" to Regex("""\b(pets|petted|petting|head pats?)\b"""),
+        "tickled" to Regex("""\btickl(e|es|ed|ing)\b"""),
+        "poked" to Regex("""\bpok(e|es|ed|ing)\b"""),
+        "bathed" to Regex("""\bbath(s|ed|ing)?\b"""),
+    )
 
     /**
      * True if the line calls it a fight or blames someone. The chat's mood is only a guess from words, and she never
@@ -88,8 +105,10 @@ object PetRules {
      */
     fun takesSides(say: String): Boolean = SIDES.containsMatchIn(say.lowercase())
 
-    private val SLEEPY = Regex("\\b(sleepy power|a little sleepy|i'm (so )?sleepy|ya+wn|eyes are getting heavy|it's (so )?late|moon is up|stars look sleepy|be dreaming|blanket time)\\b")
-    private val HUNGRY = Regex("\\b(rumbling|use a snack|belly growling|snack after this|i'm (so )?hungry|bowl looks)\\b")
+    /** "I'm sleepy", and its hedged forms: "I'm a bit sleepy", "I'm kinda hungry". */
+    private const val I_AM = "i'?m (a (little |tiny )?bit |a little |kind of |kinda |really |super |so )?"
+    private val SLEEPY = Regex("\\b(sleepy power|a little sleepy|${I_AM}(sleepy|tired)|ya+wn|eyes are getting heavy|it's (so )?late|moon is up|stars look sleepy|be dreaming|blanket time)\\b")
+    private val HUNGRY = Regex("\\b(rumbling|use a snack|belly growling|snack after this|${I_AM}(hungry|starving)|starving|(tummy|belly)('s| is) empty|empty (tummy|belly)|bowl looks)\\b")
 
     /**
      * False if the line says she is sleepy or hungry when her state says otherwise. Treat it like a failed

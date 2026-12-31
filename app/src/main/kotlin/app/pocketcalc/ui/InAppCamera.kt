@@ -149,7 +149,7 @@ internal fun InAppCamera(onClose: () -> Unit, onSend: (PreparedPhoto) -> Unit) {
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .safeDrawingPadding()
-                            .padding(bottom = 36.dp)
+                            .padding(bottom = 32.dp)
                             .size(78.dp)
                             .border(4.dp, Color.White, CircleShape)
                             .padding(8.dp)
@@ -174,7 +174,7 @@ internal fun InAppCamera(onClose: () -> Unit, onSend: (PreparedPhoto) -> Unit) {
             problem?.let {
                 Text(
                     it, color = Palette.Text, fontSize = 16.sp,
-                    modifier = Modifier.align(Alignment.Center).clip(CircleShape).background(Palette.PlumHigh).padding(horizontal = 18.dp, vertical = 10.dp),
+                    modifier = Modifier.align(Alignment.Center).clip(CircleShape).background(Palette.PlumHigh).padding(horizontal = 16.dp, vertical = 12.dp),
                 )
             }
             RoundIcon(AppIcons.Close, "Close", size = 46.dp, modifier = Modifier.safeDrawingPadding().padding(12.dp).align(Alignment.TopStart)) {

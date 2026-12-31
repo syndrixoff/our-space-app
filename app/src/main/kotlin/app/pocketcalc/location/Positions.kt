@@ -22,6 +22,9 @@ object Positions {
         context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
             context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
+    /** Location is switched on for the whole phone. */
+    fun switchedOn(context: Context): Boolean = LocationManagerCompat.isLocationEnabled(context.getSystemService(LocationManager::class.java))
+
     /** The fused provider where Android has one (it mixes GPS, Wi-Fi and cell); otherwise GPS and network. */
     private fun providers(manager: LocationManager): List<String> {
         if (Build.VERSION.SDK_INT >= 31 && manager.hasProvider(LocationManager.FUSED_PROVIDER)) return listOf(LocationManager.FUSED_PROVIDER)

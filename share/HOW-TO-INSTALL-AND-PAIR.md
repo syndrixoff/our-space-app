@@ -19,8 +19,10 @@ signed with another key, and Android won't install this one over it.
 
 ## First start
 
-It looks and works like a calculator. Follow the setup: choose the secret code that opens your space, and a
-passphrase. Don't forget the passphrase: nobody can recover it.
+It opens as a calculator, and nothing on it says otherwise. **Type `123456` and press `=` to start the setup.** That works only
+until you have set your own code. Then follow the steps: choose the secret code that opens your space, and a
+passphrase, then a fingerprint if you want one, and what the app looks like from outside. Don't forget the passphrase:
+nobody can recover it, and the fingerprint doesn't replace it everywhere.
 
 Then the app checks your download once, over Tor. Stay online and keep the screen open: it can take a few minutes.
 
@@ -32,11 +34,11 @@ The app asks for this after pairing; say yes.
 
 Each app pairs with exactly one partner.
 
-**Together in person:** both open **Pair**. One shows the QR code, the other taps "Scan their QR code".
+**Together in person:** both open **Pair**. One shows the QR code, the other taps "Scan".
 
 **Far apart:**
 1. Both open the app, unlock, and open **Pair**. Wait until your code shows (up to a minute while Tor starts).
-2. One of you taps **"Send it to them"** and sends the code on WhatsApp (or any app).
+2. One of you taps **"Send"** and sends the code on WhatsApp (or any app).
 3. **Come straight back to the Pair screen and keep it open, screen on.** The app stays unlocked for 2 minutes
    while you send it.
 4. The other pastes the code. Their phone keeps trying for up to 3 minutes: be patient the first time.
@@ -48,8 +50,9 @@ Each app pairs with exactly one partner.
 - **Messages** take 1-2 seconds once both phones are connected; the very first one after opening can take up to a
   minute while Tor finds the other phone. If the header says the other phone isn't reachable, it's asleep or offline:
   messages go the moment it's back.
-- **Calls** go straight between the phones when your networks allow it (fast, clear; your partner's phone learns
-  your IP address), otherwise over Tor (slower: about 1 second of delay). The call screen shows which.
+- **Calls**, voice and video, go straight between your phones when your networks allow it, so your partner's phone learns
+  your IP address. Turn off direct calls in Settings to use Tor instead (about 1 second of delay, and poor video). The
+  call screen shows which. If only one of you uses Tor, that person is asked before a call goes direct.
 - **SOS** (map screen, hold the button): also set **"Add an SMS backup for SOS"** with your partner's number. If the
   SOS hasn't arrived over the internet in 15 seconds, a plain SMS with your location goes too.
 - **Formatting** in chat: `*bold*`, `_italic_`, `~strike~`, `` `mono` ``.
@@ -62,7 +65,10 @@ Each app pairs with exactly one partner.
   send it to your partner.
 - **Backup** (Settings): one encrypted file to keep anywhere. It opens only in this app, with your passphrase and code. On
   a new phone, pair first, then restore.
-- **Photos** never go to your gallery by themselves. "+" → "Take a photo" uses the app's own camera.
+- **New phone, old one still here?** On the new one choose "Move here" in the setup; on the old one open Settings → Move to a new
+  phone and scan the code. No pairing again.
+- **Panic code** (Settings): typed instead of your code, it erases everything in the app at once. It cannot be undone.
+- **Photos** never go to your gallery by themselves. "+" → "Camera" uses the app's own camera.
 - Leaving the app locks it at once (back to the calculator). That's on purpose.
 
 ## Source code
@@ -70,4 +76,4 @@ Each app pairs with exactly one partner.
 The app uses Signal's encryption library (libsignal), which is AGPL-3.0: the source code of this
 version is on the app's page, https://www.syndrix.tech/couplesapp/test.
 
-Made by Mithun Kumar, with Haripriyan R. Published by SYNDRIX.
+Published by SYNDRIX.

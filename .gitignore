@@ -19,3 +19,10 @@ signing.properties
 
 # The pet model is ~400 MB and goes onto the phone over adb, never into git.
 *.gguf
+
+# On-device AI models (several GB): downloaded, never committed. See AGENTS.md.
+/models/
+*.litertlm
+
+# Bundles lying in the project folder: one holds a signing key and its passwords.
+/*.zip

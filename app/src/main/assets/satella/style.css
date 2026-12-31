@@ -1,0 +1,731 @@
+:root {
+  --bg: #02040a;
+  --glass: rgba(9, 14, 30, 0.56);
+  --glass-strong: rgba(10, 16, 36, 0.78);
+  --border: rgba(164, 198, 255, 0.16);
+  --border-active: rgba(138, 202, 255, 0.58);
+  --text: #f4f8ff;
+  --text-dim: rgba(202, 218, 255, 0.68);
+  --accent: #7cc6ff;
+  --accent-warm: #ffd89b;
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+  touch-action: none;
+}
+
+#canvas-wrap {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+canvas {
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
+}
+
+/* Astronomer Night-Vision Crimson Filter (Sky Guide / Stellarium) */
+#night-vision-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  pointer-events: none;
+  opacity: 0;
+  background: rgba(175, 16, 26, 0.42);
+  mix-blend-mode: multiply;
+  transition: opacity 0.35s ease;
+}
+
+body.night-vision #night-vision-overlay {
+  opacity: 1;
+}
+
+body.night-vision .top-hud,
+body.night-vision .time-pill,
+body.night-vision .info-card,
+body.night-vision .bottom-nav {
+  filter: sepia(1) hue-rotate(-52deg) saturate(3.2) brightness(0.84);
+}
+
+/* 2D Celestial Labels */
+#labels-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 4;
+}
+
+.sky-label {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  font-size: 9.5px;
+  font-weight: 500;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: rgba(154, 200, 255, 0.66);
+  text-shadow: 0 1px 7px rgba(0, 0, 0, 0.95);
+  white-space: nowrap;
+  transition: opacity 0.25s ease;
+}
+
+.star-name-label {
+  position: absolute;
+  transform: translate(8px, -50%);
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  color: rgba(255, 232, 194, 0.72);
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.95);
+  white-space: nowrap;
+  transition: opacity 0.25s ease;
+}
+
+.planet-label {
+  position: absolute;
+  transform: translate(-50%, -145%);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  color: rgba(244, 248, 255, 0.92);
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.95);
+  white-space: nowrap;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(6, 11, 26, 0.52);
+  border: 1px solid rgba(170, 206, 255, 0.16);
+}
+
+/* Top Bar */
+.top-hud {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: max(env(safe-area-inset-top, 14px), 16px) 14px 10px;
+  background: linear-gradient(180deg, rgba(2, 4, 12, 0.82) 0%, rgba(2, 4, 12, 0) 100%);
+  pointer-events: none;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.brand-mark {
+  width: 30px;
+  height: 30px;
+  border-radius: 10px;
+  background: radial-gradient(circle at 32% 28%, #a6d6ff 0%, #3a64cf 48%, #0e1430 100%);
+  border: 1px solid rgba(182, 218, 255, 0.38);
+  display: grid;
+  place-items: center;
+  box-shadow: 0 0 18px rgba(105, 174, 255, 0.34);
+}
+
+.brand-mark svg {
+  width: 17px;
+  height: 17px;
+}
+
+.brand-title {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: #f4f8ff;
+}
+
+.brand-sub {
+  font-size: 8.5px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+  margin-top: 1px;
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-actions {
+  display: flex;
+  gap: 6px;
+  pointer-events: auto;
+}
+
+.icon-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
+  border: 1px solid var(--border);
+  background: var(--glass);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: var(--text-dim);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.icon-btn.active {
+  border-color: var(--border-active);
+  color: var(--accent);
+  background: rgba(25, 44, 88, 0.72);
+  box-shadow: 0 0 14px rgba(124, 196, 255, 0.24);
+}
+
+.icon-btn:active {
+  transform: scale(0.92);
+}
+
+.icon-btn svg {
+  width: 17px;
+  height: 17px;
+}
+
+/* Time-Travel Scrubber Pill (Solar Walk 2 / NASA Eyes) */
+.time-pill {
+  position: fixed;
+  top: max(calc(env(safe-area-inset-top, 14px) + 52px), 64px);
+  left: 14px;
+  z-index: 11;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px 5px;
+  border-radius: 999px;
+  background: var(--glass);
+  border: 1px solid var(--border);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.time-btn, .speed-chip {
+  height: 32px;
+  min-width: 36px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.speed-chip.active, .time-btn.active {
+  background: rgba(124, 198, 255, 0.22);
+  color: #ffffff;
+}
+
+.lbl-badge {
+  font-size: 10px;
+  font-weight: 700;
+}
+
+/* Search Sheet */
+.search-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 25;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-top: max(env(safe-area-inset-top, 18px), 20px);
+  transition: opacity 0.22s ease;
+}
+
+.search-sheet.hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.search-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(2, 4, 12, 0.72);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.search-panel {
+  position: relative;
+  z-index: 2;
+  width: calc(100% - 28px);
+  max-width: 420px;
+  max-height: 70vh;
+  display: flex;
+  flex-direction: column;
+  border-radius: 20px;
+  background: rgba(11, 17, 36, 0.94);
+  border: 1px solid rgba(164, 200, 255, 0.22);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65);
+  overflow: hidden;
+}
+
+.search-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-bottom: 1px solid rgba(164, 200, 255, 0.12);
+  color: var(--text-dim);
+}
+
+.search-bar input {
+  flex: 1;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--text);
+  font-size: 14px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.search-close {
+  background: transparent;
+  border: none;
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.search-results {
+  overflow-y: auto;
+  padding: 6px;
+}
+
+.search-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  border: none;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.search-item:active {
+  background: rgba(124, 198, 255, 0.15);
+}
+
+.search-item-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.search-item-name {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.search-item-kind {
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+
+/* Telemetry Info Card */
+.info-card {
+  position: fixed;
+  left: 14px;
+  right: 14px;
+  bottom: 82px;
+  z-index: 10;
+  max-width: 420px;
+  margin: 0 auto;
+  padding: 13px 15px;
+  border-radius: 18px;
+  background: var(--glass-strong);
+  border: 1px solid var(--border);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.52);
+  transition: opacity 0.25s ease, transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.info-card.hidden {
+  opacity: 0;
+  transform: translateY(14px);
+  pointer-events: none;
+}
+
+.info-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.info-name {
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.info-type {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin-top: 2px;
+}
+
+.info-dismiss {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-dim);
+  font-size: 16px;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.info-desc {
+  margin: 7px 0 10px;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--text-dim);
+}
+
+.info-stats {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+}
+
+.stat-box {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(180, 210, 255, 0.09);
+  border-radius: 10px;
+  padding: 6px 7px;
+}
+
+.stat-label {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--text-dim);
+}
+
+.stat-val {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Bottom Celestial Strip */
+.bottom-nav {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  z-index: 10;
+  padding: 10px 12px max(env(safe-area-inset-bottom, 14px), 16px);
+  background: linear-gradient(0deg, rgba(2, 4, 12, 0.92) 0%, rgba(2, 4, 12, 0) 100%);
+}
+
+.planet-strip {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 2px 2px;
+}
+
+.planet-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.planet-pill {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 13px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--glass);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: var(--text-dim);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.planet-pill.active {
+  color: #ffffff;
+  border-color: var(--border-active);
+  background: rgba(34, 58, 114, 0.76);
+  box-shadow: 0 0 18px rgba(124, 196, 255, 0.26);
+}
+
+.planet-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  box-shadow: 0 0 8px currentColor;
+}
+
+/* Instant Stardust Tap Ripple when Mochi is tapped */
+#tap-ripple {
+  position: fixed;
+  width: 24px;
+  height: 24px;
+  margin-left: -12px;
+  margin-top: -12px;
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 29;
+  opacity: 0;
+  border: 2px solid rgba(255, 224, 248, 0.95);
+  box-shadow: 0 0 24px rgba(255, 130, 195, 0.85), inset 0 0 16px rgba(163, 91, 255, 0.75);
+  transform: scale(0.3);
+}
+
+#tap-ripple.burst {
+  animation: rippleBurst 0.42s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes rippleBurst {
+  0% { opacity: 1; transform: scale(0.4); }
+  100% { opacity: 0; transform: scale(6.5); }
+}
+
+/* Loading Splash */
+#loader {
+  position: fixed;
+  inset: 0;
+  z-index: 25;
+  background: radial-gradient(circle at 50% 45%, #0c1430 0%, #02040a 72%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  transition: opacity 0.5s ease;
+}
+
+#loader.done {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.loader-ring {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 2px solid rgba(124, 196, 255, 0.16);
+  border-top-color: #88ccff;
+  animation: spin 0.95s linear infinite;
+}
+
+.loader-text {
+  font-size: 11px;
+  letter-spacing: 0.28em;
+  text-transform: uppercase;
+  color: rgba(206, 224, 255, 0.72);
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+/* ===== First-run guided tour (sleek OLED-dark scientific style matching Satella / RedLime) ===== */
+.tour {
+  position: fixed;
+  left: 16px;
+  right: 16px;
+  bottom: 90px;
+  z-index: 35;
+  max-width: 400px;
+  margin: 0 auto;
+  padding: 20px 20px 16px;
+  border-radius: 20px;
+  background: rgba(9, 15, 32, 0.92);
+  color: #f4f8ff;
+  border: 1px solid rgba(124, 198, 255, 0.32);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.68), 0 0 28px rgba(90, 165, 255, 0.12);
+  text-align: left;
+  transition: opacity 0.28s cubic-bezier(0.4, 0, 0.2, 1), transform 0.32s cubic-bezier(0.4, 0, 0.2, 1);
+  touch-action: manipulation;
+}
+
+.tour.hidden {
+  opacity: 0;
+  transform: translateY(16px);
+  pointer-events: none;
+}
+
+.tour-tape {
+  display: none;
+}
+
+.tour-tag {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(124, 198, 255, 0.16);
+  border: 1px solid rgba(124, 198, 255, 0.35);
+  color: #8fd2ff;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.tour-title {
+  margin-top: 10px;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  line-height: 1.2;
+  color: #f4f8ff;
+}
+
+.tour-body {
+  margin: 7px 0 16px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: rgba(202, 218, 255, 0.78);
+}
+
+.tour-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.tour-skip {
+  min-width: 56px;
+  padding: 8px 4px;
+  border: none;
+  background: transparent;
+  color: rgba(202, 218, 255, 0.62);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tour-next {
+  min-width: 100px;
+  padding: 9px 20px;
+  border: 1px solid rgba(145, 210, 255, 0.45);
+  border-radius: 12px;
+  background: linear-gradient(135deg, #2d66d6, #5298ff);
+  color: #ffffff;
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.tour-next:active {
+  transform: scale(0.95);
+}
+
+.tour-dots {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.tour-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgba(164, 198, 255, 0.28);
+  transition: all 0.24s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.tour-dot.on {
+  width: 20px;
+  border-radius: 5px;
+  background: #7cc6ff;
+}
+
+body.tour-glow-nav .bottom-nav .planet-strip {
+  animation: navGlow 1.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes navGlow {
+  0%, 100% { filter: drop-shadow(0 0 0 rgba(124, 198, 255, 0)); }
+  50% { filter: drop-shadow(0 0 12px rgba(124, 198, 255, 0.92)); }
+}
+
+/* A pulsing scientific reticle ring that points at Mochi during the tour only */
+#tour-ring {
+  position: fixed;
+  width: 76px;
+  height: 76px;
+  margin-left: -38px;
+  margin-top: -38px;
+  border-radius: 50%;
+  border: 2px dashed rgba(138, 206, 255, 0.92);
+  box-shadow: 0 0 22px rgba(100, 180, 255, 0.55);
+  pointer-events: none;
+  z-index: 20;
+  opacity: 0;
+  animation: ringPulse 1.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  transition: opacity 0.28s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+#tour-ring.show {
+  opacity: 1;
+}
+
+@keyframes ringPulse {
+  0%, 100% { transform: scale(0.92); }
+  50% { transform: scale(1.1); }
+}

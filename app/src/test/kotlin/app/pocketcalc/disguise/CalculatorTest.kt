@@ -42,6 +42,24 @@ class CalculatorTest {
     }
 
     @Test
+    fun oneKeyForBothBrackets() {
+        fun keys(keys: String) = keys.fold("") { input, key -> if (key == 'b') Calculator.bracket(input) else Calculator.press(input, key) }
+        assertEquals("(2+3)", keys("b2+3b"))
+        assertEquals("2×(3)", keys("2b3b"))
+        assertEquals("((2))", keys("bb2bb"))
+        assertEquals("(2+(", keys("b2+b"))
+        assertEquals("((2))", Calculator.closed("((2"))
+    }
+
+    @Test
+    fun longNumbersAreGrouped() {
+        assertEquals("1,234,567×89−1,000.12345", Calculator.shown("1234567×89-1000.12345"))
+        assertEquals("0.12345", Calculator.shown("0.12345"))
+        assertEquals("999", Calculator.shown("999"))
+        assertEquals("1E+15", Calculator.shown("1E+15"))
+    }
+
+    @Test
     fun keypadKeepsInputWellFormed() {
         assertEquals("2×", type("2+×"))
         assertEquals("2×-", type("2×-"))

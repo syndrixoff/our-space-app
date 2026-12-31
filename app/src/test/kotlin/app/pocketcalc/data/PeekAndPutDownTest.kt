@@ -59,10 +59,10 @@ class PeekAndPutDownTest {
     private fun hold() = assertNull(feed(3_000, y = 6f, z = 7.7f, shake = 0.2f))
 
     @Test
-    fun putDownOnATableItLocksAfterAboutFiveSeconds() {
+    fun putDownOnATableItLocksAfterAboutHalfAMinute() {
         hold()
-        val at = feed(20_000, shake = 0.02f)!!
-        assertTrue("$at", at in 4_500..6_500)
+        val at = feed(60_000, shake = 0.02f)!!
+        assertTrue("$at", at in 27_000..32_000)
     }
 
     @Test
@@ -84,18 +84,18 @@ class PeekAndPutDownTest {
     @Test
     fun aTouchOrANudgeStartsTheWaitAgain() {
         hold()
-        assertNull(feed(4_000, shake = 0.02f))
+        assertNull(feed(25_000, shake = 0.02f))
         down.touched(t)
-        assertNull(feed(4_000, shake = 0.02f))
+        assertNull(feed(25_000, shake = 0.02f))
         assertNull(feed(300, shake = 1f))
-        assertNull(feed(4_000, shake = 0.02f))
-        assertTrue(feed(5_000, shake = 0.02f) != null)
+        assertNull(feed(25_000, shake = 0.02f))
+        assertTrue(feed(10_000, shake = 0.02f) != null)
     }
 
     @Test
     fun withTheKeyboardOpenItWaitsLonger() {
         hold()
-        assertNull(feed(15_000, shake = 0.02f, typing = true))
-        assertTrue(feed(10_000, shake = 0.02f, typing = true) != null)
+        assertNull(feed(50_000, shake = 0.02f, typing = true))
+        assertTrue(feed(20_000, shake = 0.02f, typing = true) != null)
     }
 }

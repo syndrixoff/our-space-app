@@ -6,6 +6,7 @@ import app.pocketcalc.crypto.Crypto
 interface DigestStore {
     fun read(): ByteArray?
     fun write(digest: ByteArray)
+    fun clear()
 }
 
 /**
@@ -23,6 +24,9 @@ class SecretCode(private val store: DigestStore, private val mac: (ByteArray) ->
         store.write(digest(code))
     }
 
+    /** From now on no code matches. */
+    fun clear() = store.clear()
+
     fun matches(candidate: String): Boolean {
         if (!isValid(candidate)) return false
         val stored = store.read() ?: return false
@@ -34,6 +38,12 @@ class SecretCode(private val store: DigestStore, private val mac: (ByteArray) ->
     companion object {
         const val MIN_LENGTH = 6
         const val MAX_LENGTH = 12
+
+        /** Typed on the calculator of a new install, then =, it starts the setup. Once a code is set it does nothing. */
+        const val START = "123456"
+
+        /** May be chosen as a new code: the one every guide mentions may not. */
+        fun canChoose(code: String): Boolean = isValid(code) && code != START
 
         fun isValid(code: String): Boolean = code.length in MIN_LENGTH..MAX_LENGTH && code.all { it in '0'..'9' }
     }

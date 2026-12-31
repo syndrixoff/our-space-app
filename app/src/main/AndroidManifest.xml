@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- The speech library needs Android 9; mind/Ears checks that before using it. -->
+    <uses-sdk tools:overrideLibrary="com.google.mediapipe.tasks.audio,com.google.mediapipe.tasks.core" />
 
     <!-- Tor: the only network use. Everything sent is end-to-end encrypted to the partner's phone; public files (map
          tiles, the pet's brain) are fetched through it too. -->
@@ -8,6 +12,8 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Scanning the partner's pairing QR code, only when the user taps Scan. -->
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Opening the vault with a fingerprint, if its owner turns that on. -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <!-- Background delivery (see background/DeliveryService.kt) and its disguised alerts. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -16,7 +22,7 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
-    <!-- The pet's brain (940 MB), downloaded when the user asks, keeps going off screen (see background/FetchService.kt). -->
+    <!-- Mochi's models (0.4 to 4.3 GB), downloaded when the user asks, keeps going off screen (see background/FetchService.kt). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <!-- Location sharing, only when the owner starts it, always for a set time (see location/ShareService.kt). -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
@@ -29,6 +35,13 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <!-- The SOS's backup: an SMS to the partner when Tor can't deliver it in time. Asked for only when a number is set. -->
     <uses-permission android:name="android.permission.SEND_SMS" />
+    <!-- Moving to a new phone beside this one, only while that is on the screen (see move/MoveLinks.kt). -->
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" tools:targetApi="31" />
+    <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
     <application
@@ -40,12 +53,14 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.App">
 
-        <!-- Never launched directly: each disguise below is a launcher alias for it. Compose handles size and
+        <!-- Never launched directly: each disguise below is a launcher alias for it. No task affinity, so another app can't
+             slip a page of its own in front of it on Android 10 and older. Compose handles size and
              theme changes itself, so split screen, foldables and dark mode don't restart (and so re-lock) it. -->
         <activity
             android:name=".MainActivity"
             android:exported="false"
             android:launchMode="singleTask"
+            android:taskAffinity=""
             android:screenOrientation="portrait"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|density|uiMode"
             android:windowSoftInputMode="adjustResize" />
@@ -77,6 +92,27 @@
             </intent-filter>
         </activity-alias>
 
+        <activity-alias
+            android:name=".Satella"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_satella"
+            android:label="@string/disguise_satella"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- The solar system runs in the phone's web engine: it reports nothing and checks no address with anyone. -->
+        <meta-data android:name="android.webkit.WebView.MetricsOptOut" android:value="true" />
+        <meta-data android:name="android.webkit.WebView.EnableSafeBrowsing" android:value="false" />
+
+        <!-- The phone's GPU, for Mochi's model. -->
+        <uses-native-library android:name="libOpenCL.so" android:required="false" />
+        <uses-native-library android:name="libvndksupport.so" android:required="false" />
+
         <service
             android:name=".background.DeliveryService"
             android:exported="false"
@@ -94,6 +130,18 @@
             android:exported="false"
             android:foregroundServiceType="microphone"
             android:stopWithTask="false" />
+
+        <!-- Speech to text, in a process that can open no socket (see mind/HearingService.kt). -->
+        <service
+            android:name=".mind.HearingService"
+            android:exported="false"
+            android:process=":hearing" />
+
+        <!-- Mochi's voice, in the same process (see mind/VoiceService.kt). -->
+        <service
+            android:name=".mind.VoiceService"
+            android:exported="false"
+            android:process=":hearing" />
 
         <service
             android:name=".background.FetchService"

@@ -9,10 +9,10 @@ import java.io.InputStream
 import java.net.URI
 
 /**
- * Downloads the pet's brain into [part], carrying on from what's already there with an HTTP Range request, and
- * following redirects (GitHub answers a release link with one to its file servers) to GitHub's hosts only. Plain
- * Kotlin: how the bytes travel (Tor, in the app) is the [Fetcher]'s business. It never judges the contents:
- * PetModelFile does, with the SHA-256, once the file is whole.
+ * Downloads one of Mochi's models into [part], carrying on from what's already there with an HTTP Range request, and
+ * following redirects (Hugging Face answers a file link with one to its file servers) to Hugging Face's hosts only. Plain
+ * Kotlin: how the bytes travel is the [Fetcher]'s business. It never judges the contents:
+ * LfmFile does, with the SHA-256, once the file is whole.
  */
 class PetModelDownload(private val part: File, private val size: Long, private val fetcher: Fetcher) {
     /** One GET of [url], from byte [from] on (a Range request when above 0). Throws IOException if it can't connect. */
@@ -117,11 +117,11 @@ class PetModelDownload(private val part: File, private val size: Long, private v
             return if (allowed(target)) target.toString() else null
         }
 
-        /** HTTPS, on the usual port, from GitHub or its file servers. */
+        /** HTTPS, on the usual port, from Hugging Face or its file servers. */
         internal fun allowed(uri: URI): Boolean {
             val host = uri.host?.lowercase() ?: return false
             return uri.scheme == "https" && (uri.port == -1 || uri.port == 443) &&
-                (host == "github.com" || host.endsWith(".githubusercontent.com"))
+                (host == "huggingface.co" || host.endsWith(".hf.co"))
         }
     }
 }
@@ -131,18 +131,11 @@ object BrainOffer {
     /** What a tap on "Get it" leads to, before a byte moves. */
     enum class Before { GO, ASK_MOBILE_DATA, NO_SPACE }
 
-    /**
-     * Shown only where she could use it: on a phone with the RAM to hold her brain (fewer than 6 GB never could),
-     * without it yet, and with no whole copy on its way (the complete APK's, or one pushed over adb).
-     */
-    fun shows(totalRam: Long, hasBrain: Boolean, comesAnotherWay: Boolean): Boolean =
-        PetModelHost.canHold(totalRam) && !hasBrain && !comesAnotherWay
-
-    /** Free space it takes, with [have] bytes already here: the rest of the file, and room to spare. */
-    fun needed(have: Long, size: Long = PetModelFile.SIZE): Long = (size - have).coerceAtLeast(0) + PetModelFile.SPARE_BYTES
+    /** Free space it takes, with [have] of [size] bytes already here: the rest, and room to spare. */
+    fun needed(have: Long, size: Long): Long = (size - have).coerceAtLeast(0) + PetModelFile.SPARE_BYTES
 
     /** Room first (no use asking about mobile data without it), then mobile data needs a yes. */
-    fun before(free: Long, have: Long, metered: Boolean, overMobileData: Boolean, size: Long = PetModelFile.SIZE): Before = when {
+    fun before(free: Long, have: Long, metered: Boolean, overMobileData: Boolean, size: Long): Before = when {
         free < needed(have, size) -> Before.NO_SPACE
         metered && !overMobileData -> Before.ASK_MOBILE_DATA
         else -> Before.GO

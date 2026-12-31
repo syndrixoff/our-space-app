@@ -69,8 +69,8 @@ A build signed with another key cannot update this one.
 
 | Layer | What an outsider sees |
 | --- | --- |
-| Launcher | A calculator icon named "Calculator". The owner can switch to a Notes disguise. |
-| Opening it | A fully working calculator. The secret code followed by `=` opens the private space. In the Notes disguise, saving a note titled with the code does the same. |
+| Launcher | A calculator icon named "Calculator". The owner can switch to a Notes or a solar system disguise. |
+| Opening it | A fully working calculator. The secret code followed by `=` opens the private space. In the Notes disguise, saving a note titled with the code does the same. In the solar system, a bunny sleeps on one planet: tapping her opens an asteroid lookup, and the code typed there opens the space. |
 | Recents / screenshots | A blank thumbnail titled after the disguise (`FLAG_SECURE`). Screenshots and screen recording are blocked. |
 | Keyboard | Text fields ask the keyboard not to learn (`IME_FLAG_NO_PERSONALIZED_LEARNING`), so private words don't show up as suggestions elsewhere. |
 | Backups | Android cloud backup and device transfer are disabled for all app data. |
@@ -83,10 +83,10 @@ The secret code is a door, not a lock. It is stored only as an HMAC keyed by a n
 - **No server in the middle.** Partners pair with a signed code, then connect through Tor onion services. Messages use the Signal protocol.
 - **Nothing listens on the network.** Tor's own ports and the app's inbox are Unix sockets in the app's private folder.
 - **Encrypted storage.** The SQLCipher database is locked by your passphrase (Argon2id) together with a key held in the phone's Keystore.
-- **Calls** go straight between the phones when the networks allow, and your partner's phone then learns your IP address. Otherwise they go over Tor.
+- **Calls**, voice and video, go straight between the two phones, so your partner's phone learns your IP address. Either of you can choose Tor in Settings instead; a call then leaves Tor only if that person agrees.
 - **SOS** also goes by SMS to a number you set, if Tor cannot deliver it in 15 seconds.
 
-The cryptographic design is carried over from [Crypto Pigeon](https://github.com/Mithunjagan/Crypto-pigeon) and rewritten in Kotlin.
+The cryptographic design is carried over from Crypto Pigeon and rewritten in Kotlin.
 
 ## One download, one phone
 
@@ -98,7 +98,7 @@ This keeps ordinary sharing of one file in check. It cannot stop someone who cha
 
 ## Build it yourself
 
-You need JDK 17 and the Android SDK (platform 36, build-tools 35). Set `JAVA_HOME` and `ANDROID_HOME`.
+You need a JDK (21 to 25; the one inside Android Studio works) and the Android SDK (platform 37, build-tools 36, NDK 28.2.13676358, CMake 4.1.2). Set `JAVA_HOME` and `ANDROID_HOME`.
 
 ```bash
 ./gradlew :app:testDebugUnitTest   # unit tests
@@ -132,34 +132,20 @@ app/src/main/kotlin/app/pocketcalc/
   disguise/                launcher aliases, secret code, Keystore wiring
     calculator/            calculator engine + cover screen
     notes/                 notes cover screen
-  intro/                   ASCII "eyes" welcome animation shown after unlock
+    satella/               solar system cover screen and its asteroid lookup
   activation/              one download, one phone: the code in the APK, the receipt, the proof when pairing
   pairing/                 signed QR invite format, pair codes and requests
   data/                    vault, session, encrypted message store, unlock throttle
   chat/  transport/        messenger, wire format, Tor onion transport, peer auth
   call/  location/  map/   voice calls, location sharing, map tiles
   together/                moods, letters, shared notes, insights
-  pet/                     Mochi: state, 2D art and motion engine, AI brain bridge (llama.cpp), lines, memory
+  pet/                     Mochi: state, 2D art and motion engine, AI brain (LFM models in LiteRT-LM, or llama.cpp), lines, memory
   pet3d/                   Mochi in 3D: Filament stage, actor (clips + live acting), spring physics
   ui/                      every screen; Mochi's screen, 3D view and touch handling
 app/src/debug/             Bunny lab: every pet move, mood, touch and physics setting, plus timing tests
 app/src/test/kotlin/       JVM unit tests
-tools/                     preview renders, phone test scripts, pushing the pet's model
+tools/                     phone test scripts, pushing the pet's model
 ```
-
-</details>
-
-<details>
-<summary><b>The welcome animation</b></summary>
-
-<br>
-
-The first unlock after the app starts plays a full-screen ASCII animation once, the app's name (`space_name` in `strings.xml`) forms over it, and the chat opens by itself. A tap skips ahead.
-
-- **Default:** a pair of eyes in a calm `%` field that open, look around, blink and settle on you, generated on the phone for its exact screen (`intro/DefaultWelcome.kt`). No real person's video is bundled.
-- **Your own video:** picked during setup or later in Settings through the system photo picker (no storage permission). The first 4 seconds are decoded on the phone, shown whole and unzoomed with the rest of the page filled by the video's own background, previewed with a rotate option, and saved. Only the ASCII frames are kept, sealed with a non-exportable Keystore key; the video itself is never copied.
-
-To preview the default on a laptop: `.\gradlew.bat :app:testDebugUnitTest --tests '*DefaultWelcomeTest*'`, then `python tools/render_preview.py app/build/welcome-preview` (needs `pygame`).
 
 </details>
 
@@ -172,19 +158,19 @@ To preview the default on a laptop: `.\gradlew.bat :app:testDebugUnitTest --test
 | Pairing | One partner only, QR code, safety-number check | |
 | Shared space | Moods, letters, notes, streaks, the shared pet | Calendar and dates |
 | Location | Started by the owner, always ends, visible indicator, SOS | |
-| Calls | Voice, direct or over Tor | Video |
+| Calls | Voice and video, direct or over Tor | Testing on more phones |
 | Mochi | 2D and 3D, physics, moods, on-device AI voice with fallback lines | Battery and daily use checks on more phones |
-| Insights | Word lists | A small Tamil, English and Tanglish model on the phone, only if both agree |
+| Insights | Word lists | A small English model on the phone, only if both agree |
 | Security | | An audit from outside, before calling any of it secure |
 
 ## Credits
 
 | | |
 | --- | --- |
-| **Author** | [Mithun Kumar](https://github.com/Mithunjagan) |
-| **Contributor** | [Haripriyan R](https://github.com/haripriyanr) |
 | **Publisher** | [SYNDRIX](https://www.syndrix.tech) |
 
 ## Licence
 
 [GNU AGPL v3](LICENSE), as inherited from Crypto Pigeon. You may read, change and share the code under the same licence.
+
+The app's legal pages, also shown under Settings, About: [privacy](app/src/main/assets/legal/privacy.md), [terms](app/src/main/assets/legal/terms.md) and [licences](app/src/main/assets/legal/licences.md) of everything it is built with.

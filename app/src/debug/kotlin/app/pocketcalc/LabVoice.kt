@@ -40,6 +40,8 @@ internal class LabVoice(private val context: Context) {
         private set
     private var talk: PetTalk? = null
     private val rules = RuleBrain()
+    /** Words shown as they're written (PetScreen does this); off, the whole line must come within the 7 s. */
+    var live = false
 
     private val state = PetState(
         name = "Mochi", species = Species.BUNNY, bornAt = System.currentTimeMillis() - 20 * 86_400_000L, hunger = 40,
@@ -62,10 +64,13 @@ internal class LabVoice(private val context: Context) {
         mochi3d.play(now.anim, motion)
         val heard = Heard(cue.id, by.id, System.currentTimeMillis(), state, Names("Sunny", "Kiwi"), "both")
         val turn = voice.next()
-        val spoken = withContext(voice.dispatcher) { voice.line(heard, null, turn) }
-        val ms = SystemClock.elapsedRealtime() - started
+        var firstWords = -1L
+        val onWords: ((String) -> Unit)? = if (live) { _ -> if (firstWords < 0) firstWords = SystemClock.elapsedRealtime() - started } else null
+        val spoken = withContext(voice.dispatcher) { voice.line(heard, null, turn, onWords) }
+        val whole = SystemClock.elapsedRealtime() - started
+        val ms = if (firstWords >= 0) firstWords else whole
         info = "${cue.id}: ${spoken.source.name.lowercase()} line after $ms ms (brain ${if (PetModelHost.loaded) "loaded" else "not loaded"})"
-        Log.i(TAG, "first words after $ms ms, ${spoken.source.name.lowercase()}, brain loaded ${PetModelHost.loaded}")
+        Log.i(TAG, "first words after $ms ms, ${spoken.source.name.lowercase()}, brain loaded ${PetModelHost.loaded}" + if (live) ", whole line after $whole ms, live" else "")
         val reply = spoken.reply
         if (reply != null) {
             said = if (reply.emote.isEmpty()) reply.say else "${reply.say} ${reply.emote}"

@@ -78,6 +78,8 @@ class BunnyLabActivity : ComponentActivity() {
         // A 3D run asked for from adb: see Mochi3DTest.kt.
         // --ez voice true: the 10-reply voice test runs as soon as the brain is loaded (results in logcat, MochiVoice).
         val voiceTest = intent.getBooleanExtra("voice", false)
+        // --ez live true: the voice test shows her words as they are written, as her screen does (first words, then the whole line).
+        val liveWords = intent.getBooleanExtra("live", false)
         // --ei soak 600: for that many seconds, logs the 3D numbers once a minute (logcat, MochiSoak; numbers only).
         val soak = intent.getIntExtra("soak", 0)
         val batteryTest = intent.getBooleanExtra("battery", false)
@@ -86,7 +88,7 @@ class BunnyLabActivity : ComponentActivity() {
         val run = if (intent.getStringExtra("run") == "mochi3d") {
             Mochi3DRun(intent.getBooleanExtra("brain", false), intent.getBooleanExtra("talk", false), intent.getIntExtra("seconds", 60), auto = true, intent.getIntExtra("maxfps", 60))
         } else null
-        setContent { BunnyLab(run, voiceTest, soak, batteryTest) }
+        setContent { BunnyLab(run, voiceTest, soak, batteryTest, liveWords) }
     }
 }
 
@@ -95,7 +97,7 @@ private val Panel = Color(0xFF241B33)
 private val Ink = Color(0xFFF7F0FB)
 
 @Composable
-private fun BunnyLab(mochi3dRun: Mochi3DRun? = null, voiceTest: Boolean = false, soakSeconds: Int = 0, batteryTest: Boolean = false) {
+private fun BunnyLab(mochi3dRun: Mochi3DRun? = null, voiceTest: Boolean = false, soakSeconds: Int = 0, batteryTest: Boolean = false, liveWords: Boolean = false) {
     // The speed test takes the whole screen, and the bunny's frame loop stops while it runs, so it doesn't skew the timing.
     var speedTest by remember { mutableStateOf(false) }
     if (speedTest) {
@@ -161,6 +163,7 @@ private fun BunnyLab(mochi3dRun: Mochi3DRun? = null, voiceTest: Boolean = false,
         if (!voiceTest) return@LaunchedEffect
         val t = SystemClock.elapsedRealtime()
         while (!app.pocketcalc.pet.PetModelHost.loaded && SystemClock.elapsedRealtime() - t < 90_000) kotlinx.coroutines.delay(200)
+        voice.live = liveWords
         voice.ten(motion, mochi3d)
     }
     // Moves at a quarter speed, to look at them closely.

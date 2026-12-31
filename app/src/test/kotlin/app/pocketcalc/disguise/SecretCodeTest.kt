@@ -12,6 +12,7 @@ class SecretCodeTest {
         var value: ByteArray? = null
         override fun read() = value
         override fun write(digest: ByteArray) { value = digest }
+        override fun clear() { value = null }
     }
 
     private fun hmac(key: ByteArray): (ByteArray) -> ByteArray = { message ->
@@ -43,6 +44,8 @@ class SecretCodeTest {
 
     @Test
     fun rejectsCodesThatAreTooShortLongOrNotDigits() {
+        // The start code still opens for anyone who chose it before, but can't be chosen now.
+        assertTrue(SecretCode.isValid(SecretCode.START) && !SecretCode.canChoose(SecretCode.START) && SecretCode.canChoose("482913"))
         assertFalse(SecretCode.isValid("12345"))
         assertFalse(SecretCode.isValid("1234567890123"))
         assertFalse(SecretCode.isValid("12a456"))

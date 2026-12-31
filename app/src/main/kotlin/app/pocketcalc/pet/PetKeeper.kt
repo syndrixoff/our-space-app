@@ -17,6 +17,8 @@ interface PetVault {
  * lock (Session.pet). Nothing here touches a file or a log. Safe to call from any thread, one call at a time.
  */
 class PetKeeper(private val vault: PetVault, zone: ZoneId = ZoneId.systemDefault()) {
+    // Preserve the cooldown across screen visits only for this unlocked vault.
+    val chatWatch = ChatWatch()
     // A vault that can't be read throws right here, rather than starting empty and wiping the memory on the next save.
     private val memory = PetMemory(object : PetMemory.Store {
         override fun load() = vault.read(MEMORY)
@@ -51,16 +53,25 @@ class PetKeeper(private val vault: PetVault, zone: ZoneId = ZoneId.systemDefault
         @Synchronized set(value) = if (value) vault.write(VIEW_3D, "1") else vault.delete(VIEW_3D)
 
     /**
-     * Whether she notices the chat's mood (ChatMood): on unless turned off. Only the one word reaches her brain, never
-     * your messages. A choice, kept by "Forget everything".
+     * Only an explicit local opt-in enables analysis. Old versions encoded both default and on by
+     * deleting the key, so those installations must choose again. An explicit off remains off.
      */
     var noticesChat: Boolean
-        @Synchronized get() = vault.read(NOTICES_CHAT) != "0"
-        @Synchronized set(value) = if (value) vault.delete(NOTICES_CHAT) else vault.write(NOTICES_CHAT, "0")
+        @Synchronized get() = vault.read(NOTICES_CHAT) == "1"
+        @Synchronized set(value) {
+            if (!value) chatWatch.clear()
+            vault.write(NOTICES_CHAT, if (value) "1" else "0")
+        }
+
+    /** Mochi may read the chat, listen to voice messages and look at photos in it: only after both partners agreed. Off until then. */
+    var readsChat: Boolean
+        @Synchronized get() = vault.read(READS_CHAT) == "1"
+        @Synchronized set(value) = vault.write(READS_CHAT, if (value) "1" else "0")
 
     /** "Forget everything": what she learned about you, the words you taught her, your ratings and your nicknames. */
     @Synchronized
     fun forgetEverything() {
+        chatWatch.clear()
         memory.wipe()
         for (key in listOf(RATINGS, NICK_YOU, NICK_PARTNER)) vault.delete(key)
     }
@@ -75,8 +86,9 @@ class PetKeeper(private val vault: PetVault, zone: ZoneId = ZoneId.systemDefault
         const val NICK_PARTNER = "pet_nick_partner"
         const val VIEW_3D = "pet_view_3d"
         const val NOTICES_CHAT = "pet_notices_chat"
+        const val READS_CHAT = "pet_reads_chat"
         /** Every key the pet writes. */
-        val KEYS = setOf(MEMORY, RATINGS, NICK_YOU, NICK_PARTNER, VIEW_3D, NOTICES_CHAT)
+        val KEYS = setOf(MEMORY, RATINGS, NICK_YOU, NICK_PARTNER, VIEW_3D, NOTICES_CHAT, READS_CHAT)
 
         /** Trimmed, no control characters, at most 20 characters; blank means none. */
         fun nickname(text: String?): String? = PetLogic.cleanName(text)

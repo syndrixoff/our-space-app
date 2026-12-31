@@ -1,5 +1,13 @@
 package app.pocketcalc.chat
 
+import app.pocketcalc.together.DailyQuestion
+import app.pocketcalc.together.Kinds
+import app.pocketcalc.together.LookBack
+import app.pocketcalc.together.Moment
+import app.pocketcalc.together.OnThisDay
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import app.pocketcalc.location.SosSms
 import android.content.ContentValues
 import android.content.Context
@@ -87,7 +95,7 @@ data class ChatStatus(
  *  - Sending is refused until the safety number has been confirmed, and blocked again if the
  *    partner's identity key ever changes.
  */
-private data class Outgoing(val envelopeId: String, val messageId: String?, val createdAt: Long, val vanishing: VanishRoom.Waiting? = null)
+private data class Outgoing(val envelopeId: String, val messageId: String?, val createdAt: Long, val vanishing: VanishRoom.Waiting? = null, val later: Boolean = false)
 
 class Messenger(private val context: Context, store: MessageStore) : TorTransport.Host {
     private val db = store.db
@@ -155,9 +163,15 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
     private val _partnerPet = MutableSharedFlow<PetEvent>(extraBufferCapacity = 16)
     /** The partner's care for the pet as it arrives, so the pet can react live while you're both looking. */
     val partnerPet: SharedFlow<PetEvent> = _partnerPet
+    // Post-commit care notifications only. No message contents or pet memory cross the wire here.
+    @Volatile var onStoredCare: ((PetEvent) -> Unit)? = null
+    private val _petMessage = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val petMessage: SharedFlow<Unit> = _petMessage
 
     // Pairing with one scan (PairRequest): a request that arrived while the Pair screen was open, and our own waiting.
     @Volatile private var openToRequests = false
+    // The owner lets requests in without the Pair screen ([takesRequests]); null until it has been looked up.
+    @Volatile private var takes: Boolean? = null
     @Volatile private var asking: Invite? = null
     @Volatile private var askingName: String? = null
     /** Someone who scanned this phone's code, asking to pair: by the name they sent (null if they sent none). */
@@ -330,6 +344,7 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
         } finally {
             db.endTransaction()
         }
+        onStoredCare?.invoke(event)
         _pet.value = _pet.value + 1
         flushSoon(0)
         return event
@@ -378,6 +393,12 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
     @Volatile private var offering: Pair<String, String>? = null
 
     /** Rings the partner. Only the newest call signal waits in the outbox: an old one is never worth delivering. */
+    /** Calls you both agreed to record. */
+    val recordings = app.pocketcalc.data.Recordings(db) { payload ->
+        partner()?.takeIf { it.verified && !it.identityChanged }?.let { enqueue(it, payload, null) }
+        flushSoon(0)
+    }
+
     fun sendCallOffer(id: String, key: ByteArray) {
         // Known before the flush that replaceSlot starts can deliver it.
         val envelopeId = UUID.randomUUID().toString()
@@ -461,12 +482,12 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
     }
 
     /**
-     * Direct calls: voice straight between the phones when the networks allow it (fast; the partner's phone learns this
-     * phone's address), else over Tor. On unless turned off. Kept in the vault.
+     * Direct calls: straight between the phones when both of you allow it and the networks do too (fast; the partner's
+     * phone learns this phone's address), else over Tor. On unless turned off (owner's decision). Kept in the vault.
      */
     fun directCalls(): Boolean = meta(DIRECT_CALLS) != "0"
 
-    fun setDirectCalls(on: Boolean) = setMeta(DIRECT_CALLS, if (on) null else "0")
+    fun setDirectCalls(on: Boolean) = setMeta(DIRECT_CALLS, if (on) "1" else "0")
 
     /** Your partner's number for an SOS by SMS when Tor is slow; null if none. Kept in the vault. */
     fun sosNumber(): String? = meta(SOS_NUMBER)
@@ -589,6 +610,10 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
     /** HTTPS GET of a big public file through Tor, streamed from byte [from] on (the pet's brain). */
     fun get(host: String, path: String, userAgent: String, from: Long): TorTransport.Reply =
         (tor ?: throw java.io.IOException("tor not running")).get(host, path, userAgent, "application/octet-stream", from)
+
+    /** A public web page through Tor, for what a link leads to ([LinkPreview]). */
+    fun page(host: String, path: String, agent: String): TorTransport.Reply =
+        (tor ?: throw java.io.IOException("tor not running")).get(host, path, agent, "text/html")
 
     fun close() {
         closed = true
@@ -765,11 +790,25 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
     fun openForPairing(open: Boolean) {
         openToRequests = open
         _pairNotice.value = null
-        if (!open) {
-            asking = null
-            askingName = null
-            _pairingAsk.value = null
-        }
+        if (!open && !takesRequests()) dropRequest()
+    }
+
+    /**
+     * Whether a phone that has this phone's code may ask to pair while the Pair screen is closed. Off unless turned on.
+     * The request waits in memory only, and nothing is stored until it's accepted.
+     */
+    fun takesRequests(): Boolean = takes ?: (meta(TAKES_REQUESTS) == "1").also { takes = it }
+
+    fun setTakesRequests(on: Boolean) {
+        setMeta(TAKES_REQUESTS, if (on) "1" else null)
+        takes = on
+        if (!on && !openToRequests) dropRequest()
+    }
+
+    private fun dropRequest() {
+        asking = null
+        askingName = null
+        _pairingAsk.value = null
     }
 
     /**
@@ -912,7 +951,7 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
         }
     }
 
-    override fun openToPairing(): Boolean = openToRequests && partner() == null
+    override fun openToPairing(): Boolean = (openToRequests || takesRequests()) && partner() == null
 
     override fun pairingKey(sender: String, body: ByteArray): ByteArray? =
         if (openToPairing()) PairRequest.parse(body, sender, identity.deviceId)?.deviceAuthKey else null
@@ -934,7 +973,7 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
             val mine = myInviteBytes()
             return PairRequest.answer(true, myName(), mine, mine?.let { myProof(it, partner.deviceId) })
         }
-        if (!openToRequests) return null
+        if (!openToPairing()) return null
         val invite = PairRequest.parse(body, sender, identity.deviceId) ?: return null
         // One at a time: a second phone can't slip in over the first.
         val waiting = asking
@@ -949,6 +988,7 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
         asking = invite
         askingName = PairRequest.nameIn(body)
         _pairingAsk.value = PairAsk(askingName)
+        if (waiting == null && !openToRequests) onReceived?.invoke()
         return PairRequest.waiting(mine, myName(), myProof(mine, invite.deviceId))
     }
 
@@ -998,8 +1038,9 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
 
     // Sending
 
+    /** Returns the message's id. */
     @Synchronized
-    fun send(text: String, replyTo: String? = null) {
+    fun send(text: String, replyTo: String? = null): String {
         val partner = partner()
         require(partner != null && partner.verified && !partner.identityChanged) { "Confirm the safety number first." }
         require(text.isNotBlank()) { "empty message" }
@@ -1024,6 +1065,7 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
         }
         changed()
         flushSoon(0)
+        return id
     }
 
     /**
@@ -1135,6 +1177,36 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
         arrayOf(from.toString(), to.toString()),
     ).use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) } }
 
+    /** The same day in an earlier year, or months ago, if there was something kind in it ([OnThisDay]). Slow: off the main thread. */
+    fun lookBack(today: LocalDate, zone: ZoneId): LookBack? {
+        val first = db.rawQuery("SELECT MIN(sent_at) FROM messages WHERE sent_at > 0", arrayOf<String>()).use { if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else return null }
+        val answers = sharedItems(Kinds.ANSWER)
+        for ((ago, day) in OnThisDay.days(today, Instant.ofEpochMilli(first).atZone(zone).toLocalDate())) {
+            val from = day.atStartOfDay(zone).toInstant().toEpochMilli()
+            val to = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+            val moments = db.rawQuery(
+                "SELECT sent_at, from_me, kind, uid, substr(body, 1, 400) FROM messages WHERE sent_at >= ? AND sent_at < ? AND media = 0 " +
+                    "AND (kind IS NULL OR kind = 'photo') ORDER BY sent_at LIMIT 2000",
+                arrayOf(from.toString(), to.toString()),
+            ).use { c ->
+                buildList {
+                    while (c.moveToNext()) {
+                        val photo = if (c.isNull(2)) null else c.getString(3) ?: continue
+                        add(Moment(c.getLong(0), c.getInt(1) == 1, if (photo == null) c.getString(4) else null, photo))
+                    }
+                }
+            }
+            val then = answers.filter { it.data.optString("day") == day.toString() }
+            val mine = then.lastOrNull { it.byMe }
+            val theirs = then.lastOrNull { !it.byMe }
+            val question = mine?.data?.optInt("q", -1)?.let(DailyQuestion::question)
+            // As on the day itself: neither is shown alone.
+            val answered = if (question != null && mine != null && theirs != null) Triple(question, mine.data.optString("text"), theirs.data.optString("text")) else null
+            OnThisDay.of(ago, day, moments, answered)?.let { return it }
+        }
+        return null
+    }
+
     /** Every photo either of you sent, newest first: the shared album. */
     fun photos(): List<PhotoRef> = db.rawQuery(
         "SELECT uid, sent_at, from_me FROM messages WHERE kind = 'photo' ORDER BY sent_at DESC", arrayOf<String>(),
@@ -1144,6 +1216,7 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
     private fun storeMedia(id: String, at: Long, fromMe: Boolean, attachment: Attachment, status: String) {
         db.insertWithOnConflict("messages", null, ContentValues().apply {
             put("sent_at", at)
+            if (!fromMe) put("received_at", System.currentTimeMillis())
             put("from_me", if (fromMe) 1 else 0)
             put("body", if (attachment.kind == "voice") VOICE_TEXT else PHOTO_TEXT)
             put("media", 0)
@@ -1171,6 +1244,7 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
             put("message_uid", messageId)
             put("ciphertext", ciphertext)
             put("created_at", System.currentTimeMillis())
+            put("later", if (payload is WirePayload.CallTrack) 1 else 0)
         })
     }
 
@@ -1251,16 +1325,16 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
 
     /**
      * Whose turn it is, leaving out [skip]: first in, first out (rowid: a message and its photo can share a
-     * millisecond), an SOS before all (OutboxOrder).
+     * millisecond), an SOS before all (OutboxOrder), and recorded calls after everything else.
      */
     private fun nextWaiting(skip: Set<String>): Outgoing? {
-        val oldestFirst = db.rawQuery("SELECT envelope_id, message_uid, created_at FROM outbox ORDER BY created_at, rowid", arrayOf<String>())
-            .use { c -> buildList { while (c.moveToNext()) add(Outgoing(c.getString(0), c.getString(1), c.getLong(2))) } }
+        val oldestFirst = db.rawQuery("SELECT envelope_id, message_uid, created_at, later FROM outbox ORDER BY created_at, rowid", arrayOf<String>())
+            .use { c -> buildList { while (c.moveToNext()) add(Outgoing(c.getString(0), c.getString(1), c.getLong(2), later = c.getInt(3) == 1)) } }
         val sos = db.rawQuery("SELECT uid FROM messages WHERE uid IN (SELECT message_uid FROM outbox) AND from_me = 1 AND body = ?", arrayOf(SOS_TEXT))
             .use { c -> buildSet { while (c.moveToNext()) add(c.getString(0)) } }
         // Disappearing ones wait in memory, in the same line.
         val all = oldestFirst + vanish.line().map { Outgoing(it.envelopeId, it.messageId, it.createdAt, it) }
-        return outboxOrder.line(all.sortedBy { it.createdAt }, { it.envelopeId }) { it.messageId in sos }.firstOrNull { it.envelopeId !in skip }
+        return outboxOrder.line(all.sortedWith(compareBy({ it.later }, { it.createdAt })), { it.envelopeId }) { it.messageId in sos }.firstOrNull { it.envelopeId !in skip }
     }
 
     // Receiving
@@ -1293,6 +1367,7 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
         var sharedChanged = false
         var touched = false
         var vanishing: WirePayload? = null
+        var refused: Exception? = null
         db.beginTransaction()
         try {
             val seen = db.rawQuery("SELECT 1 FROM seen_envelopes WHERE envelope_id = ?", arrayOf(envelopeId)).use { it.moveToFirst() }
@@ -1302,6 +1377,7 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
                     is WirePayload.Text -> {
                         db.insertWithOnConflict("messages", null, ContentValues().apply {
                             put("sent_at", payload.sentAt) // the partner's original send time
+                            put("received_at", System.currentTimeMillis())
                             put("from_me", 0)
                             put("body", payload.body)
                             put("media", 0)
@@ -1334,6 +1410,7 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
                     is WirePayload.Sos -> {
                         db.insertWithOnConflict("messages", null, ContentValues().apply {
                             put("sent_at", payload.at)
+                            put("received_at", System.currentTimeMillis())
                             put("from_me", 0)
                             put("body", SOS_TEXT)
                             put("media", 0)
@@ -1372,6 +1449,10 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
                     is WirePayload.CallEnd -> call = CallSignal.End(payload.id, payload.reason)
                     // Never stored: into memory once the envelope counts as received.
                     is WirePayload.Vanish, is WirePayload.VanishRead -> vanishing = payload
+                    is WirePayload.CallTrack -> recordings.received(payload)
+                    // Words that can't be read are dropped, not a reason to hold up everything behind them.
+                    is WirePayload.CallWords -> runCatching { recordings.received(payload) }
+                    is WirePayload.CallForget -> recordings.forget(payload.of)
                     is WirePayload.Unknown -> Unit
                     is WirePayload.Delivered ->
                         db.execSQL("UPDATE messages SET status = 'delivered' WHERE uid = ? AND from_me = 1", arrayOf<Any>(payload.id))
@@ -1381,9 +1462,16 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
             db.setTransactionSuccessful()
         } catch (undecryptable: Exception) {
             // Not acknowledged: nothing was stored, and a changed identity stays blocked.
-            return null
+            refused = undecryptable
         } finally {
             db.endTransaction()
+        }
+        refused?.let { why ->
+            if (Protocol.isChangedIdentity(why)) {
+                signal.markChanged()
+                changed()
+            }
+            return null
         }
         when (val payload = vanishing) {
             is WirePayload.Vanish -> {
@@ -1398,9 +1486,13 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
             else -> Unit
         }
         changed()
-        if (receivedText) onReceived?.invoke()
+        if (receivedText) {
+            onReceived?.invoke()
+            _petMessage.tryEmit(Unit)
+        }
         if (placeChanged) _places.value = _places.value + 1
         petEvent?.let {
+            onStoredCare?.invoke(it)
             _pet.value = _pet.value + 1
             _partnerPet.tryEmit(it)
         }
@@ -1489,6 +1581,7 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
         private const val SOS_SMS_AFTER_MS = 15_000L
         private const val SOS_NUMBER = "sos_sms_number"
         private const val DIRECT_CALLS = "direct_calls"
+        private const val TAKES_REQUESTS = "takes_requests"
         private const val EMERGENCY = "112"
         /** After an SOS, the location stays shared for an hour. */
         const val SOS_SHARE_MS = 60 * 60_000L

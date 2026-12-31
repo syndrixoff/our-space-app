@@ -21,3 +21,12 @@
     public static int wtf(...);
     public static int println(...);
 }
+
+# LiteRT-LM's native code finds its Kotlin classes and callbacks by name.
+-keep class com.google.ai.edge.litertlm.** { *; }
+
+# The speech library: native code finds its classes by name, and the usage reporting left out of the app is still named in it.
+-keep class com.google.mediapipe.tasks.audio.** { *; }
+-dontwarn com.google.android.datatransport.**
+-dontwarn com.google.mediapipe.**
+-dontwarn com.google.auto.value.**

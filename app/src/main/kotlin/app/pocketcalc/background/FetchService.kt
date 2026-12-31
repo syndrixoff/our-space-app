@@ -14,7 +14,7 @@ import app.pocketcalc.pet.BrainDownload
 import app.pocketcalc.pet.Why
 
 /**
- * Keeps a big download going when its screen is left: the pet's brain (BrainDownload does the work). A data-sync
+ * Keeps a big download going when its screen is left: Mochi's models (BrainDownload does the work). A data-sync
  * foreground service, as Android 14 requires for one, with a notification in disguise ("Syncing", nothing else).
  * Not sticky: it needs the vault unlocked (the bytes come through Tor), so after the app ends it carries on the next
  * time her screen opens, from where it stopped.
@@ -36,7 +36,7 @@ class FetchService : Service() {
             }
         }.isSuccess
         if (!started) {
-            if (worker?.isAlive != true) BrainDownload.couldntStart()
+            if (worker?.isAlive != true) BrainDownload.couldntStart(this)
             stopSelf()
             return START_NOT_STICKY
         }

@@ -1,5 +1,6 @@
 package app.pocketcalc.ui
 
+import app.pocketcalc.ui.theme.Placeholder
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.RepeatMode
@@ -28,7 +29,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -131,7 +131,7 @@ internal fun VoiceContent(uid: String, mine: Boolean) {
     val progress = playing?.takeIf { it.uid == uid }?.progress
     val shown by animateFloatAsState(progress ?: 0f, tween(120), label = "progress")
     val line = if (mine) Palette.Ink else Palette.Text
-    val filled = if (mine) Palette.Ink else Palette.Rose
+    val filled = if (mine) Palette.Ink else Palette.RoseText
     val bars = remember(attachment?.wave) { Waveform.decode(attachment?.wave.orEmpty()) }
     val ink = rememberInk()
     val moves = rememberMoves()
@@ -147,7 +147,7 @@ internal fun VoiceContent(uid: String, mine: Boolean) {
                 .inkShape(if (mine) Palette.Ink else Palette.Mint, if (mine) Palette.Ink else InkCream, ink, 22.dp, seed = 31),
         ) {
             if (attachment == null) {
-                CircularProgressIndicator(color = if (mine) Palette.Rose else Palette.TealInk, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                Placeholder(Modifier.size(20.dp), CircleShape)
             } else {
                 InkIcon(
                     if (progress != null) InkIcons.Pause else InkIcons.Play,
@@ -159,7 +159,7 @@ internal fun VoiceContent(uid: String, mine: Boolean) {
                 )
             }
         }
-        Spacer(Modifier.width(11.dp))
+        Spacer(Modifier.width(12.dp))
         Canvas(Modifier.weight(1f).height(28.dp)) {
             val stroke = 3.dp.toPx()
             val step = size.width / bars.size
@@ -174,7 +174,7 @@ internal fun VoiceContent(uid: String, mine: Boolean) {
                 )
             }
         }
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(12.dp))
         val ms = attachment?.durationMs ?: 0L
         val left = if (progress != null) (ms * (1 - progress)).toLong() else ms
         Text(clock(left), color = line, fontSize = 19.sp, fontFamily = Hand)
@@ -197,7 +197,7 @@ internal fun PhotoContent(uid: String, maxWidth: androidx.compose.ui.unit.Dp, on
             .background(Palette.PlumHigh),
     ) {
         if (image == null) {
-            CircularProgressIndicator(color = Palette.Rose, strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
+            Placeholder(Modifier.fillMaxSize())
         } else {
             Image(image, "Photo", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         }
@@ -241,7 +241,10 @@ internal fun PhotoViewer(uid: String, onClose: () -> Unit) {
     FullScreenDialog(onDismiss = onClose) {
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             if (image == null) {
-                CircularProgressIndicator(color = Palette.Rose, modifier = Modifier.align(Alignment.Center))
+                Placeholder(
+                    Modifier.align(Alignment.Center).fillMaxWidth()
+                        .aspectRatio(attachment?.let { Photos.aspect(it.width, it.height) } ?: 1f),
+                )
             } else {
                 Image(
                     image, "Photo",
@@ -279,10 +282,10 @@ internal fun PhotoViewer(uid: String, onClose: () -> Unit) {
                     modifier = Modifier
                         .safeDrawingPadding()
                         .align(Alignment.BottomCenter)
-                        .padding(bottom = 28.dp)
+                        .padding(bottom = 32.dp)
                         .clip(RoundedCornerShape(20.dp))
                         .background(Palette.PlumHigh)
-                        .padding(horizontal = 18.dp, vertical = 10.dp),
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
                 )
             }
         }
@@ -368,13 +371,13 @@ internal fun RecordingBar(recorder: VoiceRecorder, onCancel: () -> Unit, onSend:
     val sendInk = rememberInk()
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 14.dp),
+        modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 16.dp),
     ) {
         RoundIcon(AppIcons.Trash, "Discard", size = 48.dp, tint = Palette.Danger, onClick = onCancel)
-        Spacer(Modifier.width(9.dp))
+        Spacer(Modifier.width(8.dp))
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier
                 .weight(1f)
                 .height(48.dp)
@@ -395,7 +398,7 @@ internal fun RecordingBar(recorder: VoiceRecorder, onCancel: () -> Unit, onSend:
                 }
             }
         }
-        Spacer(Modifier.width(9.dp))
+        Spacer(Modifier.width(8.dp))
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier.size(48.dp).press(ink = sendInk, onClick = onSend).inkShape(Palette.Rose, InkCream, sendInk, 24.dp, seed = 42),

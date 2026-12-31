@@ -1,5 +1,9 @@
 package app.pocketcalc.ui
 
+import app.pocketcalc.ui.theme.PAGE_WAIT_MS
+import app.pocketcalc.ui.theme.PlaceholderChat
+import app.pocketcalc.ui.theme.rise
+import androidx.compose.animation.core.EaseOut
 import android.app.Activity
 import android.net.Uri
 import android.os.SystemClock
@@ -53,7 +57,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
+import androidx.compose.ui.text.style.LineBreak
+import app.pocketcalc.ui.theme.SnugText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -110,8 +117,16 @@ import androidx.compose.ui.unit.sp
 import app.pocketcalc.background.Alerts
 import app.pocketcalc.background.DeliveryService
 import app.pocketcalc.chat.Attachment
+import app.pocketcalc.chat.Arrival
 import app.pocketcalc.chat.ChatStatus
+import app.pocketcalc.chat.ChatOptions
+import app.pocketcalc.chat.LinkPreview
 import app.pocketcalc.chat.Messenger
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.runtime.key
+import androidx.compose.runtime.rememberUpdatedState
 import app.pocketcalc.data.Session
 import app.pocketcalc.data.StoredMessage
 import app.pocketcalc.media.Photos
@@ -134,11 +149,13 @@ import app.pocketcalc.ui.theme.InkIcon
 import app.pocketcalc.ui.theme.InkIcons
 import app.pocketcalc.ui.theme.Key
 import app.pocketcalc.ui.theme.LocalCalm
+import app.pocketcalc.ui.theme.Looks
 import app.pocketcalc.ui.theme.Palette
 import app.pocketcalc.ui.theme.PrimaryButton
 import app.pocketcalc.ui.theme.Spot
 import app.pocketcalc.ui.theme.inkCard
 import app.pocketcalc.ui.theme.inkHeader
+import app.pocketcalc.ui.theme.penBubble
 import app.pocketcalc.ui.theme.inkShape
 import app.pocketcalc.ui.theme.moved
 import app.pocketcalc.ui.theme.press
@@ -238,6 +255,8 @@ fun ChatScreen(
     var replyingTo by remember { mutableStateOf<StoredMessage?>(null) }
     // Hearts on messages: for each message, whether you and your partner have hearted it.
     var reactions by remember { mutableStateOf(emptyMap<String, Pair<Boolean, Boolean>>()) }
+    // What the links in messages lead to, by message; true with one you sent.
+    var previews by remember { mutableStateOf(emptyMap<String, Pair<Boolean, LinkPreview>>()) }
     val zone = remember { ZoneId.systemDefault() }
     val fountain = rememberFountain()
     // Leaving the chat (or the app locking) mid-recording throws the recording away.
@@ -254,6 +273,7 @@ fun ChatScreen(
 
     // Oldest first. Starts with the newest page; older pages load as the user scrolls up.
     var messages by remember { mutableStateOf<List<StoredMessage>>(emptyList()) }
+    var loaded by remember { mutableStateOf(false) }
     var importedName by remember { mutableStateOf<String?>(null) }
     var reachedStart by remember { mutableStateOf(false) }
     // Which messages were here when the chat opened, and which came in since and haven't popped in yet.
@@ -294,11 +314,15 @@ fun ChatScreen(
                 }
             }
             messages = all
+            loaded = true
         }
     }
     LaunchedEffect(messenger) {
         val chat = messenger ?: return@LaunchedEffect
         chat.shared.collect {
+            previews = withContext(Dispatchers.IO) {
+                chat.sharedItems(Kinds.PREVIEW).mapNotNull { item -> LinkPreview.from(item.data)?.let { item.data.optString("of") to (item.byMe to it) } }.toMap()
+            }
             reactions = withContext(Dispatchers.IO) {
                 chat.sharedItems(Kinds.REACTION).groupBy { it.data.optString("of") }.mapValues { (_, items) ->
                     // The newest heart or un-heart from each of you counts.
@@ -490,6 +514,17 @@ fun ChatScreen(
         messages = older + messages
     }
 
+    // Voice messages in a row: when one ends, the very next message plays if it's a voice message from the same person.
+    LaunchedEffect(Unit) {
+        VoicePlayer.finished.collect { uid ->
+            if (!ChatOptions.playsOn || recorder != null) return@collect
+            val at = messages.indexOfLast { it.uid == uid }
+            val next = messages.getOrNull(at + 1)?.takeIf { at >= 0 && it.kind == "voice" && it.fromMe == messages[at].fromMe }?.uid ?: return@collect
+            val clip = withContext(Dispatchers.IO) { runCatching { messenger?.attachment(next) }.getOrNull() } ?: return@collect
+            if (VoicePlayer.playing.value == null) VoicePlayer.toggle(next, clip.data, clip.durationMs)
+        }
+    }
+
     val typing = status?.partnerTyping == true && status?.online == true
 
     if (choosingPhoto) {
@@ -560,14 +595,16 @@ fun ChatScreen(
             partnerSosAt?.let { SosBanner(onOpenMap) }
 
             Box(Modifier.fillMaxWidth().weight(1f)) {
-                if (messages.isEmpty()) {
+                if (messages.isEmpty() && !loaded) {
+                    PlaceholderChat()
+                } else if (messages.isEmpty()) {
                     EmptyChat(Modifier.fillMaxSize(), paired = status?.partner != null, onPair = { onPair(false) })
                 } else {
                     val maxBubble = LocalConfiguration.current.screenWidthDp.dp * 0.72f
                     LazyColumn(
                         state = listState,
                         reverseLayout = true,
-                        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 12.dp),
+                        contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 12.dp),
                         modifier = Modifier
                             .fillMaxSize()
                             .nestedScroll(jelly)
@@ -591,7 +628,7 @@ fun ChatScreen(
                                     val entrance = remember {
                                         when {
                                             arrived.remove(row.message.id) -> Entrance.POP
-                                            SystemClock.uptimeMillis() - openedAt < 900 && index < 14 -> Entrance.RISE
+                                            SystemClock.uptimeMillis() - openedAt < 2_000 && index < 14 -> Entrance.RISE
                                             else -> Entrance.NONE
                                         }
                                     }
@@ -601,6 +638,8 @@ fun ChatScreen(
                                         order = index,
                                         onOpenPhoto = { viewing = it },
                                         hearts = row.message.uid?.let { reactions[it] },
+                                        // Only from whoever wrote the message, and only for a link that's in it.
+                                        preview = row.message.uid?.let { previews[it] }?.takeIf { (byMe, seen) -> byMe == row.message.fromMe && seen.link in row.message.text }?.second,
                                         quoted = row.message.replyTo?.let { byUid[it] },
                                         fountain = fountain,
                                         onReply = { replyingTo = it },
@@ -627,7 +666,7 @@ fun ChatScreen(
                 // Scrolled up into history: a way back down, with how many new messages are waiting.
                 androidx.compose.animation.AnimatedVisibility(
                     visible = !atBottom && messages.isNotEmpty(),
-                    enter = scaleIn(spring(dampingRatio = 0.45f, stiffness = 420f)) + fadeIn(),
+                    enter = scaleIn(tween(260, easing = EaseOut)) + fadeIn(),
                     exit = scaleOut() + fadeOut(),
                     modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
                 ) {
@@ -641,7 +680,7 @@ fun ChatScreen(
                                 color = Palette.Ink,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                modifier = Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-4).dp).clip(CircleShape).background(Palette.Rose).padding(horizontal = 6.dp, vertical = 1.dp),
+                                modifier = Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-4).dp).clip(CircleShape).background(Palette.Rose).padding(horizontal = 8.dp, vertical = 1.dp),
                             )
                         }
                     }
@@ -663,7 +702,7 @@ fun ChatScreen(
                         .fillMaxWidth()
                         .padding(horizontal = 24.dp, vertical = 4.dp)
                         .inkCard(Palette.PlumHigh, InkCream, radius = 14f, seed = 71)
-                        .padding(10.dp),
+                        .padding(12.dp),
                 )
             }
             androidx.compose.animation.AnimatedVisibility(
@@ -699,8 +738,13 @@ fun ChatScreen(
                     messenger?.let { chat ->
                         chat.stoppedTyping()
                         scope.launch {
-                            withContext(Dispatchers.IO) { runCatching { chat.send(text, answering) } }
+                            val sent = withContext(Dispatchers.IO) { runCatching { chat.send(text, answering) }.getOrNull() }
                             listState.animateScrollToItem(0)
+                            // After the message has gone, so a slow website never holds it up.
+                            val link = if (sent != null && ChatOptions.previews) LinkPreview.linkIn(text) else null
+                            if (link != null) withContext(Dispatchers.IO) {
+                                runCatching { LinkPreview.fetch(link, chat)?.let { chat.share(Kinds.PREVIEW, it.json(of = sent!!)) } }
+                            }
                         }
                     }
                 },
@@ -718,8 +762,10 @@ private val magicPlayed = HashSet<String>()
 
 /** Messages from the same person, a few minutes apart, on the same day, run together as one group. */
 private fun together(earlier: StoredMessage, later: StoredMessage, zone: ZoneId): Boolean =
-    earlier.fromMe == later.fromMe && later.sentAt - earlier.sentAt < GROUP_MS &&
+    earlier.fromMe == later.fromMe && cameLate(earlier) == cameLate(later) && later.sentAt - earlier.sentAt < GROUP_MS &&
         Instant.ofEpochMilli(earlier.sentAt).atZone(zone).toLocalDate() == Instant.ofEpochMilli(later.sentAt).atZone(zone).toLocalDate()
+
+private fun cameLate(message: StoredMessage) = !message.fromMe && Arrival.late(message.sentAt, message.receivedAt)
 
 private fun subtitle(status: ChatStatus?): String {
     val partner = status?.partner
@@ -755,9 +801,10 @@ private fun Header(title: String, status: ChatStatus?, canCall: Boolean, onRenam
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier
             .fillMaxWidth()
+            .rise(0)
             .inkHeader(Palette.Hero, seed = 13)
             .statusBarsPadding()
-            .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 18.dp),
+            .padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 16.dp),
     ) {
         Column(Modifier.weight(1f).then(if (onRename != null) Modifier.clickable(onClick = onRename) else Modifier)) {
             Text(title, color = Palette.Text, fontSize = 42.sp, lineHeight = 40.sp, fontFamily = Hand, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -765,7 +812,7 @@ private fun Header(title: String, status: ChatStatus?, canCall: Boolean, onRenam
                 Text(
                     line,
                     color = when (line) {
-                        TYPING -> Palette.Rose
+                        TYPING -> Palette.RoseText
                         ONLINE -> Palette.MintText
                         else -> Palette.TextDim
                     },
@@ -783,8 +830,7 @@ private fun Header(title: String, status: ChatStatus?, canCall: Boolean, onRenam
             // The phone rings: a quick shake either way.
             InkButton(InkIcons.Phone, "Call", flourish = listOf(Key(), Key(turn = -22f), Key(turn = 22f), Key(turn = -18f), Key(turn = 18f), Key()), ms = 720, seed = 17, onClick = onCall)
         }
-        // The sliders flip over.
-        InkButton(InkIcons.Sliders, "Settings", flourish = listOf(Key(), Key(sx = -1f, sy = 1f), Key()), ms = 620, seed = 19, onClick = onSettings)
+        SettingsButton(onClick = onSettings)
     }
 }
 
@@ -804,6 +850,7 @@ private fun InkButton(
     fill: Color = Palette.PlumHigh,
     tint: Color = Palette.Text,
     enabled: Boolean = true,
+    edge: Color = InkCream,
     onClick: () -> Unit,
 ) {
     val ink = rememberInk()
@@ -820,9 +867,14 @@ private fun InkButton(
                 moves.play(flourish, ms)
                 onClick()
             }
-            .inkShape(fill, InkCream, ink, size / 2, seed),
+            .inkShape(fill, edge, ink, size / 2, seed),
     ) { InkIcon(icon, tint, ink, Modifier.moved(moves), size = size * 0.56f, width = 2.4f) }
 }
+
+/** Settings, in the same place on every tab: 12 dp from the top, 24 dp from the right. The gear turns by a tooth. */
+@Composable
+internal fun SettingsButton(modifier: Modifier = Modifier, fill: Color = Palette.PlumHigh, tint: Color = Palette.Text, edge: Color = InkCream, onClick: () -> Unit) =
+    InkButton(InkIcons.Gear, "Settings", flourish = listOf(Key(), Key(turn = 60f), Key(turn = 45f)), ms = 520, seed = 19, modifier = modifier, fill = fill, tint = tint, edge = edge, onClick = onClick)
 
 /** Something disappearing is waiting: that, and nothing about what it says. */
 @Composable
@@ -831,11 +883,11 @@ private fun VanishBanner(count: Int, onOpen: () -> Unit) {
         if (count == 1) "👻  A disappearing message is waiting" else "👻  $count disappearing messages are waiting",
         color = Palette.Ink, fontSize = 15.sp, fontWeight = FontWeight.Bold,
         modifier = Modifier
-            .padding(start = 20.dp, end = 20.dp, top = 10.dp)
+            .padding(start = 24.dp, end = 24.dp, top = 12.dp)
             .press(onClick = onOpen)
             .clip(RoundedCornerShape(16.dp))
             .background(Palette.Violet)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
     )
 }
 
@@ -855,18 +907,19 @@ private fun Banner(status: ChatStatus?, onPair: (safetyNumberOnly: Boolean) -> U
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 20.dp, end = 20.dp, top = 10.dp)
+            .rise(1)
+            .padding(start = 24.dp, end = 24.dp, top = 12.dp)
             .inkCard(Palette.PlumHigh, Palette.Rose, radius = 18f, seed = 23)
-            .padding(start = 16.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
+            .padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
     ) {
-        Icon(AppIcons.Lock, null, tint = Palette.Rose, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(10.dp))
+        Icon(AppIcons.Lock, null, tint = Palette.RoseText, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(12.dp))
         Text(text, color = Palette.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
-                .padding(start = 10.dp)
-                .height(42.dp)
+                .padding(start = 12.dp)
+                .height(44.dp)
                 .press(ink = ink) { onPair(safetyOnly) }
                 .inkShape(Palette.Rose, InkCream, ink, 21.dp, seed = 29)
                 .padding(horizontal = 16.dp),
@@ -885,14 +938,14 @@ private fun SosBanner(onOpenMap: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 20.dp, end = 20.dp, top = 10.dp)
+            .padding(start = 24.dp, end = 24.dp, top = 12.dp)
             .graphicsLayer { alpha = if (calm) 1f else pulse }
             .press(onClick = onOpenMap)
             .inkCard(Palette.Sos, InkCream, radius = 24f, seed = 37, width = 2f)
-            .padding(horizontal = 18.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
     ) {
         InkIcon(InkIcons.Pin, Color.White, null, size = 24.dp, width = 2.2f)
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(12.dp))
         Text("Your partner sent an SOS", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
         Text("See where", color = Color.White, fontSize = 22.sp, fontFamily = Hand)
     }
@@ -919,7 +972,7 @@ private fun EmptyChat(modifier: Modifier, paired: Boolean, onPair: () -> Unit) {
                 fontWeight = FontWeight.SemiBold,
                 textAlign = TextAlign.Center,
             )
-            if (!paired) PrimaryButton("Pair with your partner", onClick = onPair)
+            if (!paired) PrimaryButton("Pair", onClick = onPair)
         }
     }
 }
@@ -934,7 +987,7 @@ private fun DayHeader(date: LocalDate, modifier: Modifier) {
         date.year == today.year -> date.format(DateTimeFormatter.ofPattern("EEEE, d MMMM")).lowercase()
         else -> date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)).lowercase()
     }
-    Box(contentAlignment = Alignment.Center, modifier = modifier.fillMaxWidth().padding(top = 14.dp, bottom = 9.dp)) {
+    Box(contentAlignment = Alignment.Center, modifier = modifier.fillMaxWidth().padding(top = 16.dp, bottom = 8.dp)) {
         Text(label, color = Palette.TextDim, fontSize = 21.sp, lineHeight = 22.sp, fontFamily = Hand)
     }
 }
@@ -943,10 +996,10 @@ private fun DayHeader(date: LocalDate, modifier: Modifier) {
 @Composable
 private fun PetSticker(text: String, species: Species?, modifier: Modifier, onOpen: () -> Unit) {
     val moves = rememberMoves()
-    Box(modifier.fillMaxWidth().padding(top = 6.dp, bottom = 12.dp), contentAlignment = Alignment.Center) {
+    Box(modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp), contentAlignment = Alignment.Center) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier
                 .fillMaxWidth(0.88f)
                 .height(62.dp)
@@ -956,7 +1009,7 @@ private fun PetSticker(text: String, species: Species?, modifier: Modifier, onOp
                     onOpen()
                 }
                 .inkCard(Palette.Butter, InkCream, radius = 2f, seed = 43)
-                .padding(start = 12.dp, end = 14.dp),
+                .padding(start = 12.dp, end = 16.dp),
         ) {
             PetFigure(species, Modifier.size(46.dp, 52.dp))
             Text(text, color = StickerText, fontSize = 21.sp, lineHeight = 22.sp, fontFamily = Hand, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -996,6 +1049,7 @@ private fun Bubble(
     order: Int,
     onOpenPhoto: (String) -> Unit,
     hearts: Pair<Boolean, Boolean>?,
+    preview: LinkPreview?,
     onHeart: (String, Boolean) -> Unit,
     quoted: StoredMessage?,
     fountain: Fountain,
@@ -1010,15 +1064,15 @@ private fun Bubble(
     val kind = row.message.kind
     val uid = row.message.uid
     val iHearted = hearts?.first == true
-    val heartIn by animateFloatAsState(if (hearts != null) 1f else 0f, spring(dampingRatio = 0.4f, stiffness = 520f), label = "heart")
+    val heartIn by animateFloatAsState(if (hearts != null) 1f else 0f, tween(260, easing = EaseOut), label = "heart")
     val appear = remember { Animatable(if (entrance == Entrance.NONE || calm) 1f else 0f) }
     LaunchedEffect(Unit) {
         when (entrance) {
             Entrance.RISE -> {
-                delay(order * 35L)
-                appear.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = 230f))
+                delay(PAGE_WAIT_MS + (order + 1) * 30L)
+                appear.animateTo(1f, tween(200, easing = EaseOut))
             }
-            Entrance.POP -> appear.animateTo(1f, spring(dampingRatio = 0.42f, stiffness = 380f))
+            Entrance.POP -> appear.animateTo(1f, tween(300, easing = EaseOut))
             Entrance.NONE -> Unit
         }
     }
@@ -1034,7 +1088,7 @@ private fun Bubble(
                 val t = appear.value
                 alpha = t.coerceIn(0f, 1f)
                 if (entrance == Entrance.POP) {
-                    // Out of its corner: from 0.6 and a little turned, past full size, settling.
+                    // Out of its corner: from 0.6 and a little turned, to full size.
                     scaleX = 0.6f + 0.4f * t
                     scaleY = scaleX
                     rotationZ = -4f * (1f - t)
@@ -1063,9 +1117,8 @@ private fun Bubble(
                             onLongPress = { menu = true },
                         )
                     }
-                    .clip(shape)
-                    .background(if (mine) Palette.Rose else Palette.PlumHigh)
-                    .padding(horizontal = if (kind == "photo") 4.dp else 16.dp, vertical = if (kind == "photo") 4.dp else 9.dp),
+                    .penBubble(shape, if (mine) Palette.Rose else Palette.PlumHigh)
+                    .padding(horizontal = if (kind == "photo") 4.dp else 16.dp, vertical = if (kind == "photo") 4.dp else 8.dp),
             ) {
                 if (row.message.replyTo != null) Quote(quoted, mine) { row.message.replyTo?.let(onQuote) }
                 if (kind == "voice" && uid != null) {
@@ -1075,15 +1128,16 @@ private fun Bubble(
                 } else if (row.message.media) {
                     Text("📎 Media not imported", color = if (mine) Palette.Ink else Palette.TextDim, fontStyle = FontStyle.Italic, fontSize = 15.sp)
                 } else {
-                    Text(
+                    SnugText(
                         // *bold*, _italic_, ~strike~ and `mono`, as typed (ChatFormat).
                         ChatFormat.annotated(if (row.shortened) "${row.text}…" else row.text),
-                        color = if (mine) Palette.Ink else Palette.Text,
-                        fontSize = 17.sp,
-                        lineHeight = 23.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        LocalTextStyle.current.copy(
+                            color = if (mine) Palette.Ink else Palette.Text, fontSize = 17.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold,
+                            lineBreak = LineBreak.Simple,
+                        ),
                     )
-                    if (row.shortened) Text("Long message, shortened here", color = (if (mine) Palette.Ink else Palette.Text).copy(alpha = 0.6f), fontStyle = FontStyle.Italic, fontSize = 12.sp)
+                    if (preview != null) PreviewCard(preview, mine)
+                    if (row.shortened) Text("Long message, shortened here", color = (if (mine) Palette.Ink else Palette.Text).copy(alpha = 0.85f), fontStyle = FontStyle.Italic, fontSize = 12.sp)
                 }
             }
             if (hearts != null || heartIn > 0f) {
@@ -1143,14 +1197,30 @@ private fun Bubble(
                 fontSize = 13.sp,
                 lineHeight = 18.sp,
                 fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(top = 3.dp, start = 4.dp, end = 4.dp),
+                modifier = Modifier.padding(top = 4.dp, start = 4.dp, end = 4.dp),
             )
         }
     }
 }
 
+/** What a link leads to, under the message. In words only, and never opened from here: a browser would go around Tor. */
+@Composable
+private fun PreviewCard(preview: LinkPreview, mine: Boolean) {
+    val ink = if (mine) Palette.Ink else Palette.Text
+    Row(Modifier.padding(top = 8.dp).height(IntrinsicSize.Min)) {
+        Box(Modifier.width(3.dp).fillMaxHeight().background(if (mine) Palette.Ink else Palette.RoseText))
+        Column(Modifier.padding(start = 12.dp)) {
+            Text(preview.title, color = ink, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (preview.about.isNotEmpty()) Text(preview.about, color = ink, fontSize = 13.sp, lineHeight = 18.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(preview.site, color = ink.copy(alpha = 0.85f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
 /** Under the last of a run: the time, and for yours how far it got ("Seen 21:04"). */
-private fun stamp(row: ChatRow.Message): String = if (!row.message.fromMe) row.time else when (row.message.status) {
+private fun stamp(row: ChatRow.Message): String = if (!row.message.fromMe) {
+    if (cameLate(row.message)) "${row.time} · ${Arrival.note(row.message.sentAt, row.message.receivedAt!!, ZoneId.systemDefault(), timeFormat)}" else row.time
+} else when (row.message.status) {
     "queued" -> "Waiting to send"
     "sent" -> "Sent ${row.time}"
     "delivered" -> "Delivered ${row.time}"
@@ -1187,12 +1257,11 @@ private fun TypingBubble(modifier: Modifier) {
     )
     Box(modifier.fillMaxWidth().padding(top = 8.dp)) {
         Row(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
-                .clip(TheirShape)
-                .background(Palette.PlumHigh)
-                .padding(horizontal = 18.dp, vertical = 15.dp),
+                .penBubble(TheirShape, Palette.PlumHigh)
+                .padding(horizontal = 16.dp, vertical = 16.dp),
         ) {
             listOf(Palette.Mint, Palette.Butter, Palette.Rose).forEachIndexed { i, color ->
                 Box(
@@ -1231,29 +1300,33 @@ private fun Composer(
     onSend: () -> Unit,
 ) {
     val typed = draft.isNotBlank()
+    val latestDraft by rememberUpdatedState(draft)
     val spot = remember { Spot() }
     Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(9.dp),
+        verticalAlignment = Alignment.Bottom,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 14.dp)
-            .alpha(if (enabled) 1f else 0.5f),
+            .rise(2)
+            .padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 16.dp)
+            .alpha(if (enabled) 1f else 0.75f),
     ) {
         InkButton(InkIcons.Plus, "Add a photo", listOf(Key(), Key(turn = 190f), Key(turn = 180f)), ms = 600, seed = 53, size = 48.dp, enabled = enabled, onClick = onPhoto)
         Box(
             contentAlignment = Alignment.CenterStart,
-            modifier = Modifier.weight(1f).height(48.dp).inkShape(Palette.PlumHigh, InkCream, null, 24.dp, seed = 55),
+            modifier = Modifier.weight(1f).heightIn(min = 48.dp).inkShape(Palette.PlumHigh, InkCream, null, 24.dp, seed = 55),
         ) {
-            PrivateTextField(
+            // Made anew when the setting changes: what Enter does is fixed when a field is made.
+            key(ChatOptions.enterSends) { PrivateTextField(
                 value = draft,
                 onValueChange = onDraft,
+                singleLine = ChatOptions.enterSends,
+                onEnter = if (ChatOptions.enterSends) ({ if (enabled && latestDraft.isNotBlank()) onSend() }) else null,
                 hint = if (enabled) "Say something" else "Pair first",
                 enabled = enabled,
                 textSizeSp = 17f,
-                hintColor = 0xFFCDB4C8.toInt(),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            )
+            ) }
         }
         InkButton(
             InkIcons.Mic, "Record a voice note", listOf(Key(), Key(sx = 1.3f), Key(sx = 0.92f), Key(sx = 1.15f), Key()),
@@ -1262,7 +1335,7 @@ private fun Composer(
         // Same button, two jobs; the icon springs from one to the other.
         AnimatedContent(
             typed,
-            transitionSpec = { scaleIn(spring(dampingRatio = 0.45f, stiffness = 500f)) + fadeIn() togetherWith scaleOut(tween(120)) + fadeOut(tween(120)) },
+            transitionSpec = { scaleIn(tween(240, easing = EaseOut)) + fadeIn() togetherWith scaleOut(tween(120)) + fadeOut(tween(120)) },
             label = "send",
             modifier = Modifier.spot(spot),
         ) { send ->
@@ -1289,20 +1362,20 @@ private fun Quote(quoted: StoredMessage?, mine: Boolean, onTap: () -> Unit) {
     val ink = if (mine) Palette.Ink else Palette.Text
     Row(
         modifier = Modifier
-            .padding(bottom = 6.dp)
+            .padding(bottom = 8.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(if (mine) Palette.Ink.copy(alpha = 0.1f) else Palette.Rose.copy(alpha = 0.12f))
             .clickable(onClick = onTap),
     ) {
-        Box(Modifier.width(3.dp).height(42.dp).background(if (mine) Palette.Ink else Palette.Rose))
-        Column(Modifier.padding(horizontal = 10.dp, vertical = 5.dp)) {
+        Box(Modifier.width(3.dp).height(42.dp).background(if (mine) Palette.Ink else Palette.RoseText))
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
             Text(
                 when {
                     quoted == null -> "Earlier message"
                     quoted.fromMe -> "You"
                     else -> "Your partner"
                 },
-                color = if (mine) Palette.Ink else Palette.Rose,
+                color = if (mine) Palette.Ink else Palette.RoseText,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.ExtraBold,
             )
@@ -1319,12 +1392,12 @@ private fun ReplyBar(quoted: StoredMessage, partner: String, onCancel: () -> Uni
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 4.dp)
+            .padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 4.dp)
             .inkCard(Palette.PlumHigh, InkCream, radius = 16f, seed = 63)
-            .padding(start = 14.dp),
+            .padding(start = 16.dp),
     ) {
-        Column(Modifier.weight(1f).padding(vertical = 7.dp)) {
-            Text(if (quoted.fromMe) "Replying to yourself" else "Replying to $partner", color = Palette.Rose, fontSize = 20.sp, lineHeight = 22.sp, fontFamily = Hand)
+        Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+            Text(if (quoted.fromMe) "Replying to yourself" else "Replying to $partner", color = Palette.RoseText, fontSize = 20.sp, lineHeight = 22.sp, fontFamily = Hand)
             Text(preview(quoted), color = Palette.TextDim, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
         }
         Box(contentAlignment = Alignment.Center, modifier = Modifier.size(44.dp).press(ink = ink, onClick = onCancel)) {
@@ -1371,8 +1444,8 @@ private fun ChoosePhoto(onDismiss: () -> Unit, onCamera: () -> Unit, onGallery: 
         GlassCard(Modifier.fillMaxWidth(), padding = 22.dp) {
             Text("Add a photo", color = Palette.Text, fontSize = 30.sp, fontFamily = Hand)
             Text("Take it here and it's only ever in this app, never in your gallery.", color = Palette.TextDim, fontSize = 15.sp)
-            PrimaryButton("Take a photo", Modifier.fillMaxWidth(), onClick = onCamera)
-            app.pocketcalc.ui.theme.SecondaryButton("From the gallery", Modifier.fillMaxWidth(), onClick = onGallery)
+            PrimaryButton("Camera", Modifier.fillMaxWidth(), onClick = onCamera)
+            app.pocketcalc.ui.theme.SecondaryButton("Gallery", Modifier.fillMaxWidth(), onClick = onGallery)
         }
     }
 }
@@ -1384,8 +1457,8 @@ private fun DeleteOriginal(onDismiss: () -> Unit, onDelete: () -> Unit) {
         GlassCard(Modifier.fillMaxWidth(), padding = 22.dp) {
             Text("Delete the original?", color = Palette.Text, fontSize = 30.sp, fontFamily = Hand)
             Text("The photo is kept in this app now. Delete the one in your gallery so it's only here?", color = Palette.TextDim, fontSize = 15.sp)
-            PrimaryButton("Delete original", Modifier.fillMaxWidth(), onClick = onDelete)
-            app.pocketcalc.ui.theme.SecondaryButton("Keep it", Modifier.fillMaxWidth(), onClick = onDismiss)
+            PrimaryButton("Delete", Modifier.fillMaxWidth(), onClick = onDelete)
+            app.pocketcalc.ui.theme.SecondaryButton("Keep", Modifier.fillMaxWidth(), onClick = onDismiss)
         }
     }
 }

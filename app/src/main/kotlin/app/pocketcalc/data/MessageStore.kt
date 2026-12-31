@@ -28,6 +28,8 @@ data class StoredMessage(
     val kind: String? = null,
     /** The id of the message this one replies to. */
     val replyTo: String? = null,
+    /** When a message of theirs reached this phone; null for ours, imported ones, and those from before this was kept. */
+    val receivedAt: Long? = null,
 )
 
 /**
@@ -105,6 +107,7 @@ class MessageStore private constructor(internal val db: SQLiteDatabase) {
         val uid = cursor.getColumnIndexOrThrow("uid")
         val kind = cursor.getColumnIndexOrThrow("kind")
         val replyTo = cursor.getColumnIndexOrThrow("reply_to")
+        val receivedAt = cursor.getColumnIndexOrThrow("received_at")
         buildList {
             while (cursor.moveToNext()) {
                 add(
@@ -115,6 +118,7 @@ class MessageStore private constructor(internal val db: SQLiteDatabase) {
                         uid = cursor.getString(uid),
                         kind = cursor.getString(kind),
                         replyTo = cursor.getString(replyTo),
+                        receivedAt = if (cursor.isNull(receivedAt)) null else cursor.getLong(receivedAt),
                     ),
                 )
             }
@@ -131,6 +135,63 @@ class MessageStore private constructor(internal val db: SQLiteDatabase) {
 
         init {
             System.loadLibrary("sqlcipher")
+        }
+
+        fun exists(dir: File): Boolean = File(dir, DB_FILE).exists()
+
+        /** The closed database, whole in its one file, for a move to another phone. */
+        fun whole(dir: File): File {
+            check(listOf("-journal", "-wal").none { File(dir, DB_FILE + it).length() > 0 }) { "not closed properly" }
+            return File(dir, DB_FILE)
+        }
+
+        /** Where a database from another phone waits until it's this phone's own ([install]). */
+        fun incoming(dir: File): File = File(dir, "s.new").also { file -> for (end in listOf("", "-journal", "-wal", "-shm")) File(file.path + end).delete() }
+
+        /**
+         * Makes a database from another phone this one's: opened with [theirs], every page checked, then written again
+         * under [ours], and opened once more to be sure. Throws if any of it fails. Slow.
+         */
+        fun adopt(file: File, theirs: ByteArray, ours: ByteArray) {
+            fun open(key: ByteArray): SQLiteDatabase {
+                val raw = sqlCipherRawKey(key)
+                return try {
+                    SQLiteDatabase.openOrCreateDatabase(file, raw, null, { _, corruption -> throw corruption }, null)
+                } finally {
+                    Crypto.wipe(raw)
+                }
+            }
+            fun one(db: SQLiteDatabase, sql: String) = db.rawQuery(sql, arrayOf<String>()).use { if (it.moveToFirst()) it.getString(0) else null }
+            val before = open(theirs).run {
+                try {
+                    check(one(this, "PRAGMA cipher_integrity_check") == null) { "damaged" }
+                    // This download was tied to the other phone's security chip.
+                    delete("meta", "key = 'activation'", null)
+                    val count = one(this, "SELECT COUNT(*) FROM messages")
+                    val raw = sqlCipherRawKey(ours)
+                    try {
+                        changePassword(raw)
+                    } finally {
+                        Crypto.wipe(raw)
+                    }
+                    count
+                } finally {
+                    close()
+                }
+            }
+            open(ours).run {
+                try {
+                    check(one(this, "PRAGMA cipher_integrity_check") == null && one(this, "SELECT COUNT(*) FROM messages") == before) { "didn't come through" }
+                } finally {
+                    close()
+                }
+            }
+        }
+
+        /** Puts what [adopt] made in place, in one step. Never over a database that is there. */
+        fun install(dir: File) {
+            check(!exists(dir)) { "there is one already" }
+            java.nio.file.Files.move(File(dir, "s.new").toPath(), File(dir, DB_FILE).toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE)
         }
 
         /** The pre-vault database key, if this phone has one, so creating the vault keeps the messages. */
@@ -166,7 +227,7 @@ class MessageStore private constructor(internal val db: SQLiteDatabase) {
             }
         }
 
-        private const val SCHEMA_VERSION = 7
+        internal const val SCHEMA_VERSION = 10
 
         /**
          * Only this much of a message's text is ever loaded for the chat. An imported history can
@@ -174,7 +235,7 @@ class MessageStore private constructor(internal val db: SQLiteDatabase) {
          */
         const val SHOWN_CHARS = 600
         private const val COLUMNS =
-            "id, sent_at, from_me, substr(body, 1, $SHOWN_CHARS) AS body, length(body) AS body_length, media, source, status, uid, kind, reply_to"
+            "id, sent_at, from_me, substr(body, 1, $SHOWN_CHARS) AS body, length(body) AS body_length, media, source, status, uid, kind, reply_to, received_at"
 
         /** Upgrades older databases step by step, each step in one transaction, keeping every message. */
         private fun migrate(db: SQLiteDatabase) {
@@ -278,6 +339,53 @@ class MessageStore private constructor(internal val db: SQLiteDatabase) {
                     // Replies: which message each one answers.
                     db.execSQL("ALTER TABLE messages ADD COLUMN reply_to TEXT")
                     db.execSQL("PRAGMA user_version = 7")
+                    db.setTransactionSuccessful()
+                } finally {
+                    db.endTransaction()
+                }
+            }
+            if (version < 8) {
+                db.beginTransaction()
+                try {
+                    // What Mochi can look up (mind/Memories): words, and a vector to find them by. memory_of says which messages
+                    // each came from; when one of them goes, so does everything made from it.
+                    db.execSQL("CREATE TABLE memories(id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, at INTEGER NOT NULL, from_me INTEGER NOT NULL, text TEXT NOT NULL, vector BLOB, source TEXT)")
+                    db.execSQL("CREATE TABLE memory_of(message INTEGER PRIMARY KEY, memory INTEGER)")
+                    db.execSQL("CREATE INDEX memory_of_memory ON memory_of(memory)")
+                    db.execSQL(
+                        "CREATE TRIGGER forget_message AFTER DELETE ON messages BEGIN " +
+                            "DELETE FROM memories WHERE id = (SELECT memory FROM memory_of WHERE message = OLD.id); " +
+                            "DELETE FROM memory_of WHERE message = OLD.id OR memory = (SELECT memory FROM memory_of WHERE message = OLD.id); END",
+                    )
+                    db.execSQL("ALTER TABLE outbox ADD COLUMN later INTEGER NOT NULL DEFAULT 0")
+                    // Calls you both agreed to record (Recordings): each side's sound in parts, and its words.
+                    db.execSQL("CREATE TABLE calls(id TEXT PRIMARY KEY, at INTEGER NOT NULL, ms INTEGER NOT NULL DEFAULT 0, my_words TEXT, their_words TEXT, their_parts INTEGER NOT NULL DEFAULT 0, kept INTEGER NOT NULL DEFAULT 0, gone INTEGER NOT NULL DEFAULT 0)")
+                    db.execSQL("CREATE TABLE call_parts(call TEXT NOT NULL, mine INTEGER NOT NULL, part INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY(call, mine, part))")
+                    // Your own talk with Mochi. It stays on this phone.
+                    db.execSQL("CREATE TABLE mochi_talk(id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, mine INTEGER NOT NULL, text TEXT NOT NULL, kind TEXT, picture BLOB, seen TEXT)")
+                    db.execSQL("PRAGMA user_version = 8")
+                    db.setTransactionSuccessful()
+                } finally {
+                    db.endTransaction()
+                }
+            }
+            if (version < 9) {
+                db.beginTransaction()
+                try {
+                    // Something said aloud to Mochi, until it is written down. Then the sound goes and the words stay.
+                    db.execSQL("ALTER TABLE mochi_talk ADD COLUMN sound BLOB")
+                    db.execSQL("PRAGMA user_version = 9")
+                    db.setTransactionSuccessful()
+                } finally {
+                    db.endTransaction()
+                }
+            }
+            if (version < 10) {
+                db.beginTransaction()
+                try {
+                    // When it reached this phone, to say so if it came late (Arrival).
+                    db.execSQL("ALTER TABLE messages ADD COLUMN received_at INTEGER")
+                    db.execSQL("PRAGMA user_version = 10")
                     db.setTransactionSuccessful()
                 } finally {
                     db.endTransaction()

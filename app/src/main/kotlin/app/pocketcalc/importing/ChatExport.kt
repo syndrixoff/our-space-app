@@ -14,6 +14,8 @@ import java.util.zip.ZipInputStream
 object ChatExport {
     // Text and JSON only; media inside the zip is skipped, so a large download stays cheap to read.
     private const val MAX_ENTRY_BYTES = 64L * 1024 * 1024
+    /** All of it together: a small zip can unpack to far more than a phone can hold. */
+    private const val MAX_TOTAL_BYTES = 128L * 1024 * 1024
     private val instagramFile = Regex("""(?:^|.*/)messages/(?:inbox|archived_threads)/([^/]+)/message_\d+\.json$""")
 
     fun read(input: InputStream, zone: ZoneId = ZoneId.systemDefault()): List<ParsedChat> {
@@ -29,6 +31,12 @@ object ChatExport {
 
         val whatsapp = ArrayList<String>()
         val instagram = LinkedHashMap<String, MutableList<String>>()
+        var total = 0L
+        fun text(zip: InputStream): String {
+            val bytes = readLimited(zip, minOf(MAX_ENTRY_BYTES, MAX_TOTAL_BYTES - total))
+            total += bytes.size
+            return bytes.toString(Charsets.UTF_8)
+        }
         ZipInputStream(stream).use { zip ->
             while (true) {
                 val entry = zip.nextEntry ?: break
@@ -36,8 +44,8 @@ object ChatExport {
                 val name = entry.name.replace('\\', '/')
                 val thread = instagramFile.find(name)?.groupValues?.get(1)
                 when {
-                    thread != null -> instagram.getOrPut(thread) { ArrayList() } += readLimited(zip).toString(Charsets.UTF_8)
-                    name.endsWith(".txt", ignoreCase = true) -> whatsapp += readLimited(zip).toString(Charsets.UTF_8)
+                    thread != null -> instagram.getOrPut(thread) { ArrayList() } += text(zip)
+                    name.endsWith(".txt", ignoreCase = true) -> whatsapp += text(zip)
                 }
             }
         }
@@ -50,7 +58,7 @@ object ChatExport {
         return chats
     }
 
-    private fun readLimited(input: InputStream): ByteArray {
+    private fun readLimited(input: InputStream, most: Long = MAX_ENTRY_BYTES): ByteArray {
         val out = ByteArrayOutputStream()
         val buffer = ByteArray(64 * 1024)
         var total = 0L
@@ -58,7 +66,7 @@ object ChatExport {
             val n = input.read(buffer)
             if (n < 0) break
             total += n
-            require(total <= MAX_ENTRY_BYTES) { "file too large" }
+            require(total <= most) { "file too large" }
             out.write(buffer, 0, n)
         }
         return out.toByteArray()

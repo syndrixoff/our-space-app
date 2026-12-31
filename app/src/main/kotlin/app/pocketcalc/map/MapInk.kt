@@ -9,6 +9,8 @@ package app.pocketcalc.map
 object MapInk {
     /** The design's land. */
     const val LAND = 0xFF4A3450.toInt()
+    /** Its water. */
+    const val SEA = 0xFF2F7F86.toInt()
 
     // Brightness (0 → 1) to colour for the greys: labels light, road edges lighter plum, buildings darker, land,
     // and roads a shade above the land between their edges.

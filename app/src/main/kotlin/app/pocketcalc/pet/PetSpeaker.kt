@@ -87,13 +87,20 @@ class PetSpeaker(
      */
     fun speak(
         h: Heard, model: PetGenerator?, memory: PetMemory?, disliked: Collection<String> = emptyList(),
-        wanted: () -> Boolean = { true }, onWords: ((String) -> Unit)? = null,
+        wanted: () -> Boolean = { true }, keeper: PetKeeper? = null, onWords: ((String) -> Unit)? = null,
     ): Spoken {
         if (h.type in PetBrain.SOS) return Spoken(PetLines.sos(prompt, h.type, h.names, random), Source.SOS, emptyList(), null)
 
         val now = clock()
-        val block = memory?.build(h.type, now)   // before log(): otherwise "first" and "rare" would be wrong
-        memory?.log(h.type, h.by, h.at)
+        // Snapshot under the keeper lock, then release it before native inference. Shared care
+        // already has a canonical timestamp in the committed event, even when the screen is closed.
+        fun recall(m: PetMemory): Pair<String?, List<String>> {
+            val block = m.build(h.type, now)
+            if (keeper == null || Care.entries.none { PetLines.event(it) == h.type }) m.log(h.type, h.by, h.at)
+            return block to m.likes()
+        }
+        val snapshot = keeper?.withMemory(::recall) ?: memory?.let(::recall)
+        val block = snapshot?.first
         val s = h.state
         val time = PetBrain.timeOfDay(Instant.ofEpochMilli(now).atZone(zone).hour)
         val hunger = PetLines.hunger(PetLines.full(s))
@@ -102,7 +109,7 @@ class PetSpeaker(
         val allowed = PetRules.allowed(h.type, time, hunger, s.happiness, s.energy, s.bond, h.chat)
         val check = PetLines.Check(
             h.type, s.streak, time, hunger, s.energy, block, lastLines.toList(), disliked,
-            ownWords = listOfNotNull(s.name, h.names.you, h.names.partner) + memory?.likes().orEmpty(),
+            ownWords = listOfNotNull(s.name, h.names.you, h.names.partner) + snapshot?.second.orEmpty(),
         )
 
         val rejected = ArrayList<Rejection>()
@@ -185,9 +192,10 @@ class PetSpeaker(
         val spoken = if (reply != null) {
             Spoken(reply, if (rejected.isEmpty()) Source.MODEL else Source.RETRIED, rejected, input)
         } else {
+            // Her lively built-in lines (marked *) wait while she's tired, and while the chat is tense or low: her body is quiet then too.
+            val calm = PetLines.tired(time, s.energy) || h.chat == "tense" || h.chat == "low"
             val line = PetLines.fallback(
-                prompt.fallback, h.type, h.by, h.names, s.streak, s.species.id, PetLines.tired(time, s.energy),
-                lastLines.toList(), disliked, random,
+                prompt.fallback, h.type, h.by, h.names, s.streak, s.species.id, calm, lastLines.toList(), disliked, random,
             )
             Spoken(line?.let { PetReply(it, allowed.moods.first(), allowed.anims.first(), "") }, Source.FALLBACK, rejected, input)
         }
@@ -206,7 +214,11 @@ class PetSpeaker(
         val (words, finished) = PetText.say(soFar) ?: return true
         val ready = PetText.ready(words, finished)
         if (ready.length <= shown.get().length) return true
-        PetLines.wordsRejection(ready, check, repeats = false)?.let { why ->
+        // Live words skip the whole-line repeat check (a part can't be judged as one), so before anything shows, her
+        // opening is checked against what she said lately: a line she just said isn't started over again.
+        val rejected = PetLines.wordsRejection(ready, check, repeats = false)
+            ?: Rejection.REPEAT.takeIf { shown.get().isEmpty() && PetLines.repeatsLately(ready, check) }
+        rejected?.let { why ->
             cutBy.set(why)
             return false
         }

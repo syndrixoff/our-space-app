@@ -1,0 +1,30 @@
+en.conflict|tense|I'm angry you shared my messages|I'm annoyed you keep accusing me|I'm still angry with you|I need a minute
+en.external|neutral|I'm angry the bus was cancelled|I'm annoyed at the bus company too|I hate this bus route|I need a minute
+en.love|loving|I love you|Miss you too ❤️|Sending hugs|See you soon
+en.ordinary|neutral|Did you get the bus?|Yes|I'm at the station|See you soon
+en.low|low|I feel so lonely today|Want a call?|I'm still sad about moving|I'm here
+en.joy|cheerful|We won! 🎉|Yay!|So happy right now|We did it
+en.unclear|neutral|Can we talk later?|Sure|After dinner?|Fine.
+en.teasing|cheerful|You stole my fries 😂|haha just one|I hate you 😂|rematch tomorrow 😂
+en.indirect|tense|You keep interrupting me|You never listen either|Stop talking over me|I don't want to argue with you anymore
+en.negated|neutral|Are you angry with me?|No I'm not angry|Just checking|We're fine
+ta.conflict|tense|உன் மேல கோபமா இருக்கேன்|எனக்கும் உன் மேல கோபம்|நீ பேசுற விதம் எரிச்சலா இருக்கு|கொஞ்சம் நேரம் வேணும்
+ta.external|neutral|பஸ் வராதது எரிச்சலா இருக்கு|எனக்கும் டென்ஷன்|இந்த டிரைவர் மேல கோபமா இருக்கு|கொஞ்சம் நேரம் வேணும்
+ta.love|loving|என் செல்லமே ❤️|என் தங்கமே|உனக்கு நிறைய முத்தங்கள்|சீக்கிரம் வா
+ta.ordinary|neutral|பஸ் வந்துச்சா|ஆமா|நான் வாசல்ல இருக்கேன்|சீக்கிரம் வா
+ta.low|low|இன்னிக்கு ரொம்ப சோகமா இருக்கு|பேசலாமா|அழுகையா வருது|நான் இருக்கேன்
+ta.joy|cheerful|ஜெயிச்சிட்டோம் 🎉|சூப்பர்|ரொம்ப சந்தோஷம்|கொண்டாடலாம்
+ta.unclear|neutral|அப்புறம் பேசலாமா|சரி|சாப்பிட்ட பிறகு|சரி
+ta.teasing|cheerful|என் தோசைய எடுத்துட்டியா 😂|ஒரே ஒரு துண்டு 😂|திருடா 😂|நாளைக்கு உன் தோசை எனக்கு
+ta.indirect|tense|நீ என்னை பேசவே விடல|நீயும் நான் சொல்றத கேக்கல|என்னை குறை சொல்றதை நிறுத்து|இனிமே சண்டை போட விருப்பமில்ல
+ta.negated|neutral|என் மேல கோபமா|கோபம் இல்ல|சும்மா கேட்டேன்|சரி
+tx.conflict|tense|un mela kovama iruken|enakkum un mela kovam|nee pesurathu erichal ah iruku|konjam time venum
+tx.external|neutral|bus varala kadupu|indha traffic la enakkum tension|driver mela kovam|konjam time venum
+tx.love|loving|miss u chellam|love u too|en thangam ❤️|seekiram va
+tx.ordinary|neutral|bus vandhucha|aama|gate la iruken|seekiram va
+tx.low|low|romba sogam ah iruku|call panava|azhuga varuthu|naan iruken
+tx.joy|cheerful|win pannitom 🎉|semma|romba happy|celebrate pannalam
+tx.unclear|neutral|apram pesalama|seri|sapta apram|hmm
+tx.teasing|cheerful|en dosai eduthiya 😂|oru piece thaane haha|thiruda 😂|naalaiku un dosai enaku
+tx.indirect|tense|nee enna pesa vidala|neeyum naan solradha kekala|enna blame panradha niruthu|naan un kooda sanda poda virumbala
+tx.negated|neutral|en mela kovama|kovam illa|summa keten|seri

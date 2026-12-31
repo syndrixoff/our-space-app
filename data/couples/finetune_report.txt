@@ -1,0 +1,2 @@
+{test=78, validation=38, train=566}
+dropped 9: [c08/15/B, c02/13/B, c02/22/B, c06/25/B, c07/13/A, c07/24/A, c11/15/A, c12/2/B, c12/11/A]

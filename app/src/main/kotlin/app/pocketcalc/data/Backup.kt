@@ -32,6 +32,9 @@ object Backup {
     /** The small values that are history too: the pet's memory and nicknames, and what you call each other. */
     private const val META_KEPT = "key LIKE 'pet\\_%' ESCAPE '\\' OR key IN ('my_name', 'contact_name', 'partner_name')"
 
+    /** When this phone last saved one. */
+    const val LAST = "backup_at"
+
     private val COST = Argon2Cost(memoryKiB = 65_536, iterations = 6, parallelism = 1)
     private const val SALT_SIZE = 16
     private const val VERSION = "1"

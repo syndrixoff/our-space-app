@@ -74,7 +74,7 @@
 
 ## 🧭 At a glance
 
-To anyone else, Pocket Calc is a working calculator, or a notes app if you choose that disguise. Type the secret code,
+To anyone else, Pocket Calc is a working calculator, or a notes app or a solar system explorer if you choose that disguise. Type the secret code,
 press `=`, and it opens **Our Space**: a chat, a shared corner for the two of you, a live map, voice calls and a
 virtual pet you raise together.
 
@@ -110,7 +110,7 @@ virtual pet you raise together.
 | Messages pass through a company's servers | Yes | **No**: phone to phone over Tor |
 | Shows up as a chat app on the home screen | Yes | **No**: a calculator, or notes |
 | Your network sees who you talk to | The server's address | **Only that Tor is in use** |
-| Notifications show names and text | Usually | **Never**: "History synced" |
+| Notifications show names and text | Usually | **Never**: a line the disguise could send |
 | Built for | Everyone | **Exactly two people** |
 | A pet you raise together, with an AI that never leaves the phone | No | **Yes** |
 
@@ -141,7 +141,7 @@ and every name and message in them is made up.</sub></p>
 
 ### 📞 Calls
 - Voice calls set up end-to-end encrypted, Opus at 20 ms
-- **Direct mode**: UDP straight between the phones when the networks allow it (about 0.1 s each way)
+- **Direct mode** (off unless turned on in Settings): UDP straight between the phones when the networks allow it (about 0.1 s each way)
 - **Tor fallback**: over the onion link when they don't (0.5 to 2 s each way)
 - The call screen shows which one is in use
 
@@ -158,6 +158,7 @@ and every name and message in them is made up.</sub></p>
 
 ### 📍 Map and SOS
 - Live location for a set time only, with a Stop button the whole time
+- A world map in the app itself (zoom 0 to 3), so it never comes up empty offline; you show on it as a glowing light, also before pairing
 - OpenStreetMap tiles fetched **only through Tor** and cached in the encrypted database
 - **SOS**: hold the button; goes to the front of the queue, sounds an alarm on the partner's phone, and sends a **plain
   SMS backup** if Tor hasn't delivered it within 15 s
@@ -176,10 +177,13 @@ and every name and message in them is made up.</sub></p>
 </td><td valign="top">
 
 ### 🛡️ Protection
-- Calculator or Notes disguise, switched from Settings
+- Calculator, Notes or solar system disguise, switched from Settings
 - Quick Lock (code) and Full Lock (passphrase)
+- **Lock after**: at once, or 1 or 5 minutes after the screen goes off. Leaving the app always locks it at once
 - **Lock when put down**: lay the phone flat and still and it's a calculator again
 - **Catch who's peeking** (opt-in): 3 wrong tries take a front-camera photo for your partner
+- **Panic code**: a second code that erases everything at once and leaves only the disguise
+- **Move to a new phone** beside this one by QR code, over shared Wi-Fi or Bluetooth, without pairing again
 - **Encrypted backup** file that opens only with this app, your passphrase and your code
 - In-app camera: photos never reach the gallery
 
@@ -190,11 +194,11 @@ and every name and message in them is made up.</sub></p>
 
 | Layer | What an outsider sees |
 | --- | --- |
-| Launcher | A calculator icon named "Calculator". The owner can switch to a Notes disguise (`<activity-alias>`, no reinstall). |
+| Launcher | A calculator icon named "Calculator". The owner can switch to a Notes or solar system disguise (`<activity-alias>`, no reinstall). |
 | Opening it | A fully working calculator. The secret code (6 to 12 digits) then `=` opens the private space. In Notes, saving a note titled with the code does the same. |
 | Wrong codes | Nothing visible: it carries on as a calculator. After 5 wrong codes in a row it does a Full Lock in the background. |
 | Recents and screenshots | A blank thumbnail named after the disguise (`FLAG_SECURE`). Screenshots and screen recording are blocked. |
-| Notifications | Worded as the disguise, with no name and no message text: "History synced". Tapping one opens the cover. |
+| Notifications | Worded as the disguise, with no name and no message text: a short line such as a calculator might send, different for morning, afternoon and evening. Tapping one opens the cover. |
 | Keyboard | Fields ask for no personalised learning (`IME_FLAG_NO_PERSONALIZED_LEARNING`) and have no autofill type, so no keyboard or password manager learns or saves them. |
 | Backups | Android cloud backup and device-to-device transfer are disabled for all app data. |
 | Leaving the app | Always drops back to the cover screen. Putting the phone down flat does too. |
@@ -234,7 +238,7 @@ What the app is built to stand up to, and what it can't. Read both columns befor
 - **Your partner**: they see what you send. Screenshots are blocked, but a second camera isn't.
 - **Seeing that you use Tor**: the app doesn't use bridges yet, so your network can tell Tor is running (not why).
 - **The SOS SMS backup**: plain SMS, readable by the carrier. It says only "SOS" and the location, never the app.
-- **Your IP address in direct calls**: your partner's phone learns it. Calls over Tor don't reveal it.
+- **Your IP address in calls**: calls are direct unless you choose Tor in Settings, and your partner's phone learns it. Calls over Tor don't reveal it.
 - **Forgetting the passphrase**: there's no recovery. Nothing can open the vault without it.
 - **Bugs**: it hasn't been audited.
 
@@ -250,7 +254,7 @@ What the app is built to stand up to, and what it can't. Read both columns befor
 ```mermaid
 flowchart TB
     subgraph UI["UI · Jetpack Compose"]
-        cover["disguise/<br/>calculator · notes cover"]
+        cover["disguise/<br/>calculator · notes · solar system cover"]
         screens["ui/<br/>chat · us · map · calls · settings"]
         pet["pet/ + pet3d/<br/>Mochi 2D and 3D"]
     end
@@ -435,7 +439,7 @@ Unknown types are acknowledged and ignored, so an older app doesn't choke on a n
 | Job | Primitive | Parameters | Where |
 | --- | --- | --- | --- |
 | Session setup | PQXDH (X25519 + **Kyber-1024**) | signed EC prekey + post-quantum prekey | `chat/Protocol.kt` |
-| Messages | Signal Double Ratchet (libsignal 0.96.4) | padded to a multiple of 256 bytes | `chat/`, `crypto/EnvelopePadding.kt` |
+| Messages | Signal Double Ratchet (libsignal 0.110.0) | padded to a multiple of 256 bytes | `chat/`, `crypto/EnvelopePadding.kt` |
 | Request authentication | Ed25519 | ±10 min clock window, nonces journaled for 20 min | `transport/PeerAuth.kt`, `NonceJournal.kt` |
 | Passphrase | Argon2id → HKDF | 64 MiB, 3 passes, 16-byte salt | `data/Vault.kt` |
 | Vault file seal | AES-GCM | non-exportable Android Keystore key | `data/Vault.kt` |
@@ -454,7 +458,6 @@ Unknown types are acknowledged and ignored, so an older app doesn't choke on a n
 | The data key | memory, while Quick Locked | wiped on Full Lock, restart, or 5 wrong codes |
 | Disappearing messages | memory only | gone after the timer, 24 h unread, a Full Lock or a restart |
 | The secret code | only an HMAC of it | a non-exportable Keystore key |
-| Your own welcome animation | ASCII frames only | sealed with a Keystore key; the video is never copied |
 | Mochi's model (`.gguf`) | app-private storage | checked against its SHA-256; it holds nothing personal |
 | A backup | the file you choose | Argon2id over passphrase + code; no header, no keys inside |
 | Anything in Android cloud backup | nothing | backup and device transfer are switched off |
@@ -467,6 +470,7 @@ Unknown types are acknowledged and ignored, so an older app doesn't choke on a n
 | `CAMERA` | scanning the pairing QR, the in-app camera, the opt-in peek photo |
 | `RECORD_AUDIO`, `MODIFY_AUDIO_SETTINGS` | voice messages and calls |
 | `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION` | live location you start yourself, and SOS |
+| `BLUETOOTH_CONNECT`, `BLUETOOTH_SCAN`, `BLUETOOTH_ADVERTISE` | moving to a new phone when the two share no Wi-Fi; asked for only then |
 | `SEND_SMS` | the SOS backup SMS, nothing else |
 | `POST_NOTIFICATIONS`, `VIBRATE` | disguised notifications, the heartbeat buzz, the SOS alarm |
 | `FOREGROUND_SERVICE` (`remoteMessaging`, `location`, `microphone`), `WAKE_LOCK` | delivery while unlocked, location sharing, calls |
@@ -490,7 +494,7 @@ Unknown types are acknowledged and ignored, so an older app doesn't choke on a n
   The wait is measured on uptime, so changing the clock or restarting the phone doesn't skip it.
 - **Backups** (`data/Backup.kt`): a 16-byte salt and an SQLCipher database keyed by Argon2id (64 MiB, 6 passes) over
   the passphrase and the code. There is no header and nothing that says what the file is. It holds history only, no
-  keys: on a new phone you pair again, then restore.
+  keys: on a new phone you pair again, then restore. With both phones at hand, a move (`move/`) takes everything instead.
 
 </details>
 
@@ -558,6 +562,10 @@ Unknown types are acknowledged and ignored, so an older app doesn't choke on a n
   sealed probes to each other at the same time to open their firewalls (this works on mobile IPv6; two IPv4 phones
   behind carrier NAT usually stay on Tor). Datagrams use their own nonce space and are dropped unless they
   authenticate and are newer than the newest seen.
+- **Direct or Tor** (`call/RouteDeal.kt`): each phone says what its owner chose. The call goes direct if both chose that. If
+  only one did, it stays on Tor and the person on Tor is asked. Their phone's address isn't looked up or sent before a yes.
+- **Video** (`call/CallVideo.kt`): H.264 in pieces of about 1,100 bytes, sealed like the voice. Over Tor the pictures are
+  smaller and fewer, and only a few are on their way at a time so the voice isn't held up.
 - **Trade-off:** in direct mode your partner's phone learns your IP address.
 
 </details>
@@ -575,7 +583,7 @@ Unknown types are acknowledged and ignored, so an older app doesn't choke on a n
   vault is open in memory, otherwise at the next unlock. After that it stays quiet for 10 minutes. Android's green
   camera dot still shows, and no app can hide that.
 - **Put-down lock** (`data/PutDown.kt`): the accelerometer only, no permission. The phone must have been held, then
-  lie flat and stiller than a hand can hold it for 5 s (20 s with the keyboard open), with the screen untouched for
+  lie flat and stiller than a hand can hold it for 30 s, 1 min or 5 min, as chosen (at least 60 s with the keyboard open), with the screen untouched for
   that long. When in doubt, it doesn't lock.
 
 </details>
@@ -665,18 +673,18 @@ Measured on a **vivo V2422** (Snapdragon 695), unless noted.
 
 | Area | Library / tool | Version |
 | --- | --- | --- |
-| Language, UI | Kotlin, Jetpack Compose (Material 3) | 2.2.20, BOM 2024.12.01 |
-| Build | Android Gradle Plugin, NDK, CMake | 8.10.1, 28.2.13676358, 3.31.6 |
-| End-to-end encryption | libsignal (`libsignal-android`) | 0.96.4 |
-| Database | SQLCipher for Android | 4.20.0 |
-| Primitives | BouncyCastle (Argon2id, Ed25519); AES-GCM and HMAC from the platform | 1.86 |
-| Transport | Tor (`tor-android`, native binary only) | 0.4.9.14 |
+| Language, UI | Kotlin, Jetpack Compose (Material 3) | 2.5.0, BOM 2026.09.00 |
+| Build | Android Gradle Plugin, NDK, CMake | 9.5.3, 28.2.13676358, 4.1.2 |
+| End-to-end encryption | libsignal (`libsignal-android`) | 0.110.0 |
+| Database | SQLCipher for Android | 4.22.0 |
+| Primitives | BouncyCastle (Argon2id, Ed25519); AES-GCM and HMAC from the platform | 1.87 |
+| Transport | Tor (`tor-android`, native binary only) | 0.4.9.18.1 |
 | 3D | Filament + gltfio | 1.75.1 |
-| On-device AI | llama.cpp (built from source, hash-pinned) | b13605 |
-| Camera, QR | CameraX, ZXing core | 1.4.1, 3.5.3 |
+| On-device AI | LiteRT-LM (LFM models); llama.cpp (built from source, hash-pinned) | 0.21.0; b13605 |
+| Camera, QR | CameraX, ZXing core | 1.7.0, 3.6.0 |
 | Fonts | Nunito, Caveat Brush (SIL OFL, `third_party/`) | |
 
-SDK: `minSdk 26`, `targetSdk`/`compileSdk 36`. ABIs: `arm64-v8a` (phones) and `x86_64` (emulator only).
+SDK: `minSdk 26`, `targetSdk 36`, `compileSdk 37`. ABIs: `arm64-v8a` (phones) and `x86_64` (emulator only).
 
 ## 🗂️ Project layout
 
@@ -695,7 +703,6 @@ app/src/main/kotlin/app/pocketcalc/
   media/                   photos, voice messages, peek alert
   together/                "Us": questions, letters, dates, moods, insights, word magic, touches
   importing/               WhatsApp and Instagram history parsers
-  intro/                   ASCII welcome animation (default eyes or your own video)
   background/              delivery service, disguised notifications
   pet/                     Mochi: state, 2D art and motion, brain bridge, rules, memory, lines, chat mood
   pet3d/                   Mochi in 3D: Filament stage, actor, rig, spring physics
@@ -724,7 +731,7 @@ which APK to use, battery settings, pairing in person or from afar, and the safe
 
 ### Building from source
 
-**Requirements:** JDK 17, Android SDK (platform 36, build-tools 35), NDK `28.2.13676358` and CMake `3.31.6` (both
+**Requirements:** a JDK (21 to 25), Android SDK (platform 37, build-tools 36), NDK `28.2.13676358` and CMake `4.1.2` (both
 installable from the SDK Manager). Set `JAVA_HOME` and `ANDROID_HOME`. The first build downloads llama.cpp and
 checks its hash, and needs internet.
 
@@ -818,7 +825,6 @@ It also has a speed test for the model (threads × mmap/RAM, stalls detected) an
 | `push_pet_model.ps1` | Push the `.gguf` to a device over adb |
 | `pet_phone_quick.sh` | 10-minute on-phone run: install, model check, thread timing, 20 sample replies |
 | `pet_phone_tests.sh` | Longer on-phone timing (2/4/6 threads) and 20 checked replies |
-| `render_preview.py` | Render the welcome animation frames on a laptop (`pygame`) |
 | `render_bunny_faces.py` | Draw all of Mochi's faces on one sheet, straight from the SVG art (headless Chrome) |
 | `pet_training/` | The pet brain's training pipeline (below) |
 
@@ -851,19 +857,6 @@ flowchart LR
 
 </details>
 
-<details>
-<summary><b>Welcome animation preview</b></summary>
-
-```powershell
-.\gradlew.bat :app:testDebugUnitTest --tests '*DefaultWelcomeTest*'
-python tools/render_preview.py app/build/welcome-preview      # needs pygame
-```
-
-The default is a pair of ASCII eyes generated on the phone for its exact screen. Instead, you can pick a short video
-of your own: only its ASCII frames are kept, sealed with a Keystore key, and the video itself is never copied.
-
-</details>
-
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
 ## 📊 Status and known limitations
@@ -887,10 +880,10 @@ of your own: only its ASCII frames are kept, sealed with a Keystore key, and the
   starting.
 - **Delivery needs an unlocked vault**: after a restart or a Full Lock, nothing arrives until the passphrase is
   entered. The partner's phone keeps the messages queued.
-- **Direct calls reveal your IP address** to your partner, and often don't work between two IPv4 phones behind
+- **Direct calls (the default) reveal your IP address** to your partner, and often don't work between two IPv4 phones behind
   carrier NAT (they fall back to Tor).
 - **SMS backup for SOS** is plain SMS: the carrier can read it.
-- **Mochi's brain** needs a phone with 6 GB of RAM or more, and about 3 GB of free storage to unpack the first time.
+- **Mochi's brain** is a 1.6 GB download, the same for every phone. It comes straight from Hugging Face, not through Tor, so Hugging Face sees your internet address. Phones with little memory may be slow, or fall back on her built-in lines.
   Without it she uses built-in lines. There's a ~100 ms frame hitch while she writes.
 - **Battery**: background Tor and the 3D pet haven't been measured on battery yet.
 
@@ -1003,11 +996,11 @@ No. It's Android only (8.0 and up).
 ## 🔒 Reporting a security problem
 
 Please **don't open a public issue** for a security problem. Contact the maintainer privately through GitHub
-([@Mithunjagan](https://github.com/Mithunjagan)) with what you found and how to reproduce it.
+([SYNDRIX](https://github.com/syndrixoff)) with what you found and how to reproduce it.
 
 ## 🙏 Credits and license
 
-The cryptographic design comes from [Crypto Pigeon](https://github.com/Mithunjagan/Crypto-pigeon), rewritten in Kotlin
+The cryptographic design comes from Crypto Pigeon, rewritten in Kotlin
 for a two-person app. Its relay server, desktop app and WebView/loopback-HTTP architecture were deliberately left
 behind.
 
@@ -1016,7 +1009,7 @@ Built on [libsignal](https://github.com/signalapp/libsignal), [SQLCipher](https:
 [llama.cpp](https://github.com/ggml-org/llama.cpp), [Filament](https://github.com/google/filament),
 [Qwen2.5](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct), [BouncyCastle](https://www.bouncycastle.org/),
 [ZXing](https://github.com/zxing/zxing) and [OpenStreetMap](https://www.openstreetmap.org/copyright) (map data
-© OpenStreetMap contributors). Fonts: Nunito and Caveat Brush (SIL Open Font License).
+© OpenStreetMap contributors). The offline world map is made with [Natural Earth](https://www.naturalearthdata.com). Fonts: Nunito and Caveat Brush (SIL Open Font License).
 
 **License:** [GNU AGPL v3](../LICENSE), inherited from Crypto Pigeon and required by libsignal. If you give someone the
 app, they're entitled to its source code.

@@ -32,6 +32,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pocketcalc.disguise.SecretCode
+import app.pocketcalc.ui.PLAIN_HINT
+import app.pocketcalc.ui.PLAIN_TEXT
 import app.pocketcalc.ui.PrivateTextField
 import org.json.JSONArray
 import org.json.JSONObject
@@ -156,12 +158,18 @@ private fun NoteEditor(initial: Note, onDone: (Note) -> Unit) {
             Spacer(Modifier.weight(1f))
             TextButton(onClick = { onDone(Note(title, body)) }) { Text("Done", color = Color(0xFFF9A825), fontSize = 18.sp) }
         }
-        PrivateTextField(value = title, onValueChange = { title = it }, hint = "Title", textSizeSp = 24f, modifier = Modifier.fillMaxWidth())
+        // The cover never takes the private space's look.
+        PrivateTextField(
+            value = title, onValueChange = { title = it }, hint = "Title", textSizeSp = 24f,
+            textColor = PLAIN_TEXT, hintColor = PLAIN_HINT, modifier = Modifier.fillMaxWidth(),
+        )
         PrivateTextField(
             value = body,
             onValueChange = { body = it },
             hint = "Note",
             singleLine = false,
+            textColor = PLAIN_TEXT,
+            hintColor = PLAIN_HINT,
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f),

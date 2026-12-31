@@ -26,7 +26,7 @@ private const val MAX_WRONG = 5
  * unlocked phone can't quietly change it; [MAX_WRONG] wrong tries lock the app.
  */
 @Composable
-fun ChangeCodeScreen(secretCode: SecretCode, onChanged: () -> Unit, onTooManyTries: () -> Unit, onBack: () -> Unit) {
+fun ChangeCodeScreen(secretCode: SecretCode, panicCode: SecretCode, onChanged: () -> Unit, onTooManyTries: () -> Unit, onBack: () -> Unit) {
     // Plain remember, never saveable: codes must not reach saved instance state.
     var current by remember { mutableStateOf("") }
     var next by remember { mutableStateOf("") }
@@ -38,12 +38,13 @@ fun ChangeCodeScreen(secretCode: SecretCode, onChanged: () -> Unit, onTooManyTri
 
     val problem = when {
         next.isNotEmpty() && !SecretCode.isValid(next) -> "Use ${SecretCode.MIN_LENGTH}–${SecretCode.MAX_LENGTH} digits."
+        next == SecretCode.START -> "That one is in every guide to this app. Choose another."
         next.isNotEmpty() && next == current -> "That's the code you already have."
         confirm.isNotEmpty() && confirm != next -> "The new codes don't match."
         else -> null
     }
 
-    SecurePage("Change secret code", "What you type on the calculator, then =. Avoid birthdays and anniversaries.", onBack = onBack) {
+    SecurePage("Change secret code", "The digits that open your space from the disguise. Avoid birthdays and anniversaries.", onBack = onBack) {
         Field(Modifier.shake(wrong), error = message != null) {
             PrivateTextField(value = current, onValueChange = { current = it }, hint = "Current code", numericSecret = true, modifier = Modifier.fillMaxWidth())
         }
@@ -54,12 +55,19 @@ fun ChangeCodeScreen(secretCode: SecretCode, onChanged: () -> Unit, onTooManyTri
             PrivateTextField(value = confirm, onValueChange = { confirm = it }, hint = "Repeat new code", numericSecret = true, modifier = Modifier.fillMaxWidth())
         }
         FormMessage(problem ?: message)
-        PrimaryButton(if (working) "Changing…" else "Change code", Modifier.fillMaxWidth(), enabled = !working && problem == null && current.isNotEmpty() && SecretCode.isValid(next) && confirm == next) {
+        PrimaryButton(if (working) "Changing…" else "Change", Modifier.fillMaxWidth(), enabled = !working && problem == null && current.isNotEmpty() && SecretCode.isValid(next) && confirm == next) {
             working = true
             scope.launch {
-                val changed = withContext(Dispatchers.Default) { secretCode.matches(current).also { if (it) secretCode.set(next) } }
+                val (right, taken) = withContext(Dispatchers.Default) {
+                    val right = secretCode.matches(current)
+                    val taken = right && panicCode.matches(next)
+                    if (right && !taken) secretCode.set(next)
+                    right to taken
+                }
                 working = false
-                if (changed) {
+                if (taken) {
+                    message = "That's your panic code. Choose another."
+                } else if (right) {
                     onChanged()
                 } else {
                     wrong++

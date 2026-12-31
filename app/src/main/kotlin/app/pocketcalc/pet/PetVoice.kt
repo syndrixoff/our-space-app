@@ -69,7 +69,7 @@ class RuleBrain(private val random: Random = Random.Default) : PetVoice {
             PetCue.HUNGRY -> listOf("My tummy is rumbling…", "Is it snack time? Please?") to Triple(Mood.HUNGRY, Anim.LOOK_AROUND, "🍓")
             PetCue.SLEEPY -> listOf("So… sleepy…", "Can we nap a little?") to Triple(Mood.SLEEPY, Anim.YAWN, "💤")
             // Never playful here.
-            PetCue.CHAT_TENSE -> listOf("Soft voices, please? I'm right here.", "Hug break? I'll wait right here.", "Can we all be gentle for a bit?") to Triple(Mood.WORRIED, Anim.NUZZLE, "💛")
+            PetCue.CHAT_TENSE -> listOf("I'm here with you both.", "I'll curl up nearby.", "Quiet company, if you like.") to Triple(Mood.WORRIED, Anim.NUZZLE, "")
             PetCue.MADE_UP -> listOf("You two are sweet again! My ears are so happy.", "Yay, cuddles are back!", "That's better! I love it when you're cozy.") to Triple(Mood.HAPPY, Anim.DANCE, "💕")
             PetCue.SOS_RECEIVED -> listOf("I'm right here. Check the map and reach them now.") to Triple(Mood.WORRIED, Anim.LOOK_AROUND, "")
             PetCue.SOS_SENT -> listOf("Help is on the way. Your partner can see where you are.") to Triple(Mood.WORRIED, Anim.LOOK_AROUND, "")

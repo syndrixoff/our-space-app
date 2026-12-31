@@ -26,6 +26,14 @@ sealed interface CallState {
         val rttMs: Int = 0,
         val direct: Boolean = false,
         val health: CallHealth = CallHealth(),
+        val recording: RecordingState = RecordingState.NONE,
+        val route: RouteState = RouteState.SETTLED,
+        /** Their version can show pictures. */
+        val canVideo: Boolean = false,
+        val myCamera: Boolean = false,
+        val theirCamera: Boolean = false,
+        /** Width by height of their picture; 0 until the first one. */
+        val theirShape: Float = 0f,
     ) : CallState
     data class Ended(val reason: String) : CallState
 }
@@ -57,7 +65,12 @@ object Calls {
     private const val REACH_MS = 60_000L
     /** The caller waits this much past the partner's ring, for an answer at the last second to connect. */
     private const val CONNECT_GRACE_MS = 20_000L
+    /** No answer to being asked by then means no. */
+    private const val ANSWER_MS = 30_000L
     private const val ENDED_SHOWN_MS = 2_000L
+    /** How long an answered call may take to find a line, and how long the caller may take to agree to use its own. */
+    private const val LINE_MS = 75_000L
+    private const val CLAIM_MS = 6_000
 
     private val _state = MutableStateFlow<CallState>(CallState.Idle)
     val state: StateFlow<CallState> = _state
@@ -68,6 +81,13 @@ object Calls {
     private var id: String? = null
     private var key: ByteArray? = null
     @Volatile private var session: CallSession? = null
+    @Volatile private var deal: RecordingDeal? = null
+    @Volatile private var track: OwnTrack? = null
+    private var unanswered: ScheduledFuture<*>? = null
+    /** On the phone being called: the lines the call could use. */
+    private var lines: CallLines<TorTransport.Stream>? = null
+    /** On the caller's phone: the line it opened while ringing, until the other phone wants it. */
+    private var offered: TorTransport.Stream? = null
     private lateinit var app: Context
 
     private val busy: Boolean get() = _state.value !is CallState.Idle && _state.value !is CallState.Ended
@@ -95,6 +115,41 @@ object Calls {
         if (callId != id || _state.value != CallState.Calling(reached = false)) return
         _state.value = CallState.Calling(reached = true)
         ringFor(callId, RING_MS + CONNECT_GRACE_MS, "No answer")
+        worker.execute { offerLine(callId) }
+    }
+
+    /**
+     * We just reached their phone, but it may not be able to reach ours: open the call's line from here as well, for them
+     * to use once they accept (an older version refuses it).
+     */
+    private fun offerLine(callId: String) {
+        val stream = runCatching { Session.running()!!.openCallStream(callId) }.getOrNull() ?: return
+        val callKey = synchronized(this) {
+            if (callId != id || _state.value !is CallState.Calling) {
+                stream.close()
+                return
+            }
+            offered = stream
+            key ?: return
+        }
+        // It took over the open connection: have another for what else there is to send, such as hanging up.
+        runCatching { Session.running()?.warmForCall() }
+        stream.timeoutMs = 0
+        val used = CallLines.wanted(stream.input) && synchronized(this) {
+            (callId == id && _state.value is CallState.Calling).also {
+                if (it) {
+                    timeout?.cancel(false)
+                    _state.value = CallState.Connecting
+                    offered = null
+                }
+            }
+        }
+        if (!used) return stream.close()
+        if (runCatching { CallLines.agree(stream.output) }.isFailure) {
+            stream.close()
+            return finish(callId, "Couldn't connect")
+        }
+        run(callId, callKey, stream, caller = true)
     }
 
     /** From the partner, via the encrypted message path. */
@@ -107,6 +162,10 @@ object Calls {
             } else {
                 id = signal.id
                 key = signal.key
+                lines = CallLines { line ->
+                    line.timeoutMs = CLAIM_MS
+                    CallLines.ask(line.input, line.output)
+                }
                 _state.value = CallState.Ringing
                 Alerts.incomingCall(app)
                 ringFor(signal.id, RING_MS, "Missed call")
@@ -131,8 +190,10 @@ object Calls {
         Alerts.cancelCall(app)
         _state.value = CallState.Connecting
         CallService.start(app)
+        val from = lines ?: return
+        worker.execute { from.ours(runCatching { Session.running()!!.openCallStream(callId) }.getOrNull()) }
         worker.execute {
-            val stream = runCatching { Session.running()!!.openCallStream(callId) }.getOrNull()
+            val stream = from.first(LINE_MS)
             if (stream == null) {
                 finish(callId, "Couldn't connect")
                 worker.execute { runCatching { Session.running()?.sendCallEnd(callId, "failed") } }
@@ -152,8 +213,17 @@ object Calls {
         finish(callId, shown)
     }
 
-    /** The partner accepted: their phone opened a stream to ours. Runs the call on this (network) thread. */
+    /**
+     * Their phone opened a stream to ours. If they are the one calling, it's for us to use once we accept. Otherwise they
+     * accepted, and the call runs on this (network) thread.
+     */
     fun onStream(callId: String, stream: TorTransport.Stream): Boolean {
+        val spare = synchronized(this) { lines.takeIf { callId == id && (_state.value == CallState.Ringing || _state.value == CallState.Connecting) } }
+        if (spare != null) {
+            // The line lives as long as this thread stays: until the call is over, or it's closed unused.
+            if (spare.theirs(stream)) while (synchronized(this) { callId == id } && !stream.closed) Thread.sleep(250)
+            return true
+        }
         val callKey = synchronized(this) {
             if (callId != id || _state.value !is CallState.Calling) return false
             timeout?.cancel(false)
@@ -166,22 +236,91 @@ object Calls {
 
     fun setMuted(muted: Boolean) {
         session?.muted = muted
-        (_state.value as? CallState.Active)?.let { _state.value = it.copy(muted = muted) }
+        change { it.copy(muted = muted) }
+    }
+
+    /** Your answer when their calls go direct and yours use Tor, for this call only. */
+    fun goDirect(yes: Boolean) = worker.execute { session?.goDirect(yes) }
+
+    /** Turns this phone's camera on or off for them. The screen opens the camera itself, and hands over its pictures. */
+    fun setCamera(on: Boolean) {
+        val call = session ?: return
+        if ((_state.value as? CallState.Active)?.myCamera == on) return
+        change { it.copy(myCamera = on) }
+        // As it stands by then: two quick taps may run in either order.
+        worker.execute { call.setCamera((_state.value as? CallState.Active)?.myCamera == true) }
+        handsFree()
+    }
+
+    val video: CallVideo? get() = session?.video
+
+    /** With pictures nobody holds the phone to an ear: the speaker, unless a headset is on. */
+    private fun handsFree() {
+        val now = _state.value as? CallState.Active ?: return
+        if ((now.myCamera || now.theirCamera) && !now.speaker && !CallService.headset(app)) setSpeaker(true)
+    }
+
+    // The state is changed from the network's, the camera's and the screen's threads.
+    @Synchronized
+    private fun change(to: (CallState.Active) -> CallState.Active) {
+        (_state.value as? CallState.Active)?.let { _state.value = to(it) }
     }
 
     fun setSpeaker(on: Boolean) {
         CallService.speaker(app, on)
-        (_state.value as? CallState.Active)?.let { _state.value = it.copy(speaker = on) }
+        change { it.copy(speaker = on) }
+    }
+
+    /** Asks the partner to record this call. */
+    fun askToRecord() = worker.execute { deal?.ask() }
+
+    fun answerRecording(yes: Boolean) = worker.execute { deal?.answer(yes) }
+
+    fun stopRecording() = worker.execute { deal?.stop() }
+
+    /** Recording was asked for, agreed, refused or stopped. Only a yes from both gets here with ON. */
+    private fun onRecording(now: RecordingState, recordingId: String?) {
+        unanswered?.cancel(false)
+        if (now == RecordingState.ASKING) unanswered = timer.schedule({ stopRecording() }, ANSWER_MS, TimeUnit.MILLISECONDS)
+        val ended = track
+        track = null
+        val messenger = Session.running()
+        if (ended != null) worker.execute { ended.take().let { (voice, ms) -> runCatching { messenger?.recordings?.end(ended.id, voice, ms) } } }
+        if (now == RecordingState.ON && recordingId != null) {
+            runCatching { messenger!!.recordings.begin(recordingId, System.currentTimeMillis()) }
+                .onSuccess { track = OwnTrack(recordingId) }
+                // This phone can't keep it, so it isn't recorded, and neither phone says it is.
+                .onFailure { stopRecording() }
+        }
+        change { it.copy(recording = now) }
     }
 
     private fun run(callId: String, callKey: ByteArray, stream: TorTransport.Stream, caller: Boolean) {
-        val direct = runCatching { Session.running()?.directCalls() }.getOrNull() ?: true
+        // What can't be read counts as Tor: an address is never given away by mistake.
+        val direct = runCatching { Session.running()?.directCalls() }.getOrNull() ?: false
+        // Said before the call counts as active; shown as soon as it does.
+        var route = RouteState.SETTLED
+        var canVideo = false
         val call = CallSession(
             stream, callKey, caller, direct,
-            onPath = { on -> (_state.value as? CallState.Active)?.let { _state.value = it.copy(direct = on) } },
-            onHealth = { health -> (_state.value as? CallState.Active)?.let { _state.value = it.copy(health = health) } },
+            onRoute = { now ->
+                route = now
+                change { it.copy(route = now) }
+            },
+            onCanVideo = {
+                canVideo = true
+                change { it.copy(canVideo = true) }
+            },
+            onTheirCamera = { on, width, height ->
+                change { it.copy(theirCamera = on, theirShape = if (height > 0) width / height.toFloat() else 0f) }
+                handsFree()
+            },
+            onPath = { on -> change { it.copy(direct = on) } },
+            onHealth = { health -> change { it.copy(health = health) } },
+            onRecording = { deal?.received(it) },
+            onOwnVoice = { track?.add(it) },
         ) { rtt ->
-            (_state.value as? CallState.Active)?.let { _state.value = it.copy(rttMs = rtt) }
+            change { it.copy(rttMs = rtt) }
         }
         synchronized(this) {
             if (id != callId) {
@@ -189,7 +328,8 @@ object Calls {
                 return
             }
             session = call
-            _state.value = CallState.Active(since = System.currentTimeMillis())
+            deal = RecordingDeal(call::sendRecording, ::onRecording)
+            _state.value = CallState.Active(since = System.currentTimeMillis(), route = route, canVideo = canVideo)
         }
         CallService.inCall(app)
         call.run()
@@ -211,6 +351,13 @@ object Calls {
         key?.fill(0)
         key = null
         timeout?.cancel(false)
+        lines?.end()
+        lines = null
+        offered?.close()
+        offered = null
+        // What was recorded until now is kept, however the call ended.
+        deal?.over()
+        deal = null
         session?.close()
         session = null
         if (::app.isInitialized) {

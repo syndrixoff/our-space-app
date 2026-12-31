@@ -85,15 +85,15 @@ class PhysicsTest {
         val end = Moves.interpolate(keys, 1f)
         assertEquals(2f, end.sx, 1e-4f)
         assertEquals("sy follows sx unless given", 2f, end.sy, 1e-4f)
-        // The curve's overshoot carries the last key on past its mark, the way it was heading.
+        // A curve that overshoots would carry the last key on past its mark, the way it was heading.
         assertTrue(Moves.interpolate(keys, 1.1f).sx > 2f)
         assertTrue(Moves.interpolate(keys, -0.1f).x < 0f)
     }
 
     @Test
-    fun theDesignCurveOvershootsAndComesBack() {
-        val peak = (1..99).maxOf { DesignEase.transform(it / 100f) }
-        assertTrue("past the mark ($peak)", peak > 1.02f)
+    fun theCurveStartsAndEndsGentlyAndNeverOvershoots() {
+        assertTrue((0..100).all { DesignEase.transform(it / 100f) in 0f..1f })
+        assertTrue(DesignEase.transform(0.1f) < 0.1f && DesignEase.transform(0.9f) > 0.9f)
         assertEquals(1f, DesignEase.transform(1f), 1e-3f)
         assertFalse(abs(DesignEase.transform(0f)) > 1e-3f)
     }

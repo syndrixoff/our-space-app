@@ -3,9 +3,8 @@
     <string name="app_label">Calculator</string>
     <string name="disguise_calculator">Calculator</string>
     <string name="disguise_notes">Notes</string>
+    <string name="disguise_satella">Satella</string>
     <!-- Notifications stay in disguise: no names, no message text. -->
-    <string name="alert_calculator">History synced</string>
-    <string name="alert_notes">Notes synced</string>
     <string name="alert_running">Ready</string>
     <string name="alert_syncing">Syncing</string>
     <string name="channel_running">Background sync</string>
@@ -15,11 +14,8 @@
     <string name="alert_sharing">Location on until %1$s</string>
     <string name="alert_stop">Stop</string>
     <string name="alert_urgent">Urgent: open now</string>
-    <string name="channel_calls">Calls</string>
-    <string name="channel_in_call">Ongoing call</string>
-    <string name="alert_call">Incoming call</string>
-    <string name="alert_in_call">Call in progress</string>
-    <string name="alert_hang_up">Hang up</string>
-    <!-- The real name, shown only inside: in the welcome animation and as the private space title. -->
+    <string name="channel_calls">Reminders</string>
+    <string name="channel_in_call">In progress</string>
+    <!-- The real name, shown only inside: as the private space title. -->
     <string name="space_name">Our Space</string>
 </resources>

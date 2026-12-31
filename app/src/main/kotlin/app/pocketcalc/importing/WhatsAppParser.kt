@@ -1,5 +1,6 @@
 package app.pocketcalc.importing
 
+import java.time.DateTimeException
 import java.time.LocalDateTime
 import java.time.ZoneId
 
@@ -59,7 +60,9 @@ object WhatsAppParser {
             var body = rest.substring(split + 2).removeSuffix(EDITED).trimEnd()
             val media = mediaPlaceholders.any { it.matches(body) }
             if (media) body = ""
-            ParsedMessage(timestamp(entry, dayFirst, zone), sender, body, media)
+            // A date that can't be (the 31st of February) costs that one message, not the whole chat.
+            val sentAt = try { timestamp(entry, dayFirst, zone) } catch (impossible: DateTimeException) { return@mapNotNull null }
+            ParsedMessage(sentAt, sender, body, media)
         }
         require(messages.isNotEmpty()) { "no messages in this export" }
         return ParsedChat(ChatSource.WHATSAPP, "WhatsApp chat", messages.sortedBy { it.sentAt })

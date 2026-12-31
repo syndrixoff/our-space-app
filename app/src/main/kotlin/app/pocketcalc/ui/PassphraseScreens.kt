@@ -18,14 +18,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import android.os.SystemClock
 import android.provider.Settings
+import app.pocketcalc.data.Finger
 import app.pocketcalc.data.Session
 import app.pocketcalc.data.ThrottleStore
 import app.pocketcalc.data.UnlockThrottle
 import app.pocketcalc.data.Vault
+import app.pocketcalc.ui.theme.AppIcons
 import app.pocketcalc.ui.theme.Field
+import app.pocketcalc.ui.theme.Warn
 import app.pocketcalc.ui.theme.FormMessage
 import app.pocketcalc.ui.theme.Palette
 import app.pocketcalc.ui.theme.PrimaryButton
+import app.pocketcalc.ui.theme.SecondaryButton
 import app.pocketcalc.ui.theme.SecurePage
 import app.pocketcalc.ui.theme.shake
 import kotlinx.coroutines.Dispatchers
@@ -45,12 +49,12 @@ private fun Working(text: String) {
         delay(12_000)
         slow = true
     }
-    CircularProgressIndicator(color = Palette.Rose, strokeWidth = 3.dp, modifier = Modifier.size(36.dp))
+    CircularProgressIndicator(color = Palette.RoseText, strokeWidth = 3.dp, modifier = Modifier.size(36.dp))
     Text(text, color = Palette.TextDim, fontSize = 14.sp)
     if (slow) {
         Text(
             "Your phone's security chip is busy with other apps. It usually clears by itself; if it doesn't in a few minutes, restart the phone. Nothing is lost.",
-            color = Palette.Butter, fontSize = 14.sp,
+            color = Palette.ButterLine, fontSize = 14.sp,
         )
     }
 }
@@ -78,23 +82,19 @@ fun CreatePassphraseScreen(migrating: Boolean, onCreated: () -> Unit) {
         if (migrating) "Your messages will also need it after your phone restarts. Nothing is lost." else
             "It encrypts everything here. You type it only after a restart or a full lock; the rest of the time your code is enough.",
     ) {
-        Field(error = problem != null) {
+        Field(error = problem != null, info = "a good passphrase" to "A short sentence is easier to remember than a word, and harder to guess.") {
             PrivateTextField(value = passphrase, onValueChange = { passphrase = it }, hint = "Passphrase", textSecret = true, modifier = Modifier.fillMaxWidth())
         }
         Field(error = confirm.isNotEmpty() && confirm != passphrase) {
             PrivateTextField(value = confirm, onValueChange = { confirm = it }, hint = "Repeat passphrase", textSecret = true, modifier = Modifier.fillMaxWidth())
         }
         FormMessage(problem ?: failure)
-        Text(
-            "If you forget it, no one can recover your messages. A short sentence in Tamil or English is easier to remember than a word.",
-            color = Palette.TextFaint,
-            fontSize = 13.sp,
-        )
+        Warn("If you forget it, no one can recover your messages.")
         if (working) {
             Working("Securing your vault…")
         } else {
             PrimaryButton(
-                if (migrating) "Protect my messages" else "Create vault",
+                if (migrating) "Protect" else "Create vault",
                 Modifier.fillMaxWidth(),
                 enabled = passphrase.isNotEmpty() && problem == null && confirm == passphrase,
             ) {
@@ -109,7 +109,7 @@ fun CreatePassphraseScreen(migrating: Boolean, onCreated: () -> Unit) {
     }
 }
 
-/** Asked once after a restart or Full Lock, between the calculator and the welcome video. */
+/** Asked once after a restart or Full Lock, between the disguise and the private space. */
 @Composable
 fun UnlockScreen(onUnlocked: () -> Unit) {
     val context = LocalContext.current
@@ -119,6 +119,25 @@ fun UnlockScreen(onUnlocked: () -> Unit) {
     var working by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var wrongTries by remember { mutableIntStateOf(0) }
+    var finger by remember { mutableStateOf(Finger.ready(context)) }
+
+    fun useFinger() {
+        scope.launch {
+            when (Finger.unlock(context)) {
+                Finger.Result.DONE -> {
+                    gate?.passphraseTried?.invoke(true)
+                    onUnlocked()
+                }
+                Finger.Result.CHANGED -> {
+                    finger = false
+                    message = "The fingerprints or faces on this phone changed. Use your passphrase, then turn this on again in Settings."
+                }
+                Finger.Result.FAILED -> message = "That didn't work. Use your passphrase."
+                Finger.Result.CANCELLED -> Unit
+            }
+        }
+    }
+    LaunchedEffect(Unit) { if (finger) useFinger() }
 
     SecurePage("Welcome back", "Your passphrase opens your messages after a restart or a full lock.") {
         Field(Modifier.shake(wrongTries), error = message != null) {
@@ -140,6 +159,7 @@ fun UnlockScreen(onUnlocked: () -> Unit) {
                     when {
                         result.getOrNull() == true -> {
                             Throttle.reset(context)
+                            Finger.resume(context)
                             gate?.passphraseTried?.invoke(true)
                             onUnlocked()
                         }
@@ -152,6 +172,61 @@ fun UnlockScreen(onUnlocked: () -> Unit) {
                             message = if (delay > 0) "Wrong passphrase. Wait ${seconds(delay)} before trying again." else "Wrong passphrase."
                         }
                     }
+                }
+            }
+            if (finger) SecondaryButton("Fingerprint or face", Modifier.fillMaxWidth(), icon = AppIcons.Finger) { useFinger() }
+        }
+    }
+}
+
+/** Turning on [Finger]. The passphrase first, so someone holding an unlocked phone can't quietly add a way in. */
+@Composable
+fun FingerScreen(onDone: () -> Unit, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var passphrase by remember { mutableStateOf("") }
+    var working by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var wrongTries by remember { mutableIntStateOf(0) }
+
+    SecurePage(
+        "Fingerprint or face",
+        "Opens your messages instead of the passphrase.",
+        onBack = onBack,
+    ) {
+        Warn("Anyone who can hold your finger to the phone, even while you sleep, could use it. Every fingerprint saved on this phone works, so check whose they are.")
+        Field(
+            Modifier.shake(wrongTries), error = message != null,
+            info = "when you still need it" to "You still need the passphrase after several wrong codes, for backups, and if the fingerprints on this phone change.",
+        ) {
+            PrivateTextField(value = passphrase, onValueChange = { passphrase = it }, hint = "Your passphrase", textSecret = true, modifier = Modifier.fillMaxWidth())
+        }
+        FormMessage(message)
+        if (working) {
+            Working("Checking…")
+        } else {
+            PrimaryButton("Turn on", Modifier.fillMaxWidth(), enabled = passphrase.isNotEmpty()) {
+                val wait = Throttle.secondsLeft(context)
+                if (wait > 0) {
+                    message = "Too many wrong tries. Wait ${seconds(wait)}."
+                    wrongTries++
+                } else scope.launch {
+                    working = true
+                    val right = withContext(Dispatchers.Default) { runCatching { Session.checkPassphrase(context, passphrase) }.getOrDefault(false) }
+                    if (right) {
+                        Throttle.reset(context)
+                        when (Finger.turnOn(context)) {
+                            Finger.Result.DONE -> onDone()
+                            Finger.Result.CANCELLED -> message = null
+                            else -> message = "This phone couldn't set it up. Nothing changed."
+                        }
+                    } else {
+                        passphrase = ""
+                        wrongTries++
+                        val delay = Throttle.recordFailure(context)
+                        message = if (delay > 0) "Wrong passphrase. Wait ${seconds(delay)}." else "Wrong passphrase."
+                    }
+                    working = false
                 }
             }
         }
@@ -187,7 +262,7 @@ fun ChangePassphraseScreen(onChanged: () -> Unit, onBack: () -> Unit) {
         if (working) {
             Working("Re-protecting your vault…")
         } else {
-            PrimaryButton("Change passphrase", Modifier.fillMaxWidth(), enabled = current.isNotEmpty() && next.isNotEmpty() && problem == null && confirm == next) {
+            PrimaryButton("Change", Modifier.fillMaxWidth(), enabled = current.isNotEmpty() && next.isNotEmpty() && problem == null && confirm == next) {
                 val wait = Throttle.secondsLeft(context)
                 if (wait > 0) {
                     message = "Too many wrong tries. Wait ${seconds(wait)}."

@@ -1,5 +1,8 @@
 package app.pocketcalc.importing
 
+import app.pocketcalc.ui.theme.fadingScroll
+import app.pocketcalc.ui.theme.PlaceholderCards
+import app.pocketcalc.ui.theme.PageColumn
 import app.pocketcalc.ui.theme.ScreenTitle
 import app.pocketcalc.ui.theme.Palette
 import android.net.Uri
@@ -15,11 +18,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -31,7 +31,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -103,31 +102,31 @@ fun ImportScreen(beforePicker: () -> Unit, onDone: () -> Unit) {
         }
     }
 
-    Column(
+    PageColumn(
         modifier = Modifier
             .fillMaxSize()
             .background(Palette.Night)
             .safeDrawingPadding()
-            .verticalScroll(rememberScrollState())
+            .fadingScroll()
             .padding(horizontal = 24.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        gap = 16.dp,
     ) {
-        ScreenTitle("Import chat history", onDone, Modifier.padding(start = 0.dp))
+        ScreenTitle("Import chat history", onDone, sides = 0.dp)
 
         when (val current = step) {
             Step.Choose -> {
-                Text("Bring your old conversation in. Every message keeps its original date and time.", color = Color.LightGray)
+                Text("Bring your old conversation in. Every message keeps its original date and time.", color = Palette.TextDim)
                 Heading("From WhatsApp")
                 Text(
                     "Open your chat → ⋮ → More → Export chat → Without media. Save the file to your phone (for example to Files), then choose it here.",
-                    color = Color.Gray,
+                    color = Palette.TextFaint,
                 )
                 Heading("From Instagram")
                 Text(
                     "Settings → Accounts Center → Your information and permissions → Download your information. " +
                         "Choose Messages, format JSON. Instagram emails you when the download is ready (hours to a few days). " +
                         "Download the .zip to your phone, then choose it here.",
-                    color = Color.Gray,
+                    color = Palette.TextFaint,
                 )
                 Button(
                     onClick = {
@@ -136,17 +135,17 @@ fun ImportScreen(beforePicker: () -> Unit, onDone: () -> Unit) {
                     },
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                 ) { Text("Choose export file") }
-                Text("Text only for now: photos, videos and voice notes show as \"media not imported\".", color = Color.Gray, fontSize = 13.sp)
+                Text("Text only for now: photos, videos and voice notes show as \"media not imported\".", color = Palette.TextFaint, fontSize = 13.sp)
             }
 
             Step.Reading, Step.Saving -> {
-                CircularProgressIndicator(color = Accent)
-                Text(if (current == Step.Reading) "Reading the export…" else "Encrypting and saving…", color = Color.LightGray)
+                Text(if (current == Step.Reading) "Reading the export…" else "Encrypting and saving…", color = Palette.TextDim)
+                PlaceholderCards()
             }
 
             is Step.PickChat -> {
                 Heading("Which conversation?")
-                Text("Pick the chat with your partner.", color = Color.Gray)
+                Text("Pick the chat with your partner.", color = Palette.TextFaint)
                 for (chat in current.chats) {
                     Choice("${chat.title}", "${chat.messages.size} messages · ${range(chat)}") { step = Step.PickMe(chat) }
                 }
@@ -154,9 +153,9 @@ fun ImportScreen(beforePicker: () -> Unit, onDone: () -> Unit) {
 
             is Step.PickMe -> {
                 val chat = current.chat
-                Text("${chat.messages.size} messages from ${chat.source.label}, ${range(chat)}.", color = Color.LightGray)
+                Text("${chat.messages.size} messages from ${chat.source.label}, ${range(chat)}.", color = Palette.TextDim)
                 Heading("Which one is you?")
-                Text("Your messages go on the right, your partner's on the left.", color = Color.Gray)
+                Text("Your messages go on the right, your partner's on the left.", color = Palette.TextFaint)
                 for (sender in chat.senders.take(6)) {
                     val count = chat.messages.count { it.sender == sender }
                     Choice(sender, "$count messages") { save(chat, sender) }
@@ -168,26 +167,26 @@ fun ImportScreen(beforePicker: () -> Unit, onDone: () -> Unit) {
                 Text(
                     if (current.added == 0) "These messages were already here, so nothing was added."
                     else "Added ${current.added} messages. Your chat now holds ${current.total}.",
-                    color = Color.LightGray,
+                    color = Palette.TextDim,
                 )
                 Text(
                     "The export file you picked is still on your phone, unencrypted. Delete it so there's no readable copy left.",
-                    color = Color.Gray,
+                    color = Palette.TextFaint,
                 )
                 when (deleted) {
                     true -> Text("Export file deleted.", color = Accent)
-                    false -> Text("Couldn't delete it from here. Delete it in your Files app.", color = Color(0xFFFF8A80))
+                    false -> Text("Couldn't delete it from here. Delete it in your Files app.", color = Palette.Danger)
                     null -> OutlinedButton(onClick = {
                         deleted = picked?.let { uri ->
                             runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }.getOrDefault(false)
                         } ?: false
-                    }) { Text("Delete the export file", color = Color.White) }
+                    }) { Text("Delete the export file", color = Palette.Bright) }
                 }
                 Button(onClick = onDone, modifier = Modifier.fillMaxWidth()) { Text("Done") }
             }
 
             is Step.Failed -> {
-                Text(current.message, color = Color(0xFFFF8A80))
+                Text(current.message, color = Palette.Danger)
                 Button(onClick = { step = Step.Choose }, modifier = Modifier.fillMaxWidth()) { Text("Try again") }
             }
         }
@@ -196,7 +195,7 @@ fun ImportScreen(beforePicker: () -> Unit, onDone: () -> Unit) {
 
 @Composable
 private fun Heading(text: String) {
-    Text(text, color = Color.White, fontSize = 20.sp, modifier = Modifier.padding(top = 12.dp))
+    Text(text, color = Palette.Bright, fontSize = 20.sp, modifier = Modifier.padding(top = 16.dp))
 }
 
 @Composable
@@ -209,8 +208,8 @@ private fun Choice(title: String, detail: String, onClick: () -> Unit) {
             .clickable(onClick = onClick)
             .padding(16.dp),
     ) {
-        Text(title, color = Color.White, fontSize = 17.sp)
-        Text(detail, color = Color.Gray, fontSize = 13.sp)
+        Text(title, color = Palette.Bright, fontSize = 17.sp)
+        Text(detail, color = Palette.TextFaint, fontSize = 13.sp)
     }
 }
 

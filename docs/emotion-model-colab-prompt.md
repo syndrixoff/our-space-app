@@ -1,6 +1,6 @@
-# Prompt for web Claude: train the on-device emotion model
+# Prompt for a web assistant: train the on-device emotion model
 
-Paste everything below the line into a new web Claude chat. It replaces the app's current word-list
+Paste everything below the line into a new web assistant chat. It replaces the app's current word-list
 mood insights (`together/Insights.kt`) with a small trained model later. The word list keeps working
 until then.
 

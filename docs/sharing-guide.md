@@ -23,11 +23,11 @@ The app asks for this after pairing; say yes.
 
 Each app pairs with exactly one partner.
 
-**Together in person:** both open **Pair**. One shows the QR code, the other taps "Scan their QR code".
+**Together in person:** both open **Pair**. One shows the QR code, the other taps "Scan".
 
 **Far apart:**
 1. Both open the app, unlock, and open **Pair**. Wait until your code shows (up to a minute while Tor starts).
-2. One of you taps **"Send it to them"** and sends the code on WhatsApp (or any app).
+2. One of you taps **"Send"** and sends the code on WhatsApp (or any app).
 3. **Come straight back to the Pair screen and keep it open, screen on.** The app stays unlocked for 2 minutes
    while you send it.
 4. The other pastes the code. Their phone keeps trying for up to 3 minutes: be patient the first time.
@@ -39,8 +39,9 @@ Each app pairs with exactly one partner.
 - **Messages** take 1-2 seconds once both phones are connected; the very first one after opening can take up to a
   minute while Tor finds the other phone. If the header says the other phone isn't reachable, it's asleep or offline:
   messages go the moment it's back.
-- **Calls** go straight between the phones when your networks allow it (fast, clear; your partner's phone learns
-  your IP address), otherwise over Tor (slower: about 1 second of delay). The call screen shows which.
+- **Calls**, voice and video, go straight between your phones when your networks allow it, so your partner's phone learns
+  your IP address. Turn off direct calls in Settings to use Tor instead (about 1 second of delay, and poor video). The
+  call screen shows which. If only one of you uses Tor, that person is asked before a call goes direct.
 - **SOS** (map screen, hold the button): also set **"Add an SMS backup for SOS"** with your partner's number. If the
   SOS hasn't arrived over the internet in 15 seconds, a plain SMS with your location goes too.
 - **Formatting** in chat: `*bold*`, `_italic_`, `~strike~`, `` `mono` ``.

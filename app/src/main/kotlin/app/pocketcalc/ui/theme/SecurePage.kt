@@ -29,10 +29,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -69,19 +67,19 @@ fun SecurePage(
     GlowBackground {
         Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
             if (onBack != null) ScreenTitle("", onBack)
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+            PageColumn(
+                center = true,
+                gap = 16.dp,
                 modifier = Modifier
                     .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
+                    .fadingScroll()
                     .padding(horizontal = 24.dp)
                     .padding(top = if (onBack == null) 48.dp else 8.dp, bottom = 32.dp),
             ) {
                 Badge(icon)
-                Text(title, color = Palette.Text, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
-                Text(subtitle, color = Palette.TextDim, fontSize = 15.sp, textAlign = TextAlign.Center)
-                Spacer(Modifier.height(6.dp))
+                Text(title, color = Palette.Text, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center, style = Even)
+                Text(subtitle, color = Palette.TextDim, fontSize = 15.sp, textAlign = TextAlign.Center, style = Even)
+                Spacer(Modifier.height(8.dp))
                 content()
             }
         }
@@ -102,19 +100,23 @@ private fun Badge(icon: ImageVector) {
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier.size(72.dp).clip(RoundedCornerShape(24.dp)).background(LoveGradient),
-        ) { Icon(icon, null, tint = Color.White, modifier = Modifier.size(34.dp)) }
+        ) { Icon(icon, null, tint = Palette.OnRose, modifier = Modifier.size(34.dp)) }
     }
 }
 
-/** A hand-drawn box around a text field, as in the design, so every input in the app looks the same. */
+/** A hand-drawn box around a text field, as in the design, so every input in the app looks the same. [info]: what it's about, and a tip. */
 @Composable
-fun Field(modifier: Modifier = Modifier, error: Boolean = false, content: @Composable () -> Unit) {
-    Box(
+fun Field(modifier: Modifier = Modifier, error: Boolean = false, info: Pair<String, String>? = null, content: @Composable () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .fillMaxWidth()
             .inkCard(Palette.GlassHigh, if (error) Palette.Danger else InkCream.copy(alpha = 0.85f), radius = 18f, seed = 77)
-            .padding(horizontal = 18.dp, vertical = 8.dp),
-    ) { content() }
+            .padding(start = 16.dp, end = if (info == null) 16.dp else 4.dp, top = 8.dp, bottom = 8.dp),
+    ) {
+        Box(Modifier.weight(1f)) { content() }
+        if (info != null) Info(info.second, info.first)
+    }
 }
 
 /** A message under the fields that slides in and out instead of popping. */
@@ -123,10 +125,10 @@ fun FormMessage(text: String?, color: Color = Palette.Danger) {
     AnimatedVisibility(text != null, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(color.copy(alpha = 0.12f)).padding(horizontal = 14.dp, vertical = 10.dp),
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(color.copy(alpha = 0.12f)).padding(horizontal = 16.dp, vertical = 12.dp),
         ) {
-            Box(Modifier.size(8.dp).clip(CircleShape).background(color))
-            Spacer(Modifier.width(10.dp))
+            Icon(if (color == Palette.Danger) AppIcons.Warning else AppIcons.Info, null, tint = color, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(12.dp))
             Text(text.orEmpty(), color = color, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
         }
     }

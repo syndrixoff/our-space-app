@@ -1,8 +1,10 @@
 package app.pocketcalc.ui
 
+import app.pocketcalc.ui.theme.rise
+import androidx.compose.animation.core.EaseInOut
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.EaseOut
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -33,6 +35,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -68,6 +71,8 @@ import app.pocketcalc.chat.VanishRoom
 import app.pocketcalc.media.Photos
 import app.pocketcalc.ui.theme.AppIcons
 import app.pocketcalc.ui.theme.InkCream
+import app.pocketcalc.ui.theme.Looks
+import app.pocketcalc.ui.theme.mix
 import app.pocketcalc.ui.theme.LocalCalm
 import app.pocketcalc.ui.theme.Palette
 import app.pocketcalc.ui.theme.RoundIcon
@@ -83,8 +88,9 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private val Dark = Color(0xFF17101C)
-private val Haze = Color(0xFF2E2338)
+// The look's own dark, darker still. (A light look hands over to its dark pair in here: Looks.lightsOut.)
+private val Dark get() = if (Looks.now.id == 0) Color(0xFF17101C) else mix(Palette.Night, Color.Black, 0.42f)
+private val Haze get() = if (Looks.now.id == 0) Color(0xFF2E2338) else mix(Palette.Glass, Color.Black, 0.2f)
 /** The last moments of a message: it crumbles into dust. */
 private const val DUST_MS = 900L
 
@@ -95,6 +101,11 @@ private const val DUST_MS = 900L
  */
 @Composable
 internal fun VanishScreen(chat: Messenger, partner: String, online: Boolean, onLeave: () -> Unit) {
+    // The lights go off when you come in, and on again when you leave.
+    DisposableEffect(Unit) {
+        Looks.lightsOut()
+        onDispose { Looks.lightsOn() }
+    }
     val room = chat.vanish
     val messages by room.messages.collectAsState()
     val scope = rememberCoroutineScope()
@@ -143,9 +154,9 @@ internal fun VanishScreen(chat: Messenger, partner: String, online: Boolean, onL
         Text(
             if (able) "Never saved: not on this phone, not on $partner's. Your pet can't read it."
             else "$partner's app can't do this yet. It needs this version, and to have been online once since.",
-            color = if (able) Palette.TextFaint else Palette.Butter, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp),
+            color = if (able) Palette.TextFaint else Palette.ButterLine, fontSize = 13.sp, modifier = Modifier.rise(1).padding(horizontal = 24.dp),
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.rise(2).padding(horizontal = 24.dp, vertical = 12.dp)) {
             for (choice in VanishRoom.CHOICES) {
                 val chosen = choice == seconds
                 Text(
@@ -160,7 +171,7 @@ internal fun VanishScreen(chat: Messenger, partner: String, online: Boolean, onL
                         }
                         .clip(RoundedCornerShape(14.dp))
                         .background(if (chosen) Palette.Violet else Haze)
-                        .padding(horizontal = 13.dp, vertical = 7.dp),
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
                 )
             }
         }
@@ -169,27 +180,27 @@ internal fun VanishScreen(chat: Messenger, partner: String, online: Boolean, onL
                 Text(
                     "Say something.\nIt's gone ${label(seconds)} after it's read.",
                     color = Palette.TextFaint, fontSize = 17.sp, lineHeight = 25.sp, textAlign = TextAlign.Center,
-                    modifier = Modifier.align(Alignment.Center),
+                    modifier = Modifier.align(Alignment.Center).rise(3),
                 )
             }
             LazyColumn(
                 state = list, reverseLayout = true,
-                verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.Bottom),
-                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.Bottom),
+                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
                 items(messages.asReversed(), key = { it.id }) { message ->
-                    VanishBubble(message, Modifier.animateItem(fadeInSpec = tween(220), placementSpec = spring(dampingRatio = 0.7f, stiffness = 300f), fadeOutSpec = tween(80))) {
+                    VanishBubble(message, Modifier.animateItem(fadeInSpec = tween(220), placementSpec = tween(300, easing = EaseInOut), fadeOutSpec = tween(80))) {
                         viewing = message.id
                     }
                 }
             }
         }
-        problem?.let { Text(it, color = Palette.Danger, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 20.dp)) }
+        problem?.let { Text(it, color = Palette.Danger, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 24.dp)) }
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(9.dp),
-            modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 14.dp).alpha(if (able) 1f else 0.5f),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth().rise(4).padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 16.dp).alpha(if (able) 1f else 0.5f),
         ) {
             RoundIcon(AppIcons.Photo, "Take a disappearing photo", size = 48.dp) { if (able) shooting = true }
             Box(
@@ -260,7 +271,7 @@ private fun VanishBubble(message: VanishMessage, modifier: Modifier, onOpen: () 
             }
         }
     }
-    val arrive by animateFloatAsState(1f, tween(200, easing = LinearEasing), label = "arrive")
+    val arrive by animateFloatAsState(1f, tween(200, easing = EaseOut), label = "arrive")
     val mine = message.fromMe
     val fill = if (mine) Palette.Violet else Haze
     Row(
@@ -286,7 +297,7 @@ private fun VanishBubble(message: VanishMessage, modifier: Modifier, onOpen: () 
                     if (image != null) Image(image, "Disappearing photo", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().aspectRatio(Photos.aspect(message.width, message.height)))
                 }
             } else {
-                Text(message.body, color = if (mine) Palette.Ink else Palette.Text, fontSize = 17.sp, lineHeight = 23.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
+                Text(message.body, color = if (mine) Palette.Ink else Palette.Text, fontSize = 17.sp, lineHeight = 23.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
             }
         }
         if (!mine) Countdown(message, left)

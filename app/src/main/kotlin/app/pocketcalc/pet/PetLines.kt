@@ -34,6 +34,14 @@ object PetLines {
     /** Never shown, from the model or the built-in lines. */
     const val BANNED = "knows you're okay"
 
+    // Match imperatives at a clause boundary. "I read it" and "No need to reply" are different.
+    private val messageCommand = Regex(
+        """(?:^|[.!?,:;])\s*(?:please\s+)?(?:go\s+)?(?:read\s+(?:it|that|this|(?:the|your|their)\s+(?:message|text))|reply|text\s+back|write\s+back)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private fun barred(line: String) = BANNED in line.lowercase() || messageCommand.containsMatchIn(line)
+
     private val APP_TO_MODEL = mapOf("hug" to "hugged", "feed" to "fed", "play" to "played", "pet" to "petted", "poke" to "poked")
 
     /** The app's name for something done to the pet ("feed", "poke") → the model's event. Other events already match. */
@@ -99,9 +107,21 @@ object PetLines {
             !PetRules.fitsState(say, c.type, c.time, c.hunger, c.energy) -> Rejection.STATE
             repeats && PetBrain.isRepeat(say, c.lastLines.takeLast(10) + c.disliked) -> Rejection.REPEAT
             !plain(say, c.ownWords) -> Rejection.NOT_ASCII
-            BANNED in say.lowercase() || PetRules.takesSides(say) -> Rejection.BANNED
+            barred(say) || PetRules.takesSides(say) -> Rejection.BANNED
             else -> null
         }
+    }
+
+    /** The shortest opening that counts as starting a recent line again: a name or "Hi!" alone doesn't. */
+    private const val SAME_OPENING = 12
+
+    /**
+     * True if [words], the first words shown of a line still being written, repeat one of the last lines or a disliked
+     * one: as a whole, or as the way that line began.
+     */
+    fun repeatsLately(words: String, c: Check): Boolean {
+        val lately = c.lastLines.takeLast(10) + c.disliked
+        return PetBrain.isRepeat(words, lately) || words.length >= SAME_OPENING && lately.any { it.startsWith(words, ignoreCase = true) }
     }
 
     /** True if [say] is plain ASCII once the pet's own words are taken out. */
@@ -119,7 +139,7 @@ object PetLines {
         tired: Boolean, lastLines: List<String>, disliked: Collection<String>, random: Random = Random.Default,
     ): String? {
         val fitting = lines["$type/$by"].orEmpty()
-            .filterNot { BANNED in it.lowercase() }
+            .filterNot { barred(it) }
             .filterNot { "{Y}" in it && names.you == null }
             .filterNot { tired && it.startsWith("*") }
             .map { fill(it.removePrefix("*"), names, streak, species) }

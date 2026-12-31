@@ -66,7 +66,8 @@ class SignalStore(private val db: SQLiteDatabase) : SignalProtocolStore {
     override fun getIdentity(remote: SignalProtocolAddress): IdentityKey? =
         blob("SELECT identity_key FROM signal_identities WHERE address = ?", address(remote))?.let { IdentityKey(it, 0) }
 
-    private fun markChanged() = db.execSQL("UPDATE partner SET identity_changed = 1, verified = 0")
+    /** Written again by the messenger after a refused message: its own transaction takes back what is written here. */
+    fun markChanged() = db.execSQL("UPDATE partner SET identity_changed = 1, verified = 0")
 
     // Sessions
 
@@ -91,7 +92,7 @@ class SignalStore(private val db: SQLiteDatabase) : SignalProtocolStore {
     )
 
     override fun containsSession(remote: SignalProtocolAddress): Boolean =
-        blob("SELECT record FROM signal_sessions WHERE address = ?", address(remote))?.let { SessionRecord(it).hasSenderChain(0.0) } ?: false
+        blob("SELECT record FROM signal_sessions WHERE address = ?", address(remote))?.let { SessionRecord(it).hasSenderChain() } ?: false
 
     override fun deleteSession(remote: SignalProtocolAddress) = db.execSQL("DELETE FROM signal_sessions WHERE address = ?", arrayOf<Any>(address(remote)))
 

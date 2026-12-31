@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <!-- Nothing but this app's own files, whatever a script tries. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' blob: data:; font-src 'self'" />
+  <title>Satella</title>
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <div id="canvas-wrap"></div>
+  <div id="labels-layer"></div>
+  <div id="night-vision-overlay"></div>
+
+  <!-- Top Planetarium Bar (Sky Guide / NASA Eyes inspired) -->
+  <header class="top-hud">
+    <div class="brand" id="btn-overview">
+      <div class="brand-mark">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M17.5 14.5A6.5 6.5 0 0 1 9.5 6.5a6.5 6.5 0 1 0 8 8Z" fill="rgba(255,255,255,0.24)"/>
+          <ellipse cx="12" cy="12" rx="10" ry="3.4" transform="rotate(-24 12 12)" stroke="rgba(255,222,165,0.9)" stroke-width="1.35"/>
+        </svg>
+      </div>
+      <div>
+        <div class="brand-title">Satella</div>
+        <div class="brand-sub" id="cosmic-clock">LIVE · EPHEMERIS</div>
+      </div>
+    </div>
+
+    <div class="hud-actions">
+      <button class="icon-btn" id="btn-search" title="Search Sky" aria-label="Search Sky">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+          <circle cx="11" cy="11" r="6.5"/>
+          <path d="M16 16l4.2 4.2"/>
+        </svg>
+      </button>
+      <button class="icon-btn active" id="btn-constellations" title="Constellations" aria-label="Toggle Constellations">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+          <circle cx="5" cy="7" r="1.5" fill="currentColor"/>
+          <circle cx="12" cy="5" r="1.5" fill="currentColor"/>
+          <circle cx="19" cy="10" r="1.5" fill="currentColor"/>
+          <circle cx="14" cy="18" r="1.5" fill="currentColor"/>
+          <path d="M6.4 6.6L10.6 5.4M13.3 5.9L17.7 9.1M18.2 11.3L14.8 16.7"/>
+        </svg>
+      </button>
+      <button class="icon-btn active" id="btn-orbits" title="Orbits" aria-label="Toggle Orbits">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+          <circle cx="12" cy="12" r="2.2" fill="currentColor"/>
+          <ellipse cx="12" cy="12" rx="9" ry="4.5" transform="rotate(-25 12 12)"/>
+          <ellipse cx="12" cy="12" rx="9" ry="4.5" transform="rotate(35 12 12)" opacity="0.5"/>
+        </svg>
+      </button>
+      <button class="icon-btn" id="btn-night" title="Night Vision Mode" aria-label="Toggle Night Vision">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M2 12s3.8-6.5 10-6.5S22 12 22 12s-3.8 6.5-10 6.5S2 12 2 12Z"/>
+          <circle cx="12" cy="12" r="3"/>
+        </svg>
+      </button>
+      <button class="icon-btn" id="btn-reset" title="Back to today" aria-label="Back to the whole system, today">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/>
+          <path d="M3 3v5h5"/>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- Solar Walk 2 / NASA Eyes Time Speed Pill -->
+  <div class="time-pill" id="time-pill">
+    <button class="time-btn" id="btn-time-pause" aria-label="Pause or Play">
+      <svg id="icon-pause" viewBox="0 0 24 24" fill="currentColor" width="12" height="12"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
+      <svg id="icon-play" viewBox="0 0 24 24" fill="currentColor" width="12" height="12" style="display:none"><path d="M7 4l13 8-13 8V4z"/></svg>
+    </button>
+    <button class="speed-chip active" data-speed="1">1×</button>
+    <button class="speed-chip" data-speed="5">5×</button>
+    <button class="speed-chip" data-speed="25">25×</button>
+    <button class="time-btn" id="btn-labels" title="Toggle Labels" aria-label="Toggle Labels">
+      <span class="lbl-badge">Aa</span>
+    </button>
+  </div>
+
+  <!-- Celestial Search Modal (Sky Guide / Stellarium inspired) -->
+  <div class="search-sheet hidden" id="search-sheet">
+    <div class="search-backdrop" id="search-backdrop"></div>
+    <div class="search-panel">
+      <div class="search-bar">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="16" height="16">
+          <circle cx="11" cy="11" r="6.5"/>
+          <path d="M16 16l4.2 4.2"/>
+        </svg>
+        <input id="search-input" type="text" placeholder="Search planets, moons, constellations..." autocomplete="off" />
+        <button class="search-close" id="search-close">Done</button>
+      </div>
+      <div class="search-results" id="search-results"></div>
+    </div>
+  </div>
+
+  <!-- Celestial Telemetry Card -->
+  <section class="info-card hidden" id="info-card">
+    <div class="info-header">
+      <div>
+        <div class="info-name" id="info-name">Moon</div>
+        <div class="info-type" id="info-type">Natural Satellite</div>
+      </div>
+      <button class="info-dismiss" id="btn-info-close" aria-label="Hide telemetry">×</button>
+    </div>
+    <p class="info-desc" id="info-desc"></p>
+    <div class="info-stats">
+      <div class="stat-box">
+        <div class="stat-label">Distance</div>
+        <div class="stat-val" id="stat-dist">384,400 km</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-label">Radius</div>
+        <div class="stat-val" id="stat-radius">1,737 km</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-label">Orbit</div>
+        <div class="stat-val" id="stat-orbit">27.3 days</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-label">Temp</div>
+        <div class="stat-val" id="stat-temp">-20°C</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Bottom Planet Navigator -->
+  <nav class="bottom-nav">
+    <div class="planet-strip" id="planet-strip"></div>
+  </nav>
+
+  <div id="tap-ripple"></div>
+
+  <!-- Guided tour -->
+  <div id="tour-ring"></div>
+  <section id="tour" class="tour hidden">
+    <div class="tour-tape"></div>
+    <div class="tour-tag" id="tour-tag"></div>
+    <div class="tour-title" id="tour-title"></div>
+    <p class="tour-body" id="tour-body"></p>
+    <div class="tour-foot">
+      <button id="tour-skip" class="tour-skip">Skip</button>
+      <div class="tour-dots" id="tour-dots"></div>
+      <button id="tour-next" class="tour-next">Next</button>
+    </div>
+  </section>
+
+  <!-- Initial Loader -->
+  <div id="loader">
+    <div class="loader-ring"></div>
+    <div class="loader-text">Satella</div>
+  </div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

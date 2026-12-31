@@ -132,6 +132,7 @@ class CallAudio(private val onPacket: (ByteArray) -> Unit, private val onTrouble
                 if (!running) break
                 // Muted still sends (silent) packets, so the partner's playback keeps its rhythm.
                 if (muted) pcm.fill(0)
+                CallMeter.heard(pcm, mine = true)
                 val input = encoder.dequeueInputBuffer(10_000)
                 if (input >= 0) {
                     encoder.getInputBuffer(input)!!.apply {
@@ -150,6 +151,7 @@ class CallAudio(private val onPacket: (ByteArray) -> Unit, private val onTrouble
                             position(info.offset)
                             get(packet)
                         }
+                        CallMeter.voiceOut.incrementAndGet()
                         onPacket(packet)
                     }
                     encoder.releaseOutputBuffer(output, false)
@@ -213,6 +215,8 @@ class CallAudio(private val onPacket: (ByteArray) -> Unit, private val onTrouble
                             position(info.offset)
                             get(pcm)
                         }
+                        CallMeter.voicePlayed.incrementAndGet()
+                        CallMeter.heard(pcm, mine = false)
                         // The sound system died (it restarts by itself): open the speaker again.
                         val written = out.write(pcm, 0, pcm.size)
                         if (written < 0) throw IllegalStateException("speaker stopped: $written")

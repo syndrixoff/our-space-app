@@ -1,5 +1,7 @@
 package app.pocketcalc.ui
 
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.EaseOut
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
@@ -18,7 +20,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Text
+import androidx.compose.ui.text.TextStyle
+import app.pocketcalc.ui.theme.FlowText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -70,7 +75,7 @@ internal fun LettersCard(
     var opens by remember { mutableStateOf<LocalDate?>(null) }
     var reading by remember { mutableStateOf<SharedItem?>(null) }
     GlassCard(Modifier.fillMaxWidth().animateContentSize()) {
-        SectionLabel("Letters")
+        SectionLabel("Letters", above = 0.dp)
         val forMe = letters.filter { !it.byMe }
         val fromMe = letters.filter { it.byMe }
         if (letters.isEmpty() && !writing) {
@@ -110,9 +115,9 @@ internal fun LettersCard(
                     modifier = Modifier.fillMaxWidth().heightIn(min = 96.dp),
                 )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 SecondaryButton(
-                    opens?.let { "Opens ${it.format(DateTimeFormatter.ofPattern("d MMM"))}" } ?: "Choose the day",
+                    opens?.let { "Opens ${it.format(DateTimeFormatter.ofPattern("d MMM"))}" } ?: "Pick a day",
                     Modifier.weight(1f),
                 ) { onPickDate { picked -> opens = picked } }
                 PrimaryButton("Seal it", Modifier.weight(1f), enabled = canShare && draft.isNotBlank() && opens != null) {
@@ -124,7 +129,7 @@ internal fun LettersCard(
             }
             SecondaryButton("Cancel", Modifier.fillMaxWidth(), color = Palette.TextDim) { writing = false }
         } else {
-            SecondaryButton("✉️  Write a letter", Modifier.fillMaxWidth(), enabled = canShare, color = Palette.Rose) { writing = true }
+            SecondaryButton("✉️  Write", Modifier.fillMaxWidth(), enabled = canShare, color = Palette.RoseText) { writing = true }
         }
     }
     reading?.let { LetterDialog(it) { reading = null } }
@@ -140,13 +145,13 @@ private fun Envelope(title: String, detail: String, sealed: Boolean, fresh: Bool
             .clip(RoundedCornerShape(18.dp))
             .background(if (fresh) Palette.Rose.copy(alpha = 0.14f) else Palette.PlumHigh)
             .border(1.dp, if (fresh) Palette.Rose.copy(alpha = 0.6f) else Palette.Stroke, RoundedCornerShape(18.dp))
-            .padding(14.dp),
+            .padding(16.dp),
     ) {
         Text(if (sealed) "🔒" else if (fresh) "💌" else "✉️", fontSize = 26.sp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(title, color = Palette.Text, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-            Text(detail, color = if (fresh) Palette.Rose else Palette.TextDim, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text(detail, color = if (fresh) Palette.RoseText else Palette.TextDim, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         }
     }
 }
@@ -155,10 +160,10 @@ private fun Envelope(title: String, detail: String, sealed: Boolean, fresh: Bool
 @Composable
 private fun LetterDialog(letter: SharedItem, onClose: () -> Unit) {
     val unfold = remember { Animatable(0.85f) }
-    LaunchedEffect(Unit) { unfold.animateTo(1f, spring(dampingRatio = 0.6f, stiffness = 300f)) }
+    LaunchedEffect(Unit) { unfold.animateTo(1f, tween(320, easing = EaseOut)) }
     Dialog(onDismissRequest = onClose) {
         Column(
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier
                 .graphicsLayer {
                     scaleX = unfold.value
@@ -176,13 +181,15 @@ private fun LetterDialog(letter: SharedItem, onClose: () -> Unit) {
                 fontWeight = FontWeight.ExtraBold,
                 fontSize = 14.sp,
             )
-            Text(
-                letter.data.optString("text"),
-                color = Color(0xFF3A2433),
-                fontSize = 18.sp,
-                lineHeight = 27.sp,
-                modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
-            )
+            Text("Move the heart, and the words make room.", color = Color(0xFF7A5566), fontSize = 13.sp)
+            Box(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                FlowText(
+                    letter.data.optString("text"),
+                    TextStyle(color = Color(0xFF3A2433), fontSize = 18.sp, lineHeight = 27.sp),
+                    size = 56.dp,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Logo(Modifier.fillMaxSize()) }
+            }
             PrimaryButton("Close", Modifier.fillMaxWidth(), onClick = onClose)
         }
     }

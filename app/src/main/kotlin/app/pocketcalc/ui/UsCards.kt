@@ -1,5 +1,6 @@
 package app.pocketcalc.ui
 
+import androidx.compose.animation.core.EaseInOut
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -53,6 +54,7 @@ import app.pocketcalc.together.SharedItem
 import app.pocketcalc.ui.theme.AppIcons
 import app.pocketcalc.ui.theme.Field
 import app.pocketcalc.ui.theme.GlassCard
+import app.pocketcalc.ui.theme.Looks
 import app.pocketcalc.ui.theme.LoveGradient
 import app.pocketcalc.ui.theme.Palette
 import app.pocketcalc.ui.theme.PrimaryButton
@@ -67,8 +69,8 @@ import java.util.Locale
 @Composable
 internal fun ThisOrThatCard(options: Pair<String, String>, mine: Int?, theirs: Int?, canShare: Boolean, onPick: (Int) -> Unit) {
     GlassCard(Modifier.fillMaxWidth()) {
-        SectionLabel("This or that")
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        SectionLabel("This or that", above = 0.dp)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Choice(options.first, picked = mine == 0, partner = mine != null && theirs == 0, enabled = canShare && mine == null, Modifier.weight(1f)) { onPick(0) }
             Text("or", color = Palette.TextFaint, fontWeight = FontWeight.Bold)
             Choice(options.second, picked = mine == 1, partner = mine != null && theirs == 1, enabled = canShare && mine == null, Modifier.weight(1f)) { onPick(1) }
@@ -81,7 +83,7 @@ internal fun ThisOrThatCard(options: Pair<String, String>, mine: Int?, theirs: I
                 mine == theirs -> "You matched! 💞"
                 else -> "Opposites attract 😄"
             },
-            color = if (mine != null && mine == theirs) Palette.Rose else Palette.TextDim,
+            color = if (mine != null && mine == theirs) Palette.RoseText else Palette.TextDim,
             fontSize = 14.sp,
             fontWeight = FontWeight.SemiBold,
         )
@@ -90,7 +92,7 @@ internal fun ThisOrThatCard(options: Pair<String, String>, mine: Int?, theirs: I
 
 @Composable
 private fun Choice(text: String, picked: Boolean, partner: Boolean, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val lift by animateFloatAsState(if (picked) 1.04f else 1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy), label = "choice")
+    val lift by animateFloatAsState(if (picked) 1.04f else 1f, tween(220, easing = EaseInOut), label = "choice")
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
@@ -106,15 +108,15 @@ private fun Choice(text: String, picked: Boolean, partner: Boolean, enabled: Boo
             .padding(8.dp),
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(text, color = Palette.Text, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, textAlign = TextAlign.Center)
+            Text(text, color = if (picked && Looks.now.id != 0) Palette.Ink else Palette.Text, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, textAlign = TextAlign.Center)
             // Under the option, never over it: which one your partner chose.
             if (partner) {
                 Text(
                     "partner's pick",
-                    color = Palette.Night,
+                    color = if (Palette.light) Palette.TealInk else Palette.Night,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(top = 3.dp).clip(RoundedCornerShape(8.dp)).background(Palette.Mint).padding(horizontal = 6.dp, vertical = 1.dp),
+                    modifier = Modifier.padding(top = 4.dp).clip(RoundedCornerShape(8.dp)).background(Palette.Mint).padding(horizontal = 8.dp, vertical = 1.dp),
                 )
             }
         }
@@ -127,7 +129,7 @@ internal fun PhotosCard(photos: List<PhotoRef>, onOpen: (String) -> Unit) {
     var all by remember { mutableStateOf(false) }
     GlassCard(Modifier.fillMaxWidth().animateContentSize()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            SectionLabel("Our photos", Modifier.weight(1f))
+            SectionLabel("Our photos", Modifier.weight(1f), above = 0.dp)
             if (photos.isNotEmpty()) Text("${photos.size}", color = Palette.TextFaint, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         }
         if (photos.isEmpty()) {
@@ -135,7 +137,7 @@ internal fun PhotosCard(photos: List<PhotoRef>, onOpen: (String) -> Unit) {
         } else {
             val shown = if (all) photos else photos.take(9)
             for (row in shown.chunked(3)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (photo in row) {
                         Box(Modifier.weight(1f).aspectRatio(1f).press { onOpen(photo.uid) }.clip(RoundedCornerShape(12.dp)).background(Palette.PlumHigh)) {
                             rememberPhoto(photo.uid, 360)?.let { Image(it, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
@@ -164,7 +166,7 @@ internal fun BucketCard(
     var draft by remember { mutableStateOf("") }
     GlassCard(Modifier.fillMaxWidth().animateContentSize()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            SectionLabel("Our bucket list", Modifier.weight(1f))
+            SectionLabel("Our bucket list", Modifier.weight(1f), above = 0.dp)
             if (items.isNotEmpty()) Text("${items.count { it.id in done }}/${items.size} done", color = Palette.TextFaint, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         }
         if (items.isEmpty()) Text("Trips, food to try, little adventures: dream them up together.", color = Palette.TextDim, fontSize = 14.sp)
@@ -180,7 +182,7 @@ internal fun BucketCard(
                         .clip(CircleShape)
                         .background(Palette.Mint.copy(alpha = check))
                         .border(2.dp, if (ticked) Palette.Mint else Palette.TextFaint, CircleShape),
-                ) { if (ticked) Icon(AppIcons.Check, "Done", tint = Palette.Night, modifier = Modifier.size(18.dp)) }
+                ) { if (ticked) Icon(AppIcons.Check, "Done", tint = if (Palette.light) Palette.TealInk else Palette.Night, modifier = Modifier.size(18.dp)) }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
@@ -192,7 +194,7 @@ internal fun BucketCard(
                     // Until their phone has it, their list doesn't show this change yet: say so, instead of looking out of step.
                     if (item.id in sending) Text("Sending to $partner…", color = Palette.TextFaint, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
-                Box(contentAlignment = Alignment.Center, modifier = Modifier.size(36.dp).press(enabled = canShare) { onRemove(item) }.clip(CircleShape)) {
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.size(44.dp).press(enabled = canShare) { onRemove(item) }.clip(CircleShape)) {
                     Icon(AppIcons.Close, "Remove", tint = Palette.TextFaint, modifier = Modifier.size(18.dp))
                 }
             }
@@ -211,7 +213,7 @@ internal fun BucketCard(
                     }
                     .clip(CircleShape)
                     .background(if (canShare && draft.isNotBlank()) LoveGradient else SolidColor(Palette.GlassHigh)),
-            ) { Icon(AppIcons.Plus, "Add", tint = Color.White, modifier = Modifier.size(24.dp)) }
+            ) { Icon(AppIcons.Plus, "Add", tint = if (canShare && draft.isNotBlank()) Palette.OnRose else Palette.Bright, modifier = Modifier.size(24.dp)) }
         }
     }
 }
@@ -232,8 +234,8 @@ internal fun InsightsCard(
 ) {
     GlassCard(Modifier.fillMaxWidth().animateContentSize()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            SectionLabel("Mood insights", Modifier.weight(1f))
-            if (mineOn) Text("Turn off", color = Palette.TextFaint, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clip(RoundedCornerShape(8.dp)).press { onSwitch(false) }.padding(6.dp))
+            SectionLabel("Mood insights", Modifier.weight(1f), above = 0.dp)
+            if (mineOn) Text("Turn off", color = Palette.TextFaint, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clip(RoundedCornerShape(8.dp)).press { onSwitch(false) }.padding(8.dp))
         }
         when {
             !mineOn -> {
@@ -243,12 +245,13 @@ internal fun InsightsCard(
                     color = Palette.TextDim,
                     fontSize = 14.sp,
                 )
-                PrimaryButton(if (theirsOn) "Turn on (your partner has)" else "Turn on", Modifier.fillMaxWidth(), enabled = canShare) { onSwitch(true) }
+                if (theirsOn) Text("Your partner has it on.", color = Palette.TextDim, fontSize = 14.sp)
+                PrimaryButton("Turn on", Modifier.fillMaxWidth(), enabled = canShare) { onSwitch(true) }
             }
             !theirsOn -> Text("You're in. Waiting for your partner to turn it on too. Until then, nothing is shared.", color = Palette.TextDim, fontSize = 14.sp)
             else -> {
                 Chart(days, mine, theirs)
-                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     Legend("You", Palette.Rose, mostly(mine.values))
                     Legend("Partner", Palette.Violet, mostly(theirs.values))
                 }
