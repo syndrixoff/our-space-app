@@ -14,6 +14,7 @@ import android.os.Process
 import android.os.PowerManager
 import android.os.Build
 import app.pocketcalc.BuildConfig
+import app.pocketcalc.mind.Ears
 
 /**
  * The pet's AI brain, shared by whoever needs it. Mochi's screen [open]s it (it loads in the background) and [close]s
@@ -95,7 +96,7 @@ object PetModelHost : PetGenerator {
             if (tooHot()) null else source()?.takeIf { !tooHot() && fits(app, it.length()) }
                 ?.let { PetModel.load(app, it, PetPrompt.load(app).sampling) }
         }.getOrNull()
-        val lfm = listOf(Lfm.SMALL, Lfm.OMNI).filter { !BuildConfig.DEBUG || debugOnly == null || it == debugOnly }.firstNotNullOfOrNull { which ->
+        val lfm = listOf(Lfm.SMALL, Lfm.BIG, Lfm.OMNI).filter { !BuildConfig.DEBUG || debugOnly == null || it == debugOnly }.firstNotNullOfOrNull { which ->
             runCatching {
                 if (tooHot() || !fits(app, which)) null
                 else Hardware.ways(app, which).firstNotNullOfOrNull { way ->
@@ -259,7 +260,7 @@ object PetModelHost : PetGenerator {
             if (level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW || level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
                 level >= ComponentCallbacks2.TRIM_MEMORY_MODERATE
             ) {
-                worker.post { unloadNow() }
+                worker.post { letGo() }
             }
         }
 
@@ -267,7 +268,12 @@ object PetModelHost : PetGenerator {
 
         @Deprecated("Deprecated in Java")
         override fun onLowMemory() {
-            worker.post { unloadNow() }
+            worker.post { letGo() }
+        }
+
+        private fun letGo() {
+            Ears.close()
+            unloadNow()
         }
     }
 }

@@ -50,7 +50,7 @@ Map data © OpenStreetMap contributors, under the Open Database License (openstr
 
 These are not in the app. They come from Hugging Face only if you download them.
 
-LFM2.5-VL-450M, by Liquid AI. Commercial use is limited for companies above the yearly revenue its licence names.
+LFM2.5-VL-450M, by Liquid AI, changed by SYNDRIX: tuned to talk as Mochi. Commercial use is limited for companies above the yearly revenue its licence names.
 
 > LFM Open License v1.0 | lfm.txt
 

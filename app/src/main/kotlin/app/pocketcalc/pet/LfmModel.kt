@@ -38,16 +38,17 @@ interface Pinned {
     val made: List<Made> get() = emptyList()
 }
 
-/** The LFM models she can think with. SMALL is the one every phone uses; OMNI only runs where it is and SMALL isn't. */
+/** The LFM models she can think with. Every phone uses SMALL (owner's decision). The others are for trying out: they run only where someone put them and SMALL isn't. */
 enum class Lfm(override val file: String, override val sha256: String, override val size: Long, private val phoneGb: Int, private val freeMb: Int, override val made: List<Made>) : Pinned {
     /** For bigger phones. It hears what is said to it; its own voice isn't used yet. */
     OMNI("LFM3-Omni-2B_int8.litertlm", "2bb3ecc360523afc420895f1d5fd1b490dbe93608add532bae9e004b880f6c56", 3_226_812_416, 10, 3_600, listOf(
         Made("LFM3-Omni-2B_Google_Tensor_G6.litertlm", "6640b928d6ec2917ae5e78a70f5cd7f2640e60d543e62fbb21d1f634bfc7c5d7", 1_512_539_024, "Tensor_G6"),
         Made("LFM3-Omni-2B_int8_gpu.litertlm", "ae42ea189a16962329a0d1573421f4f66fcd11d0ad71af8c8b111e752dacfa26", 3_239_165_952, null),
     )),
-    SMALL("LFM2.5-VL-450M_int4_fixB_v0200.litertlm", "a9367581f4add81dfc3e95e46ad407a0f0050119f37ffb0321de62142cd92451", 416_989_184, 0, 900, listOf(
-        Made("LFM2.5-VL-450M_Google_Tensor_G6.litertlm", "e5c5b097f45db1a865aefc7438462dd3730964f0f0b05df4b1eeefe395e5ede0", 825_345_280, "Tensor_G6"),
-    ));
+    /** LFM3-VL-2B, tuned to talk as Mochi. It sees, but doesn't hear. An "8 GB" phone reports about 7.4. */
+    BIG("LFM3-VL-2B_int4_gpu_composite_v0210_tuned.litertlm", "2aa6680756539eb8b00253281c9b8ad5bb652c72c97a5250598c4d48f8d439f5", 2_083_880_960, 7, 2_600, emptyList()),
+    /** LFM2.5-VL-450M, tuned to talk as Mochi. There is no NPU file of the tuned one: the published one for Google's chips is untuned. */
+    SMALL("LFM2.5-VL-450M_int4_fixB_v0200_tuned.litertlm", "e47317d0d73fd5acf0783b53be11022459af817cb6e21a5e9e35b4d7ae9bee13", 416_989_184, 0, 900, emptyList());
 
     /** A phone with this much memory in all could hold it. A "12 GB" phone reports about 11, hence the margin in [phoneGb]. Provisional until more phones are measured. 0: any phone may try, if enough is free. */
     fun holds(totalRam: Long): Boolean = totalRam >= phoneGb * 1_000_000_000L
@@ -218,9 +219,9 @@ class LfmModel private constructor(private val engine: Engine, val which: Lfm, v
 
         /**
          * Loaded on the first of [backends] that can; null if none can. Slow: seconds.
-         * [noThinking] is for models that reason before they answer; the two LFM models here don't.
+         * [noThinking] is for models that reason before they answer, as BIG does unless told not to.
          */
-        fun load(context: Context, file: File, which: Lfm, backends: List<String> = listOf("GPU", "CPU"), noThinking: Boolean = false, sees: Boolean = true): LfmModel? {
+        fun load(context: Context, file: File, which: Lfm, backends: List<String> = listOf("GPU", "CPU"), noThinking: Boolean = which == Lfm.BIG, sees: Boolean = true): LfmModel? {
             Engine.setNativeMinLogSeverity(LogSeverity.INFINITY)
             for (name in backends) {
                 val engine = Engine(
@@ -228,7 +229,7 @@ class LfmModel private constructor(private val engine: Engine, val which: Lfm, v
                         modelPath = file.path,
                         backend = backend(context, name),
                         // The small model's picture part has a step phone GPUs can't do.
-                        visionBackend = if (!sees) null else if (name == "NPU" || which == Lfm.OMNI) backend(context, name) else Backend.CPU(),
+                        visionBackend = if (!sees) null else if (name == "NPU" || which != Lfm.SMALL) backend(context, name) else Backend.CPU(),
                         // Measured on the processor only.
                         audioBackend = if (which != Lfm.OMNI) null else if (name == "NPU") backend(context, name) else Backend.CPU(),
                         maxNumTokens = CONTEXT,

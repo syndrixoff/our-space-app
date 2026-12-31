@@ -138,13 +138,12 @@ fun TalkScreen(withMicrophone: (() -> Unit) -> Unit, onBack: () -> Unit) {
         PetModelHost.open(context)
         Mind.talking = true
         Speech.load(context)
-        if (speaks) Speech.wake(context)
         onDispose {
             Mind.talking = false
             recorder?.cancel()
             Speech.close(context)
             PetModelHost.close()
-            Thread { Finder.close() }.start()
+            Thread { Finder.close(); Ears.close() }.start()
         }
     }
     LaunchedEffect(Unit) {
@@ -324,6 +323,9 @@ fun TalkScreen(withMicrophone: (() -> Unit) -> Unit, onBack: () -> Unit) {
                     VoicePlayer.stop()
                     Speech.stop()
                     recorder = VoiceRecorder().also { it.start() }
+                    // Both load while they are still speaking, and only for someone who speaks.
+                    scope.launch(Dispatchers.IO) { Ears.wake(context) }
+                    if (speaks) Speech.wake(context)
                 }
             } else Tap(InkIcons.Send, "Send", 69, ready && awake && (draft.isNotBlank() || shown != null), main = true) {
                 view.tick()

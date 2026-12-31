@@ -20,12 +20,13 @@ import app.pocketcalc.pet.PetModelHost
 import app.pocketcalc.pet.SosCalm
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 
 /**
- * Mochi's voice, made on this phone ([VoiceService]). It is there only while the talk with her is open. She answers aloud when
+ * Mochi's voice, made on this phone ([VoiceService]). It is loaded when she is spoken to and let go when she has been silent for a while. She answers aloud when
  * she was spoken to, unless that is switched off or the phone is silenced; typed words get a silent answer.
  */
 object Speech {
@@ -33,17 +34,20 @@ object Speech {
     /** Phonon takes about 120 MB; the rest is to spare. */
     private const val NEEDS = 300_000_000L
     private const val PIECE = 4_096
+    /** Silent this long, her voice leaves the memory again. It loads in a moment. */
+    private const val REST_SECONDS = 45L
 
     /** She answers aloud when spoken to. */
     var aloud by mutableStateOf(true)
         private set
 
-    private val worker = Executors.newSingleThreadExecutor { Thread(it, "speech").apply { isDaemon = true } }
+    private val worker = Executors.newSingleThreadScheduledExecutor { Thread(it, "speech").apply { isDaemon = true } }
     /** Goes up whenever she should be quiet: whatever was being said before stops. */
     private val turn = AtomicInteger()
     // Only touched on the worker.
     private var connection: ServiceConnection? = null
     private var voice: IBinder? = null
+    private var resting: ScheduledFuture<*>? = null
 
     fun load(context: Context) { aloud = prefs(context).getBoolean("sp", true) }
 
@@ -57,10 +61,10 @@ object Speech {
 
     fun can(context: Context): Boolean = Build.VERSION.SDK_INT >= HearingService.MIN_SDK && LfmFile.any(context, Sense.VOICE)
 
-    /** Loads her voice ahead of time, so the first answer doesn't wait for it. */
+    /** Loads her voice while someone is still speaking to her, so the answer doesn't wait for it. */
     fun wake(context: Context) {
         val app = context.applicationContext
-        worker.execute { runCatching { ready(app) } }
+        if (aloud && !silenced(app)) worker.execute { runCatching { ready(app) }; rest(app) }
     }
 
     /** Her answer to something said aloud. Advice about danger or a prying partner is never read out: that person may be in the room. */
@@ -74,7 +78,7 @@ object Speech {
         val app = context.applicationContext
         val plain = plain(words)
         if (plain.isEmpty() || SosCalm.active(System.currentTimeMillis())) return
-        worker.execute { if (turn.get() == mine) runCatching { ready(app)?.let { play(app, it, plain, mine) } } }
+        worker.execute { if (turn.get() == mine) { runCatching { ready(app)?.let { play(app, it, plain, mine) } }; rest(app) } }
     }
 
     fun stop() { turn.incrementAndGet() }
@@ -84,6 +88,12 @@ object Speech {
         stop()
         val app = context.applicationContext
         worker.execute { letGo(app) }
+    }
+
+    /** On the worker, after each use: goes unless it is used again soon. */
+    private fun rest(app: Context) {
+        resting?.cancel(false)
+        resting = worker.schedule({ letGo(app) }, REST_SECONDS, TimeUnit.SECONDS)
     }
 
     private fun letGo(app: Context) {

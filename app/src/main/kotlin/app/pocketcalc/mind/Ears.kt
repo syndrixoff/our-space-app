@@ -21,12 +21,25 @@ import kotlin.concurrent.thread
 data class Heard(val fromMs: Long, val toMs: Long, val text: String)
 
 /**
- * Speech to text, on this phone ([HearingService]). Loaded for each recording and let go after it. Where memory is short,
- * the model she talks with makes room for it and comes back after.
+ * Speech to text, on this phone ([HearingService]). Once someone has spoken to her it stays until the talk is closed ([wake], [close]), if
+ * there is plenty of memory. Otherwise it is loaded for each recording and let go after it, and where memory is short the model she talks with
+ * makes room for it and comes back after.
  */
 object Ears {
     /** The free memory it wants: Parakeet takes about 800 MB. Changed only by tests. */
     @Volatile internal var needs = 1_000_000_000L
+
+    /** Beside the model she talks with and the search model, this much must still be free before it stays. */
+    private const val PLENTY = 1_800_000_000L
+
+    /** Someone is speaking to her: keep it once it is loaded. */
+    @Volatile private var staying = false
+    // Only touched inside @Synchronized.
+    private var link: ServiceConnection? = null
+    private var ears: IBinder? = null
+    /** Loaded and waiting for something to be said. */
+    @Volatile var awake = false
+        private set
 
     /** Tests only: run it here and nowhere else. */
     @Volatile internal var only: On? = null
@@ -38,15 +51,43 @@ object Ears {
     fun can(context: Context): Boolean = Build.VERSION.SDK_INT >= HearingService.MIN_SDK && LfmFile.any(context, Sense.HEARING)
 
     /** What was said in [pcm] (16 kHz, mono), in order; empty if nothing was. Null if it couldn't listen. Slow: call off the main thread. */
-    fun hear(context: Context, pcm: ShortArray): List<Heard>? = if (!can(context)) null else withRoom(context) { listen(context, pcm) }
+    fun hear(context: Context, pcm: ShortArray): List<Heard>? = if (!can(context)) null else if (awake) listen(context, pcm) else withRoom(context) { listen(context, pcm) }
+
+    /** Loads it ahead of time and keeps it until [close], if this phone has plenty of memory left. Slow: call off the main thread. */
+    @Synchronized
+    fun wake(context: Context) {
+        if (!Mind.talking || !can(context) || PetModelHost.hears || PetModelHost.memoryFree(context) < PLENTY) return
+        staying = true
+        if (open(context) == null) letGo(context.applicationContext)
+    }
+
+    /** Nobody talks with her any more, or memory is short: it goes, after what it is writing down now. Call off the main thread. */
+    fun close() {
+        staying = false
+        synchronized(this) { app?.let(::letGo) }
+    }
+
+    private var app: Context? = null
+
+    private fun letGo(app: Context) {
+        awake = false
+        ears = null
+        link?.let { runCatching { app.unbindService(it) } }
+        link = null
+    }
 
     /** Runs [work] with room to hear in. Around several recordings, so the model she talks with is put away only once. */
     fun <T> withRoom(context: Context, work: () -> T): T = PetModelHost.aside(context, needs, work)
 
-    @Synchronized
-    private fun listen(context: Context, pcm: ShortArray): List<Heard>? {
+    /**
+     * The speech model, loaded; null if it can't be. The GPU comes last here: on the S25 it took 16 s to load there and 1.5 s on the
+     * processor, to save 0.6 s on 14 s of speech (31 December 2026).
+     */
+    private fun open(context: Context): IBinder? {
+        ears?.takeIf { it.isBinderAlive }?.let { return it }
+        val app = context.applicationContext.also { app = it }
+        letGo(app)
         if (PetModelHost.memoryFree(context) < needs) return null
-        val app = context.applicationContext
         val bound = CountDownLatch(1)
         var service: IBinder? = null
         val connection = object : ServiceConnection {
@@ -57,18 +98,23 @@ object Ears {
 
             override fun onServiceDisconnected(name: ComponentName) = Unit
         }
-        if (!app.bindService(Intent(app, HearingService::class.java), connection, Context.BIND_AUTO_CREATE)) {
-            runCatching { app.unbindService(connection) }
-            return null
-        }
+        link = connection
+        if (!app.bindService(Intent(app, HearingService::class.java), connection, Context.BIND_AUTO_CREATE) || !bound.await(15, TimeUnit.SECONDS)) return null
+        val binder = service ?: return null
+        on = Hardware.ways(context, Sense.HEARING).filter { only == null || it.on == only }.sortedBy { it.on == On.GPU }.firstOrNull { way ->
+            LfmFile.ready(context, way.file)?.let { file ->
+                Hardware.starting(context, way) { ask(binder, HearingService.OPEN) { it.writeString(file.path); it.writeString(way.on.name) } }
+            } != null
+        }?.on ?: return null
+        ears = binder
+        awake = staying
+        return binder
+    }
+
+    @Synchronized
+    private fun listen(context: Context, pcm: ShortArray): List<Heard>? {
         return try {
-            if (!bound.await(15, TimeUnit.SECONDS)) return null
-            val binder = service ?: return null
-            on = Hardware.ways(context, Sense.HEARING).filter { only == null || it.on == only }.firstOrNull { way ->
-                LfmFile.ready(context, way.file)?.let { file ->
-                    Hardware.starting(context, way) { ask(binder, HearingService.OPEN) { it.writeString(file.path); it.writeString(way.on.name) } }
-                } != null
-            }?.on ?: return null
+            val binder = open(context) ?: return null
             val (reads, writes) = ParcelFileDescriptor.createPipe()
             val feeding = thread(name = "hearing") {
                 runCatching {
@@ -93,7 +139,7 @@ object Ears {
         } catch (gone: android.os.RemoteException) {
             null
         } finally {
-            app.unbindService(connection)
+            if (!awake || ears?.isBinderAlive != true) letGo(context.applicationContext)
         }
     }
 

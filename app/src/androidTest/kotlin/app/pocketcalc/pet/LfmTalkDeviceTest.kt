@@ -40,7 +40,7 @@ class LfmTalkDeviceTest {
         ExperimentalFlags.enableBenchmark = true
         val loading = SystemClock.elapsedRealtime()
         val backends = args.getString("backend")?.let(::listOf) ?: if (path != null) listOf("GPU", "CPU") else listOf("GPU")
-        val model = LfmModel.load(context, file!!, which, backends, noThinking = path != null, sees = args.getString("sees")?.toBoolean() ?: (path == null)) ?: throw AssertionError("it doesn't load", LfmModel.loadFailure)
+        val model = LfmModel.load(context, file!!, which, backends, noThinking = path != null || which == Lfm.BIG, sees = args.getString("sees")?.toBoolean() ?: (path == null)) ?: throw AssertionError("it doesn't load", LfmModel.loadFailure)
         val loadMs = SystemClock.elapsedRealtime() - loading
         val out = File(folder, "talk_${args.getString("name") ?: "${which}_${if (examples) "examples" else "plain"}"}.jsonl")
         val from = args.getString("from")?.toInt() ?: 0

@@ -335,6 +335,85 @@ class MindDeviceTest {
         say("done")
     }
 
+    /** Everything a talk with her can have in memory at once, one after another, as TalkScreen loads it. The numbers are Android's own, for each of the app's processes. */
+    @Test
+    fun allTogether() {
+        out.delete()
+        val shell = InstrumentationRegistry.getInstrumentation().uiAutomation
+        fun run(line: String) = android.os.ParcelFileDescriptor.AutoCloseInputStream(shell.executeShellCommand(line)).use { String(it.readBytes()) }
+        fun memory(after: String) {
+            val pids = run("pgrep -f ${context.packageName}").lines().map { it.trim() }.filter { it.isNotEmpty() }
+            val parts = pids.mapNotNull { pid ->
+                val told = run("dumpsys meminfo $pid")
+                val total = Regex("TOTAL PSS:\\s+(\\d+)").find(told)?.groupValues?.get(1)?.toInt() ?: return@mapNotNull null
+                val graphics = Regex("Graphics:\\s+(\\d+)").find(told)?.groupValues?.get(1)?.toInt() ?: 0
+                "${total / 1024} MB (graphics ${graphics / 1024})"
+            }
+            say("$after: ${parts.joinToString(" + ")}; phone has ${PetModelHost.memoryFree(context) / 1_000_000} MB free")
+        }
+        Mind.talking = true
+        try {
+            memory("nothing loaded")
+            PetModelHost.debugOnly = args.getString("model")?.let(app.pocketcalc.pet.Lfm::valueOf)
+            timed("she wakes") {
+                PetModelHost.open(context)
+                val until = SystemClock.elapsedRealtime() + 90_000
+                while (!PetModelHost.talks && SystemClock.elapsedRealtime() < until) Thread.sleep(200)
+            }
+            assertTrue("no LFM in memory", PetModelHost.talks)
+            memory(PetModelHost.debugSource)
+            timed("search model wakes") { Finder.wake(context) }
+            Finder.asked(context, "where are we going on sunday")
+            memory("and " + Finder.on)
+            timed("hearing wakes") { Ears.wake(context) }
+            say("hearing stays: ${Ears.awake}")
+            timed("one second heard") { Ears.hear(context, ShortArray(16_000)) }
+            memory("and Parakeet")
+            File(folder, "photo.jpg").takeIf { it.canRead() }?.let { photo -> say("she sees: " + timed("a photo") { PetModelHost.see(photo.readBytes()) }); memory("after a photo") }
+            timed("an answer") { PetModelHost.talk("You are Mochi, a small bunny.", emptyList(), "I had a long day.", "Mochi", 1) { true } }
+            memory("after an answer")
+            Speech.say(context, "I am here. Tell me all about it.")
+            Thread.sleep(4_000)
+            memory("and her voice")
+            Thread.sleep(48_000)
+            memory("her voice gone again")
+        } finally {
+            Mind.talking = false
+            Speech.close(context)
+            Ears.close()
+        }
+        Finder.close()
+        memory("only she is left")
+        say("done")
+    }
+
+    /** Hearing on the processor and on the GPU: how long it takes to wake and to listen, and its process's memory. Needs voice1.wav. */
+    @Test
+    fun whereHearingRuns() {
+        out.delete()
+        val sound = wav("voice1")
+        val shell = InstrumentationRegistry.getInstrumentation().uiAutomation
+        fun run(line: String) = android.os.ParcelFileDescriptor.AutoCloseInputStream(shell.executeShellCommand(line)).use { String(it.readBytes()) }
+        Mind.talking = true
+        try {
+            for (on in listOf(app.pocketcalc.pet.On.CPU, app.pocketcalc.pet.On.GPU)) {
+                Ears.only = on
+                timed("wakes on $on") { Ears.wake(context) }
+                repeat(3) { val said = timed("  hears ${sound.size / 16_000} s") { Ears.hear(context, sound) }; say("  on ${Ears.on}: ${said?.joinToString(" ") { it.text }}") }
+                run("pgrep -f ${context.packageName}:").lines().map { it.trim() }.filter { it.isNotEmpty() }.forEach { pid ->
+                    Regex("TOTAL PSS:\\s+(\\d+)").find(run("dumpsys meminfo $pid"))?.let { say("  ${it.groupValues[1].toInt() / 1024} MB") }
+                }
+                Ears.close()
+                Thread.sleep(1_500)
+            }
+        } finally {
+            Mind.talking = false
+            Ears.only = null
+            Ears.close()
+        }
+        say("done")
+    }
+
     /** Parakeet alone, for its memory. */
     @Test
     fun hearingAlone() {

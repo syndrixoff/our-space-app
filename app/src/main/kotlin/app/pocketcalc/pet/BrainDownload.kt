@@ -13,6 +13,7 @@ import app.pocketcalc.mind.Kit
 import app.pocketcalc.mind.Piece
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import java.io.File
 import java.io.Closeable
 import java.io.IOException
 import java.net.URL
@@ -177,6 +178,8 @@ object BrainDownload {
     private fun fetchAll(app: Context, shown: (percent: Int) -> Unit): BrainState {
         // Earlier versions fetched Omni on bigger phones: a half-done one would never be finished.
         LfmFile.part(app, Lfm.OMNI).delete()
+        // The untuned model she talked with before.
+        for (old in listOf("", ".ok", ".down")) File(PetModelFile.dir(app), "LFM2.5-VL-450M_int4_fixB_v0200.litertlm$old").delete()
         while (true) {
             val piece = Kit.missing(app).firstOrNull() ?: return BrainState.Ready
             fetch(app, piece, shown)?.let { return it }

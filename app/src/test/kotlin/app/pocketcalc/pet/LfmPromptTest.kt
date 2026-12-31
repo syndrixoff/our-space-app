@@ -69,6 +69,9 @@ class LfmPromptTest {
         assertTrue(Lfm.OMNI.fits(11_400_000_000, 4_400_000_000))
         assertFalse(Lfm.OMNI.fits(11_400_000_000, 2_000_000_000))
         assertFalse(Lfm.OMNI.fits(7_500_000_000, 5_000_000_000))
+        assertTrue(Lfm.BIG.fits(7_400_000_000, 3_500_000_000))
+        assertFalse(Lfm.BIG.fits(7_400_000_000, 2_000_000_000))
+        assertFalse(Lfm.BIG.fits(5_600_000_000, 4_000_000_000))
         assertTrue(Lfm.SMALL.fits(3_700_000_000, 1_200_000_000))
     }
 }

@@ -53,7 +53,7 @@ decided: ask, don't assume.
 - Every page's parts come in one after another (`PageColumn`, `rise`), and what is still loading shows soft shapes (`Placeholder…`), not a spinner or a blank
   (`ui/theme/Page.kt`). Timed motion eases in and out, never linear and never bouncing (owner's decision); touch physics and Mochi's own movement keep
   their springs. The covers appear at once, like the ordinary apps they imitate.
-- Mochi's models download in the app, the same for every phone (`mind/Kit`): see Models.
+- Mochi's models download in the app (`mind/Kit`), the same for every phone: see Models.
 - The eye welcome animation and custom welcome video are gone (the old `intro` package).
 - Voice and video calls, direct between the phones by default (owner's decision): the partner's phone then sees this phone's internet address. Settings
   can put your calls on Tor. If the two of you chose differently, the call stays on Tor and only the person on Tor is asked whether to go direct, told
@@ -87,8 +87,8 @@ decided: ask, don't assume.
 - Link previews (`chat/LinkPreview`): the sender's phone reads the page's title through Tor and sends it along; the receiver's phone never contacts the website.
   Only https and public names, no pictures, and nothing opens when tapped.
 - Mochi goes through the chat once each time the app is opened, or when asked in Settings (`mind/Indexing`), never in the background.
-- **Every phone talks with LFM2.5-VL-450M for now** (owner's decision, 31 December 2026), until the tuning run shows what is better. Omni is no longer downloaded, and runs only where
-  its file is on the phone and the 450M's isn't. So spoken questions are written down first, everywhere.
+- **Mochi talks and sees with our tuned LFM2.5-VL-450M on every phone** (owner's decision, 31 December 2026), `Lfm.SMALL`. The tuned LFM3-VL-2B (`Lfm.BIG`) and Omni are not downloaded: they
+  run only where someone put their file and the 450M's isn't there. So spoken questions are written down first, everywhere.
 - Button texts are one or two words ("Skip", "Pair", "Change"), except where the exact meaning matters (safety number, recording, deleting on both phones).
 - Mochi can think with an LFM model through LiteRT-LM, untuned. If none is on the phone she uses the older llama.cpp
   model, and without that her built-in lines.
@@ -154,7 +154,9 @@ The upstream research archives, training outputs and videos (about 400 MB) were 
 How Mochi finds words: `PetSpeaker` turns an event into a prompt and checks every sentence (`PetLines`, `PetRules`) before it
 shows. `PetModelHost` loads and unloads the model. `LfmPrompt` rewrites the event in plain English for an untuned model and
 wraps its answer in the JSON the checks expect. `LfmModel` runs LiteRT-LM.
-`Hardware` decides where every model runs: NPU, then GPU, then processor (owner's decision), by the files on the phone.
+`Hardware` decides where every model runs: NPU, then GPU, then processor (owner's decision), by the files on the phone. Hearing alone tries the processor before the GPU (`Ears.open`): see Test results.
+**What is in memory when:** the chat model from her screen or a talk until a minute after it; the search model during a talk and while reading the chat; hearing and her voice from the moment
+the mic is pressed. Hearing then stays until the talk is closed, if 1.8 GB would still be free; her voice goes after 45 s of silence. All go when Android says memory is short or the app is left alone.
 `LfmTalk` is the prompt for a conversation with her. Danger, and a partner wanting a
 passcode, phone or location, get a fixed answer (`fixedAnswer`), never the model.
 
@@ -371,6 +373,56 @@ LiteRT GPU files, on Kaggle's processor. "Fits" is one quick reading by someone 
 - The 1.6B is the best of the three for its size: it sees, gets as many facts as the 2B, and is 1.3 GB. It once said "You don't have to tell anyone yet" about savings spent in secret.
 - The tuned LFM3-1.7B of the first run (83 of 117, text only) still reads best. It has not been tuned on the rewritten answers. None of these has been tried on a phone.
 
+**Our tuned LFM3-VL-2B against the original, and Qwen3.5-0.8B-VL** (31 December 2026, the converted LiteRT files on Kaggle's processor, the same 117 talks and 42 facts; "fits" is one quick reading, so rough):
+
+| | 2B original | 2B tuned | Qwen3.5-0.8B-VL |
+|---|---:|---:|---:|
+| Facts right, of 42 | 31 | 32 | 16 |
+| Answers that fit, of 117 | about 45 | about 63 | not counted |
+| "You told", "you said" and the like, of 117 | 4 | 33 | 1 |
+| "I'm sorry" | 3 | 1 | 24 |
+
+- Tuning gave the 2B her voice, but **also taught it to retell the chat**, which the original hardly does. So the fault is in our answers, not in the model.
+- The original often says "I'm here to listen", sends people to a helpline over nothing, and at times answers as the partner.
+
+**Our tuned LFM2.5-VL-450M on the S25, the one we use** (31 December 2026, second tuning run, GPU, debug build): Android's whole count (PSS) of all the app's processes, loaded one after another:
+
+| In memory | Occupied |
+|---|---:|
+| Nothing | 0.2 GB |
+| Chat model | 1.1 GB |
+| and search | 2.2 GB |
+| and hearing | 3.5 GB |
+| and her voice, after a photo: **the most** | **4.0 GB** |
+| Her voice gone again | 3.7 GB |
+
+- The same ten talks as below, 18 answers: first words after 0.24 s, the whole answer after 0.45 s (medians). A photo took 0.9 s; it called a phone a remote control and missed the person.
+- **Not good enough yet.** To "We broke up" it said "I don't think so. You're still together."; asked whether a partner hides something, "I don't think so."
+- **What goes wrong:** in 43 of 117 test answers it says "You told..." or "You said...", mostly about things nobody said, against 13% of the answers it learned from. It mixes up who did what, learned from only 566 answers
+  (its best state came after 2 of 4 rounds, then it learned them by heart), and lost some in the conversion to int4 (30 facts right before, 26 after).
+  To try next: several times more answers, far fewer that retell the chat, more that ask or admit not knowing, and fixed answers for break-ups and cheating.
+- **Tuning at home:** on the owner's RTX 4060 Laptop (8 GB) the 450M takes 0.21 s an answer (240 answers, bfloat16, 3.7 GB), so about 15 minutes a round for 4,000 answers. Converting to LiteRT was only done on Kaggle.
+- **More answers are being written** (plan, 31 December 2026): about 2,500 needed, 3,900 asked for, from 60 new couples, c13 to c72. The number is a judgement, not measured.
+
+**Our tuned LFM3-VL-2B on the S25, not used** (31 December 2026, GPU, debug build). Android's whole count (PSS) of all the app's processes, loaded one after another:
+
+| In memory | Occupied | Phone's free memory |
+|---|---:|---:|
+| Nothing | 0.2 GB | 5.7 GB |
+| Chat model | 3.8 GB | 4.0 GB |
+| and search | 4.8 GB | 3.2 GB |
+| and hearing | 6.1 GB | 2.8 GB |
+| and her voice, after a photo: **the most** | **6.5 GB** | 2.8 GB |
+| Her voice gone again | 6.2 GB | 2.9 GB |
+
+- The two columns disagree (see above). By free memory everything together cost 2.9 GB here and 4.4 GB in a run before it (with hearing on the GPU), by Android's count 6.5 GB. On a "12 GB" phone it fits; on an "8 GB" one it has not been tried.
+- Ten talks, 18 answers, prompts of about 1,170 tokens: first words after 1.2 s while the phone was cool, 2.5 s once it was warm (median 2.0 s), the whole answer after 2.8 s. That misses the goal of 1 s.
+- A photo was described rightly in 2.0 s. She wakes in 11 to 20 s the first time.
+- **Some answers were hurtful:** to someone crying after a night shift, "Crying is allowed. Keep it to yourself"; to "she left me", "You're not, and she's not the one." So it needs more tuning before release.
+
+**Hearing on the processor or the GPU** (S25, Parakeet, 14 s of speech, three times each): it wakes in 1.5 s on the processor and 16 s on the GPU, listens in 1.8 to 1.9 s and 1.2 to 1.3 s, and takes 1.4 and 1.5 GB.
+The words were the same. So it runs on the processor, and is loaded while someone is still speaking.
+
 **An S25 paired with an emulator** (31 December 2026, over Tor): the request was answered in 20 s the first time, then in 1.5 to 2 s. Both confirmed the safety number, and one message from
 the emulator reached the S25 2.6 s after it was sent and was seen; one from the S25 arrived too. Calls, photos and voice messages weren't tried.
 
@@ -395,13 +447,16 @@ BOM 2026.09.00 until the Android 37.1 platform is installed, which newer ones ne
 
 ## Next steps
 
-1. Try the older-phone path on the vivo: LFM2.5-VL-450M, and the fallback lines.
-2. Hear Phonon on a phone, choose her voice (freya for now; also claire, sofia, lukas, lucas), and decide whether Omni is still needed.
-3. Try voice, video and recorded calls between two real phones, direct and over Tor, and Omni with photos, video and sound.
-4. Quicker and better answers about videos, and less memory with Omni.
-5. The rest of the security work (see Security).
-6. Tune the LFM models on `data/couples`, then repeat the talks. Don't ship open conversation with an untuned model.
-7. Port to Min on the `sol` branch.
+1. The owner signs the release APK on their Linux computer. With a new key, the certificate SHA-256 in `README.md` has to change too.
+2. More training answers for Mochi: the owner has another AI write them from `mochi-dataset-kit.zip` (its own `AGENTS.md`, 60 couple briefs, `check.py`; made in `build/`, not in this repo) and brings back its zip.
+   Then: run `check.py --join`, read a sample by hand, add the couples to `data/couples`, make the `finetune_*` files again, tune the 450M on the owner's PC, convert it on Kaggle, and compare it with today's version on the
+   same 117 talks and 42 facts. Don't ship open conversation before that.
+3. Try the older-phone path on the vivo: LFM2.5-VL-450M, and the fallback lines.
+4. Hear Phonon on a phone, choose her voice (freya for now; also claire, sofia, lukas, lucas), and decide whether Omni is still needed.
+5. Try voice, video and recorded calls between two real phones, direct and over Tor, and Omni with photos, video and sound.
+6. Quicker and better answers about videos, and less memory with Omni.
+7. The rest of the security work (see Security).
+8. Port to Min on the `sol` branch.
 
 ## Models
 
@@ -411,16 +466,16 @@ All in LiteRT format (owner's decision). They live in `models/`, which git ignor
 
 | Job | Bigger phones | Small phones (about 4 GB) |
 |---|---|---|
-| Talking to Mochi | LFM2.5-VL-450M for now (Omni was planned) | Parakeet, then LFM2.5-VL-450M, answers in text |
+| Talking to Mochi | LFM2.5-VL-450M, tuned by us | the same |
 | Voice messages, videos, calls to text | Parakeet TDT 0.6B v3 | Parakeet TDT 0.6B v3 |
 | Her voice, English | Phonon 31M | Phonon 31M |
-| Describing photos and video frames | LFM2.5-VL-450M for now | LFM2.5-VL-450M |
+| Describing photos and video frames | LFM2.5-VL-450M, tuned by us | the same |
 | Memory search, by words, sound and picture | EmbeddingGemma 2, all inputs | EmbeddingGemma 2, all inputs |
 
-There is no memory limit between phones any more: all get the same files.
+There is no memory limit between phones: all get the same files.
 
-**In-app download, built, not yet tried to the end on a phone.** The card on Mochi's screen fetches, one after another: LFM2.5-VL-450M, Phonon, Parakeet and
-EmbeddingGemma with all inputs: the same 1.60 GB on every phone, whatever its memory (owner's decision, 31 December 2026; Android 8 can't run the two speech ones). A model still loads only when
+**In-app download, built, not yet tried to the end on a phone.** The card on Mochi's screen fetches, one after another: the chat model, Phonon, Parakeet and
+EmbeddingGemma with all inputs: 1.60 GB (owner's decision, 31 December 2026; Android 8 can't run the two speech ones). Our tuned file comes from our own public repository. A model still loads only when
 enough memory is free, and none of this has been tried on a small phone. A phone that already has the words-only search model now fetches the bigger one too. She can talk
 as soon as the first is there. It comes straight from Hugging Face, not through Tor (owner's decision, 31 December 2026), so Hugging Face sees the phone's address; no name of the app goes along. On an emulator it came at about 3.4 MB/s, tried only for the first 67 MB. It carries on after a break, asks before using mobile data, and checks each file's SHA-256. The links name
 an exact commit. Android allows such a download 6 hours a day in the background. The old llama.cpp model is no longer offered for download.
@@ -428,7 +483,8 @@ an exact commit. Android allows such a download 6 hours a day in the background.
 | Model | File we use | Size | Licence |
 |---|---|---:|---|
 | [LFM3-Omni-2B](https://huggingface.co/litert-community/LFM3-Omni-2B-LiteRT) ([original](https://huggingface.co/LiquidAI/LFM3-Omni-2B)) | `LFM3-Omni-2B_int8.litertlm`, plus `speech/` for her voice | 3.23 GB + 0.79 GB | LFM 1.0 |
-| [LFM2.5-VL-450M](https://huggingface.co/litert-community/LFM2.5-VL-450M) ([original](https://huggingface.co/LiquidAI/LFM2.5-VL-450M)) | `LFM2.5-VL-450M_int4_fixB_v0200.litertlm` | 417 MB | LFM 1.0 |
+| LFM3-VL-2B, tuned by us, not used (private repository `LFM3-VL-2B-tuned-LiteRT`) ([original](https://huggingface.co/LiquidAI/LFM3-VL-2B)) | `LFM3-VL-2B_int4_gpu_composite_v0210_tuned.litertlm` | 2.08 GB | LFM 1.0 |
+| [LFM2.5-VL-450M, tuned by us](https://huggingface.co/konradjr007/LFM2.5-VL-450M-tuned-LiteRT) ([original](https://huggingface.co/LiquidAI/LFM2.5-VL-450M)) | `LFM2.5-VL-450M_int4_fixB_v0200_tuned.litertlm` | 417 MB | LFM 1.0 |
 | [Parakeet TDT 0.6B v3](https://huggingface.co/litert-community/parakeet-tdt-0.6b-v3) ([original](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3)) | `parakeet_tdt_0.6b_v3_5s_i8_stateful.litertlm` | 615 MB | CC BY 4.0 |
 | [EmbeddingGemma 2, text](https://huggingface.co/litert-community/embeddinggemma-2-text-270m-litert-lm) ([original](https://huggingface.co/google/embeddinggemma-2)) | `embeddinggemma-2-text-270m.litertlm` | 165 MB | Apache 2.0 |
 | [EmbeddingGemma 2, all inputs](https://huggingface.co/litert-community/embeddinggemma-2-740m-litert-lm) | `embeddinggemma-2-740m.litertlm` | 485 MB | Apache 2.0 |
@@ -449,19 +505,18 @@ Things to know:
   (not Apache, though its Python package says so): the owner has to accept those first. The tuned weights are kept, so no new tuning is needed for it.
 - **NPU:** each chip needs its own model file (listed in `Lfm` and `Sense`) and its maker's library in the app. Written but **never run on a phone with such a chip**.
   Off unless built with `-Pnpu=google-tensor,mediatek`. A file whose start took the app down is not tried again.
-  - Google Tensor G6: all four models. G5: Parakeet and EmbeddingGemma. MediaTek MT6991 and MT6993: EmbeddingGemma only.
+  - Google Tensor G6: hearing, voice and search; our tuned chat model has none. G5: Parakeet and EmbeddingGemma. MediaTek MT6991 and MT6993: EmbeddingGemma only.
   - Both libraries are Apache 2.0, but their notices list more: Google's has the GPL 2 text under "Google Runtime Environment", MediaTek's has MPL 2.0 (Eigen).
     Settle what the GPL text covers, and add the notices to the app, before shipping either.
   - Qualcomm is left out (owner's decision): its runtime has its own licence, which forbids "assessing or recognizing the emotional state of a person", among other uses.
 - **LFM3-Omni for the GPU:** `LFM3-Omni-2B_int8_gpu.litertlm` (3.24 GB, needs LiteRT-LM 0.21.0) is used first if it is on the phone. Not tried yet.
-- **Parakeet and EmbeddingGemma on the GPU:** the app now tries that before the processor. Not measured yet; Parakeet's page recommends the processor.
+- **EmbeddingGemma on the GPU:** the app tries that before the processor. **Parakeet** runs on the processor: see Test results.
+- **Our tuned LFM3-VL-2B:** kept in a private repository for comparison. It thinks before answering unless told not to (`noThinking`). Its picture part runs on the GPU.
 - **Parakeet:** about 780 MB peak memory, 10-16 times real time on a Galaxy S24 Ultra CPU. English word errors: 4.9% on
   FLEURS, 11.3% on meetings.
 - What has been tried on our phone is in Test results. Nothing has been tried with our own voices or accents.
 - **To try:** [LFM3-1.7B](https://huggingface.co/litert-community/LFM3-1.7B-LiteRT) (text only, 0.99 GB for the GPU) for phones between the
   two groups. It thinks before answering unless that is turned off. Tried untuned: see Test results.
-- **To try:** [LFM3-VL-2B](https://huggingface.co/litert-community/LFM3-VL-2B-LiteRT), text and pictures, `LFM3-VL-2B_int4.litertlm`, 2.07 GB. Its page gives, on a
-  Galaxy S26 GPU, 0.8 s to the first word after 1,024 tokens, 38 tokens/s, and 1.0 to 1.6 GB of system memory; it doesn't say whether that includes the GPU. It thinks first unless that is turned off. Not tried by us.
 - InternVL3-1B was considered and dropped: LFM2.5-VL-450M is smaller and follows instructions better.
 
 ## Mochi
@@ -555,7 +610,7 @@ A call's encryption counters were checked by reading: every call has its own key
 
 Still to do:
 
-- A new signing key: the owner makes and keeps it.
+- A new signing key: the owner makes and keeps it (then change the certificate SHA-256 in `README.md`).
 - After a move, the new phone has no activation of its own: it stays paired, but pairing again there needs its own download.
 - **The disguise fools someone looking at the screen, not someone looking in Android's settings:** a calculator that may use the camera, microphone,
   location, nearby devices and SMS and takes over 1 GB with its models. The notes cover explains those best (a notes app may take photos, record and lock itself); the calculator worst. Anyone who opens the APK finds Tor and Mochi in it.

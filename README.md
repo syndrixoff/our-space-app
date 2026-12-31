@@ -27,7 +27,7 @@ There is no message server. Two phones pair once, then talk to each other over T
 ## See it in a minute
 
 <p align="center">
-  <a href="docs/media/launch.mp4"><img src="docs/media/launch-preview.webp" alt="Launch film: a calculator, the code that opens it, and the space behind it" width="100%"></a>
+  <a href="docs/media/launch.mp4"><img src="docs/media/launch-preview.webp" alt="Launch film: someone at the door asks who you are texting, the phone turns into a calculator, and a code opens the space behind it" width="100%"></a>
   <br>
   <sub><a href="docs/media/launch.mp4"><b>Watch it with sound</b></a>. Music: "Uplifting Bass" by Lily J. Music and sound effects from <a href="https://mixkit.co/license/">Mixkit</a>, under its free licences. The voice is computer-made.</sub>
 </p>
