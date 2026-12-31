@@ -51,9 +51,10 @@ if (mochiVoice != null) {
 
 android {
     namespace = "app.pocketcalc"
-    compileSdk = 37
+    compileSdk { version = release(37) { minorApiLevel = 2 } }
+    buildToolsVersion = "37.0.0"
     // Needed only to strip libsignal's debug symbols (~100 MB per ABI unstripped).
-    ndkVersion = "28.2.13676358"
+    ndkVersion = "30.0.16248370"
 
     defaultConfig {
         // Neutral on purpose: this ID is visible in Settings and cannot change after release.
@@ -84,7 +85,8 @@ android {
     externalNativeBuild {
         cmake {
             path = file("src/main/cpp/CMakeLists.txt")
-            version = "4.1.2"
+            // The one installed on the computer (on the PATH, with Ninja), or a newer one: the SDK Manager has none this new.
+            version = "4.5.2+"
         }
     }
 

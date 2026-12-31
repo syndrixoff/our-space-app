@@ -676,7 +676,7 @@ Measured on a **vivo V2422** (Snapdragon 695), unless noted.
 | Area | Library / tool | Version |
 | --- | --- | --- |
 | Language, UI | Kotlin, Jetpack Compose (Material 3) | 2.5.0, BOM 2026.09.00 |
-| Build | Android Gradle Plugin, NDK, CMake | 9.5.3, 28.2.13676358, 4.1.2 |
+| Build | Android Gradle Plugin, NDK, CMake | 9.5.3, 30.0.16248370, 4.5.2 |
 | End-to-end encryption | libsignal (`libsignal-android`) | 0.110.0 |
 | Database | SQLCipher for Android | 4.22.0 |
 | Primitives | BouncyCastle (Argon2id, Ed25519); AES-GCM and HMAC from the platform | 1.87 |
@@ -686,7 +686,7 @@ Measured on a **vivo V2422** (Snapdragon 695), unless noted.
 | Camera, QR | CameraX, ZXing core | 1.7.0, 3.6.0 |
 | Fonts | Nunito, Caveat Brush (SIL OFL, `third_party/`) | |
 
-SDK: `minSdk 26`, `targetSdk 36`, `compileSdk 37`. ABIs: `arm64-v8a` (phones) and `x86_64` (emulator only).
+SDK: `minSdk 26`, `targetSdk 36`, `compileSdk 37.2`. ABIs: `arm64-v8a` (phones) and `x86_64` (emulator only).
 
 ## 🗂️ Project layout
 
@@ -733,8 +733,8 @@ which APK to use, battery settings, pairing in person or from afar, and the safe
 
 ### Building from source
 
-**Requirements:** a JDK (21 to 25), Android SDK (platform 37, build-tools 36), NDK `28.2.13676358` and CMake `4.1.2` (both
-installable from the SDK Manager). Set `JAVA_HOME` and `ANDROID_HOME`. The first build downloads llama.cpp and
+**Requirements:** a JDK (21 to 25), Android SDK (platform 37.2, build-tools 37) and NDK `30.0.16248370` (both
+installable from the SDK Manager), and CMake `4.5.2` or newer with Ninja on your PATH. Set `JAVA_HOME` and `ANDROID_HOME`. The first build downloads llama.cpp and
 checks its hash, and needs internet.
 
 ```powershell

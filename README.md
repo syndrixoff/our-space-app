@@ -113,7 +113,7 @@ This keeps ordinary sharing of one file in check. It cannot stop someone who cha
 
 ## Build it yourself
 
-You need a JDK (21 to 25; the one inside Android Studio works) and the Android SDK (platform 37, build-tools 36, NDK 28.2.13676358, CMake 4.1.2). Set `JAVA_HOME` and `ANDROID_HOME`.
+You need a JDK (21 to 25; the one inside Android Studio works) and the Android SDK (platform 37.2, build-tools 37, NDK 30.0.16248370), and CMake 4.5.2 or newer with Ninja on your PATH. Set `JAVA_HOME` and `ANDROID_HOME`.
 
 ```bash
 ./gradlew :app:testDebugUnitTest   # unit tests

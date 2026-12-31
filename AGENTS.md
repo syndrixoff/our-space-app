@@ -178,7 +178,7 @@ socket before the library is loaded. If that fails, nothing is heard. Check both
 
 ## Build and test
 
-Needs JDK 21 to 25 (Android Studio's own works), Android platform 37, build-tools 36, NDK 28.2.13676358 and CMake 4.1.2.
+Needs JDK 21 to 25 (Android Studio's own works), Android platform 37.2, build-tools 37, NDK 30.0.16248370, and CMake 4.5.2 or newer with Ninja on the PATH.
 Set `JAVA_HOME` and `ANDROID_HOME`.
 
 ```
@@ -187,7 +187,7 @@ Set `JAVA_HOME` and `ANDROID_HOME`.
 ./gradlew :app:assembleRelease                         release APK, unsigned without -PreleaseSigning
 ```
 
-- `compileSdk` is 37 and `targetSdk` stays 36: raising the target changes behaviour and needs its own testing.
+- `compileSdk` is 37.2 and `targetSdk` stays 36: raising the target changes behaviour and needs its own testing.
 - LiteRT-LM needs Kotlin 2.3 or newer.
 - To try an LFM model: install the debug app, open it once, then push the `.litertlm` file into
   `/sdcard/Android/data/app.pocketcalc.debug/files/` and run `chmod 666` on it, or the app can't read it. The app checks its SHA-256 and moves it into private storage.
@@ -443,7 +443,7 @@ phone. Pinch zoom was tried in a desktop browser only. Calls between
 two real phones have not been tried.
 
 Library limits found while testing: Filament stays at 1.75.1 (1.82.0 drew only parts of Mochi on this phone). Compose stays at
-BOM 2026.09.00 until the Android 37.1 platform is installed, which newer ones need.
+BOM 2026.09.00 until a newer one, which needs Android platform 37.1 or later, has been looked at on a phone.
 
 ## Next steps
 
