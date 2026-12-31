@@ -33,10 +33,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,6 +53,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+/** Mochi is already above this page, showing someone through the setup (SetupGuide): no badge, and the page fits under her. */
+val LocalGuided = staticCompositionLocalOf { false }
+
 /**
  * The layout every secret-keeping screen shares (codes, passphrases): a glowing badge, a title, a
  * line of explanation and the fields. Scrolls, and stays above the keyboard.
@@ -64,6 +69,18 @@ fun SecurePage(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     if (onBack != null) BackHandler(onBack = onBack)
+    if (LocalGuided.current) {
+        PageColumn(
+            center = true, gap = 12.dp,
+            modifier = Modifier.fillMaxSize().fadingScroll().padding(horizontal = 24.dp).padding(top = 8.dp, bottom = 24.dp),
+        ) {
+            Text(title, color = Palette.Text, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center, style = Even)
+            Text(subtitle, color = Palette.TextDim, fontSize = 15.sp, textAlign = TextAlign.Center, style = Even)
+            content()
+            if (onBack != null) TextButton(onClick = onBack) { Text("Back", color = Palette.TextDim, fontSize = 15.sp) }
+        }
+        return
+    }
     GlowBackground {
         Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
             if (onBack != null) ScreenTitle("", onBack)

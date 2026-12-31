@@ -261,6 +261,17 @@ class BunnyMotion(private val random: Random = Random.Default) {
      */
     var hidingSomething = false
 
+    /** Someone is typing a secret: she keeps her paws over her eyes until this is false again. */
+    var coveringEyes = false
+        set(value) {
+            if (value && !field) {
+                act = null
+                coverStart = time
+            }
+            field = value
+        }
+    private var coverStart = 0f
+
     /**
      * The phone's "Remove animations" is on: she holds still at rest and only her face changes. A move or rare moment
      * shows just its face for as long as it would have played; her own activities, touches and breathing don't move her.
@@ -426,7 +437,10 @@ class BunnyMotion(private val random: Random = Random.Default) {
             }
         }
         val activity = idle
-        if (now == SOURCE_NONE && hidingSomething) {
+        if (now == SOURCE_NONE && coveringEyes) {
+            BunnyActs.cover(time - coverStart, planned)
+            now = SOURCE_COVER
+        } else if (now == SOURCE_NONE && hidingSomething) {
             BunnyActs.secret(time, planned)
             now = SOURCE_SECRET
         } else if (now == SOURCE_NONE && activity != null && time >= quietUntil) {
@@ -602,6 +616,7 @@ class BunnyMotion(private val random: Random = Random.Default) {
         val face = act?.let { BunnyActs.face(it) } ?: when (source) {
             SOURCE_IDLE -> idle?.let { BunnyActs.face(it) }
             SOURCE_SECRET -> BunnyFace.PLAYFUL
+            SOURCE_COVER -> BunnyFace.SHY
             else -> null
         }
         p.face = touchFace?.takeIf { time < touchFaceUntil } ?: face ?: mood
@@ -702,6 +717,7 @@ class BunnyMotion(private val random: Random = Random.Default) {
         private const val SOURCE_ACT = 1
         private const val SOURCE_IDLE = 2
         private const val SOURCE_SECRET = 3
+        private const val SOURCE_COVER = 4
         /** Channels a move's size scales (not turns, flips, or 0..1 amounts like a shut eye). */
         private val SIZED = intArrayOf(
             Ch.LIFT, Ch.SHIFT, Ch.TILT, Ch.SQUASH, Ch.HEAD_TILT, Ch.HEAD_NOD, Ch.HEAD_X, Ch.ARM_L, Ch.ARM_R,

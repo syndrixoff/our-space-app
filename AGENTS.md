@@ -29,6 +29,10 @@ decided: ask, don't assume.
 - Three disguises: calculator, notes, and the solar system. Chosen during setup or in Settings.
 - A new install opens as a calculator, with no hint of anything else. `123456` then `=` starts the setup (`SecretCode.START`): secret code,
   passphrase, fingerprint (if the phone can), disguise, Mochi's models (Download or Skip), then a four-page tutorial. It works only until a code is set, and can't be chosen as the code. The install guide has to mention it, or nobody gets in.
+- **Mochi leads the setup** (`ui/SetupGuide`): she comes up in 3D from behind the calculator's "=" key, stays at the top while someone types, and closes her eyes with her paws up at the passphrase, whose
+  characters show as hearts. Cut short, setup simply starts again. Seen from an empty app to the tutorial on an emulator (Android 17), not on a real phone.
+- **Passphrases** need 12 characters, 6 of them different, and none of the best-known ones (`data/Vault`). Shorter ones chosen earlier keep working.
+- **Pairing keys are replaced** once a pairing works both ways, and the used ones deleted a week later (`Protocol.prekeysAreUsed`, `oldPrekeys`). Tested in `ProtocolTest`, not between two phones.
 - **Panic code** (`data/Erase`, `ui/EraseScreens`): a second code, set in Settings, never the secret code nor one slip of the finger from it. Typed at any cover it erases
   everything at once, the Keystore keys first, so what is left can't be read even if the phone goes off halfway; the rest is finished at the next start. The cover stays as it was, and START works
   again on it. No photo, no wrong-try count, no backup, and the partner isn't told. "Erase everything" in Settings is the same erase, after the passphrase, for someone leaving.
@@ -99,7 +103,7 @@ decided: ask, don't assume.
   Fixed answers about danger and access are never read out by themselves, because that person may be in the room. Nothing is said during an SOS.
   **Not heard on a phone yet**: the file was tried with the same library on a computer only.
 
-**Not built yet:** recorded lines, and the security work still listed below.
+**Not built yet:** the security work still listed below.
 
 ## Code map
 
@@ -127,10 +131,10 @@ app/src/main/kotlin/app/pocketcalc/
 app/src/main/cpp/          JNI bridge to llama.cpp, for the older pet model; sealed.c, which takes sockets from the speech process
 app/src/main/assets/pet/   mochi.glb, art, pet_prompt.json (prompt, rules, built-in lines)
 app/src/main/assets/satella/   the solar system page (three.js); it shares assets/pet/mochi.glb
-app/src/debug/             Bunny lab: moves, moods and physics for testing
+app/src/debug/             Bunny lab: moves, moods and physics for testing; DemoCouple, which fills an unpaired debug space with an invented couple for pictures
 app/src/test/              unit tests, run on the computer
 app/src/androidTest/       model tests, run on a phone (LfmDeviceTest, LfmTalkDeviceTest, MindDeviceTest, PetSpeakerDeviceTest); MoveDeviceTest
-docs/  share/              guide, media, install instructions
+docs/  share/              guide, media, install instructions; the launch film's music and effects are Mixkit's: never commit those files by themselves
 pet/  pet_model/  neat _model/   source art, the pet's reference rules, the Blender model
 tools/                     phone test scripts and the older model's training code
   try_models.sh            downloads other models and runs the 32 talks on a phone
@@ -347,8 +351,25 @@ one reader who knew which model was which, so treat it as rough):
 - The tuned 1.7B is a real step up. It can still go wrong where it matters: it said a partner who may have lied was "not hiding anything", and called being defensive "the right answer".
 - Omni untuned often answers as the partner ("I'll bring the pretzels"). Tuned, that is mostly gone, but many answers make no sense.
 - Why they went wrong: 457 answers from nine couples, many of them cosy lines that fit any message ("X is allowed"), only 5 that admit not knowing.
-  The models learned to approve of everything. The answers were rewritten since (`data/couples/README.md`), and a new run (Kaggle `mochi-tuning-3`, 566 answers, started 31 December 2026) tunes
-  LFM2.5-VL-450M, LFM2.5-VL-1.6B and LFM3-VL-2B on them.
+  The models learned to approve of everything. The answers were rewritten since (`data/couples/README.md`) for the second run.
+
+**Tuning, second run** (Kaggle `mochi-tuning-3`, private, T4 x2, 31 December 2026, 566 answers to learn from; the second of four rounds was kept each time). The last four rows are from the converted
+LiteRT GPU files, on Kaggle's processor. "Fits" is one quick reading by someone who knew which model was which, so it is rough, and not strictly comparable with the table above:
+
+| | LFM2.5-VL-450M | LFM2.5-VL-1.6B | LFM3-VL-2B |
+|---|---:|---:|---:|
+| Time to tune | 29 min | 1 h 16 min | 3 h 6 min |
+| Loss on held-out couples, before / after | 3.38 / 2.74 | 2.95 / 2.45 | 3.17 / 2.41 |
+| Facts right before tuning, of 42 | 10 | 27 | not known: its test printed nonsense in half precision |
+| Facts right after tuning, of 42 | 26 | 33 | 32 |
+| The first 36 of them (first run's 450M: 20) | 23 | 29 | 29 |
+| Answers that fit what was said, of 117 | about 33 | about 62 | about 63 |
+| Talks like an assistant, or cut off | 0 | 0 | 0 |
+
+- **None is ready for open conversation.** All three still tell people what they said or did when they didn't ("You told him..."), and repeat what the partner said about them when asked.
+- The 450M also said "It's not that bad at all" about cheating twice, and guessed "I don't think so" when asked whether a partner cheats. Such questions need a fixed answer or a better model.
+- The 1.6B is the best of the three for its size: it sees, gets as many facts as the 2B, and is 1.3 GB. It once said "You don't have to tell anyone yet" about savings spent in secret.
+- The tuned LFM3-1.7B of the first run (83 of 117, text only) still reads best. It has not been tuned on the rewritten answers. None of these has been tried on a phone.
 
 **An S25 paired with an emulator** (31 December 2026, over Tor): the request was answered in 20 s the first time, then in 1.5 to 2 s. Both confirmed the safety number, and one message from
 the emulator reached the S25 2.6 s after it was sent and was seen; one from the S25 arrived too. Calls, photos and voice messages weren't tried.
@@ -365,7 +386,7 @@ the emulator reached the S25 2.6 s after it was sent and was seen; one from the 
 - With both cameras over Tor the voice fell behind and broke up. Pictures now wait while the line is behind (`LineLag`, `VideoPace`). **Not measured since.**
 - Recording during a call: asked for, but not answered in time. Still not tried.
 
-**App:** 459 unit tests run, 0 failed, 10 skipped (without `MOCHI_TALK_DATA`). Setup, the solar system cover, tour, wrong code and secret code worked on the
+**App:** 460 unit tests run, 0 failed, 10 skipped (without `MOCHI_TALK_DATA`). Setup, the solar system cover, tour, wrong code and secret code worked on the
 phone. Pinch zoom was tried in a desktop browser only. Calls between
 two real phones have not been tried.
 
@@ -450,7 +471,7 @@ Things to know:
 
 Planned, except the built-in lines, the checks on her words, and what "What is built" lists.
 
-- **Voice:** Phonon speaks on small phones too (owner's decision, 31 December 2026), instead of Omni's own voice. Recorded lines are for moods,
+- **Voice:** Phonon speaks on small phones too (owner's decision, 31 December 2026), instead of Omni's own voice. No recorded lines for now (owner's decision, 31 December 2026); the idea was moods,
   greetings and goodbyes. The recordings are not in this repo: ask the owner. Match the voices so she is one character.
 - **Phones that can't run a model** use the built-in lines. The messenger must work fully without any AI download.
 - **Speed goals:** first response within 1 second on high-end phones and 4 seconds on low-end ones. Unproven. The current
@@ -536,8 +557,6 @@ Still to do:
 
 - A new signing key: the owner makes and keeps it.
 - After a move, the new phone has no activation of its own: it stays paired, but pairing again there needs its own download.
-- Replace pairing keys after pairing: today the same prekeys stay for good.
-- Require stronger passphrases than 8 characters. It matters most for backups, which can be guessed at on a computer.
 - **The disguise fools someone looking at the screen, not someone looking in Android's settings:** a calculator that may use the camera, microphone,
   location, nearby devices and SMS and takes over 1 GB with its models. The notes cover explains those best (a notes app may take photos, record and lock itself); the calculator worst. Anyone who opens the APK finds Tor and Mochi in it.
 - Not tested: network traffic (nothing outside Tor except direct calls and the models' download), pairing, chat and calls between two real phones, and anything with the vault open.

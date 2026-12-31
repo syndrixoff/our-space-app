@@ -90,7 +90,12 @@ class Vault(private val file: File, private val device: Sealer, private val cost
         private const val SALT_SIZE = 16
         private const val KEY_AAD = "pc-vault-key-v1"
         private const val FILE_AAD = "pc-vault-file-v1"
-        const val MIN_PASSPHRASE = 8
+        /** Asked of new passphrases only: an older, shorter one still opens its vault. */
+        const val MIN_PASSPHRASE = 12
+        private const val MIN_DIFFERENT = 6
+
+        /** What people try first, as it reads without spaces, signs and capitals. */
+        private val COMMON = listOf("password", "passphrase", "qwerty", "asdfgh", "zxcvbn", "abcdef", "iloveyou", "letmein", "welcome", "ourspace", "123456", "654321")
 
         /**
          * Keyboards can type the same Tamil (or accented) text as different code-point sequences;
@@ -100,13 +105,32 @@ class Vault(private val file: File, private val device: Sealer, private val cost
 
         /** Why [passphrase] can't be used, or null if it's fine. */
         fun problem(passphrase: String): String? {
-            val length = normalize(passphrase).codePointCount(0, normalize(passphrase).length)
+            val normal = normalize(passphrase)
+            val length = normal.codePointCount(0, normal.length)
+            val plain = normal.lowercase().filter { it.isLetterOrDigit() }
+            // What is left once the usual words are taken out has to be worth something by itself.
+            val own = COMMON.fold(plain) { left, word -> left.replace(word, "") }
             return when {
                 length < MIN_PASSPHRASE -> "Use at least $MIN_PASSPHRASE characters."
                 passphrase.all { it.isDigit() } -> "Use letters or words, not only numbers."
                 passphrase.isBlank() -> "Use letters or words."
+                normal.codePoints().distinct().count() < MIN_DIFFERENT || isRepeated(plain) -> "That repeats too much. Try a few different words."
+                own.length < plain.length && own.length < MIN_DIFFERENT -> "That's one of the first things someone would try."
                 else -> null
             }
         }
+
+        /** For the hearts shown while one is chosen: 0 nothing yet, 1 not enough, 2 usable, 3 good, 4 very good. */
+        fun strength(passphrase: String): Int {
+            if (passphrase.isEmpty()) return 0
+            if (problem(passphrase) != null) return 1
+            val length = normalize(passphrase).let { it.codePointCount(0, it.length) }
+            val words = passphrase.trim().split(Regex("\\s+")).size
+            return if (length >= 20 && words >= 4 || length >= 28) 4 else if (length >= 16) 3 else 2
+        }
+
+        /** The same few letters over and over ("abcdabcdabcd"). */
+        private fun isRepeated(text: String): Boolean =
+            (1..text.length / 2).any { size -> text.length % size == 0 && text.chunked(size).distinct().size == 1 }
     }
 }

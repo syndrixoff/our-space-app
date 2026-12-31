@@ -490,6 +490,7 @@ Unknown types are acknowledged and ignored, so an older app doesn't choke on a n
   it). A copy of the file is useless off the phone, and the phone is useless without the passphrase.
 - **Quick Lock**: leaving the app keeps the key in memory, so the code is enough. **Full Lock** (from Settings, a
   restart, or too many wrong codes) wipes it.
+- **At least 12 characters**, 6 of them different, and none of the best-known passwords. Older, shorter passphrases keep working.
 - **Throttled guessing**: after 3 wrong passphrases, each try waits twice as long as the one before, up to 5 minutes.
   The wait is measured on uptime, so changing the clock or restarting the phone doesn't skip it.
 - **Backups** (`data/Backup.kt`): a 16-byte salt and an SQLCipher database keyed by Argon2id (64 MiB, 6 passes) over
@@ -508,7 +509,8 @@ Unknown types are acknowledged and ignored, so an older app doesn't choke on a n
   carries. One request at a time: a second phone can't slip in over the first.
 - The invite carries the onion address, an Ed25519 device key, the Signal identity and two prekeys: a signed EC
   prekey and a **Kyber-1024** post-quantum prekey. The device key signs the whole invite, and the identity signs
-  each prekey.
+  each prekey. Once used for pairing, both prekeys are replaced; the old ones are deleted a week later, so a late first
+  message can still be read.
 - Both people compare a **60-digit safety number**. Nothing can be sent until it's confirmed. If the partner's identity
   key ever changes, sending stops again until the number is checked again.
 

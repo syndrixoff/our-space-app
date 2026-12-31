@@ -21,7 +21,7 @@ signed with another key, and Android won't install this one over it.
 
 It opens as a calculator, and nothing on it says otherwise. **Type `123456` and press `=` to start the setup.** That works only
 until you have set your own code. Then follow the steps: choose the secret code that opens your space, and a
-passphrase, then a fingerprint if you want one, and what the app looks like from outside. Don't forget the passphrase:
+passphrase of at least 12 characters (a few words are easiest), then a fingerprint if you want one, and what the app looks like from outside. Don't forget the passphrase:
 nobody can recover it, and the fingerprint doesn't replace it everywhere.
 
 Then the app checks your download once, over Tor. Stay online and keep the screen open: it can take a few minutes.

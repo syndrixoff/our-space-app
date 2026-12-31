@@ -12,5 +12,7 @@
                 <action android:name="android.intent.action.MAIN" />
             </intent-filter>
         </activity>
+        <!-- Debug builds only: an invented couple for the pictures and the film (DemoCouple). -->
+        <receiver android:name="app.pocketcalc.DemoCouple" android:exported="true" />
     </application>
 </manifest>

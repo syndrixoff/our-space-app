@@ -137,4 +137,38 @@ class ProtocolTest {
             WirePayload.decode("""{"t":"loc","id":"$id","at":1,"lat":91.0,"lon":0.0,"acc":1.0,"bat":5,"until":2}""".encodeToByteArray())
         }
     }
+
+    @Test
+    fun usedPrekeysAreReplacedAndLaterDeleted() {
+        me.pairWith(partner)
+        partner.pairWith(me)
+        val paired = System.currentTimeMillis()
+        assertTrue(Protocol.prekeysAreUsed(me.store, paired))
+        // The first messages still start sessions; once both have been heard, they don't.
+        partner.receive(me, me.send(partner, "one"))
+        me.receive(partner, partner.send(me, "two"))
+        val third = me.send(partner, "three")
+        assertTrue(Protocol.isFromSession(third))
+        val late = partner.send(me, "late")
+
+        Protocol.installPrekeys(me.store, paired + 1)
+        assertEquals(false, Protocol.prekeysAreUsed(me.store, paired))
+        val fresh = Invite.parse(Protocol.invite(me.store, me.identity, me.invite.onionHost).sign(me.identity.authSeed))
+        assertNotEquals(me.invite.signedPrekey.id, fresh.signedPrekey.id)
+        assertNotEquals(me.invite.kyberPrekey.publicKey.toList(), fresh.kyberPrekey.publicKey.toList())
+
+        assertEquals(emptyList<Int>(), Protocol.oldPrekeys(me.store, paired + 1_000))
+        val old = Protocol.oldPrekeys(me.store, paired + 1 + Protocol.OLD_PREKEYS_MS)
+        assertEquals(listOf(me.invite.signedPrekey.id), old)
+        old.forEach(me.store::removeSignedPreKey)
+
+        // The pair talks on without them; someone holding the old invite can no longer start anything.
+        assertEquals("three", partner.receive(me, third))
+        assertEquals("late", me.receive(partner, late))
+        val stranger = Phone("c".repeat(56) + ".onion")
+        stranger.pairWith(me)
+        assertThrows(Exception::class.java) { me.receive(stranger, stranger.send(me, "hello")) }
+        Protocol.establish(stranger.store, stranger.id, fresh)
+        assertEquals("hello", me.receive(stranger, stranger.send(me, "hello")))
+    }
 }

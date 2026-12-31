@@ -120,6 +120,14 @@ class SignalStore(private val db: SQLiteDatabase) : SignalProtocolStore {
 
     override fun loadKyberPreKeys(): List<KyberPreKeyRecord> = blobs("SELECT record FROM signal_kyber_prekeys").map { KyberPreKeyRecord(it) }
     override fun storeKyberPreKey(id: Int, record: KyberPreKeyRecord) = put("signal_kyber_prekeys", id, record.serialize())
+
+    /** Both halves of prekey [id], and the note of who used it. */
+    fun removePrekeys(id: Int) {
+        removeSignedPreKey(id)
+        db.execSQL("DELETE FROM signal_kyber_prekeys WHERE id = ?", arrayOf<Any>(id))
+        db.execSQL("DELETE FROM signal_kyber_used WHERE prekey_id = ?", arrayOf<Any>(id))
+    }
+
     override fun containsKyberPreKey(id: Int) = blob("SELECT record FROM signal_kyber_prekeys WHERE id = ?", "$id") != null
 
     /** The invite's Kyber key is a last-resort key, used by every new session: a reused base key with it is a replay. */

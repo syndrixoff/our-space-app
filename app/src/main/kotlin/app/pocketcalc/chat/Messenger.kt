@@ -1458,6 +1458,7 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
                         db.execSQL("UPDATE messages SET status = 'delivered' WHERE uid = ? AND from_me = 1", arrayOf<Any>(payload.id))
                 }
                 db.execSQL("INSERT INTO seen_envelopes(envelope_id, seen_at) VALUES(?, ?)", arrayOf<Any>(envelopeId, System.currentTimeMillis()))
+                if (Protocol.isFromSession(ciphertext)) renewPrekeys()
             }
             db.setTransactionSuccessful()
         } catch (undecryptable: Exception) {
@@ -1539,6 +1540,13 @@ class Messenger(private val context: Context, store: MessageStore) : TorTranspor
             pinging = true
             runCatching { pinger.scheduleWithFixedDelay(::keepWarm, PING_SECONDS, PING_SECONDS, TimeUnit.SECONDS) }
         }
+    }
+
+    /** The keys a pairing was made with are replaced once it works both ways, and deleted a week later ([Protocol.oldPrekeys]). */
+    private fun renewPrekeys() {
+        val pairedAt = db.rawQuery("SELECT paired_at FROM partner WHERE singleton = 1", arrayOf<String>()).use { if (it.moveToFirst()) it.getLong(0) else return }
+        if (Protocol.prekeysAreUsed(signal, pairedAt)) Protocol.installPrekeys(signal)
+        Protocol.oldPrekeys(signal).forEach(signal::removePrekeys)
     }
 
     private fun loadOrCreateIdentity(): Identity {

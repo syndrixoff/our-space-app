@@ -38,7 +38,8 @@ class Identity(val keyPair: IdentityKeyPair, val registrationId: Int, val device
  * a partner's invite, Double Ratchet encryption, and the 60-digit safety number.
  */
 object Protocol {
-    private const val PREKEY_ID = 1
+    /** How long replaced prekeys are kept, for messages that were already on their way with them. */
+    const val OLD_PREKEYS_MS = 7 * 24 * 60 * 60_000L
     private const val SIGNAL_DEVICE = 1
 
     fun address(deviceId: UUID) = SignalProtocolAddress(deviceId.toString(), SIGNAL_DEVICE)
@@ -46,20 +47,40 @@ object Protocol {
     fun newIdentity(): Identity =
         Identity(IdentityKeyPair.generate(), 1 + SecureRandom().nextInt(0x3FFF_FFFE), UUID.randomUUID(), Ed25519.generateSeed())
 
-    /** Creates the signed and Kyber prekeys the invite publishes. Call once, after the identity is stored. */
-    fun installPrekeys(store: SignalProtocolStore) {
+    /**
+     * Creates the signed and Kyber prekeys the invite publishes, after any that are there: the newest pair is the one
+     * invites carry. Call once the identity is stored, and again when a pairing has used them ([prekeysAreUsed]).
+     */
+    fun installPrekeys(store: SignalProtocolStore, now: Long = System.currentTimeMillis()) {
         val identity = store.identityKeyPair
-        val now = System.currentTimeMillis()
+        val id = (store.loadSignedPreKeys().maxOfOrNull { it.id } ?: 0) + 1
         val signed = ECKeyPair.generate()
-        store.storeSignedPreKey(PREKEY_ID, SignedPreKeyRecord(PREKEY_ID, now, signed, identity.privateKey.calculateSignature(signed.publicKey.serialize())))
+        store.storeSignedPreKey(id, SignedPreKeyRecord(id, now, signed, identity.privateKey.calculateSignature(signed.publicKey.serialize())))
         val kyber = KEMKeyPair.generate(KEMKeyType.KYBER_1024)
-        store.storeKyberPreKey(PREKEY_ID, KyberPreKeyRecord(PREKEY_ID, now, kyber, identity.privateKey.calculateSignature(kyber.publicKey.serialize())))
+        store.storeKyberPreKey(id, KyberPreKeyRecord(id, now, kyber, identity.privateKey.calculateSignature(kyber.publicKey.serialize())))
     }
+
+    /**
+     * Whether the only prekeys here are the ones the pairing at [pairedAt] was made with. Whoever has recorded the first
+     * messages and gets hold of them later could read those, so they have to go once both phones have a session.
+     */
+    fun prekeysAreUsed(store: SignalProtocolStore, pairedAt: Long): Boolean =
+        store.loadSignedPreKeys().singleOrNull()?.let { it.timestamp <= pairedAt } == true
+
+    /** The prekeys that were replaced long enough ago to delete. */
+    fun oldPrekeys(store: SignalProtocolStore, now: Long = System.currentTimeMillis()): List<Int> {
+        val all = store.loadSignedPreKeys()
+        val newest = all.maxByOrNull { it.id } ?: return emptyList()
+        return if (now - newest.timestamp < OLD_PREKEYS_MS) emptyList() else all.map { it.id }.filter { it != newest.id }
+    }
+
+    /** An ordinary message, not one that starts a session: the partner has heard from us and needs our prekeys no more. */
+    fun isFromSession(envelope: ByteArray): Boolean = envelope.isNotEmpty() && envelope[0].toInt() == CiphertextMessage.WHISPER_TYPE
 
     /** This phone's invite: where to reach it and every key the partner must pin. */
     fun invite(store: SignalProtocolStore, identity: Identity, onionHost: String): Invite {
-        val signed = store.loadSignedPreKey(PREKEY_ID)
-        val kyber = store.loadKyberPreKey(PREKEY_ID)
+        val signed = store.loadSignedPreKeys().maxBy { it.id }
+        val kyber = store.loadKyberPreKey(signed.id)
         return Invite(
             onionHost = onionHost,
             deviceId = identity.deviceId,

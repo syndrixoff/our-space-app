@@ -44,7 +44,9 @@ import kotlinx.coroutines.withContext
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import app.pocketcalc.mind.Kit
+import app.pocketcalc.pet.Anim
 import app.pocketcalc.pet.BrainDownload
+import app.pocketcalc.pet.BunnyFace
 import app.pocketcalc.pet.BrainState
 import app.pocketcalc.disguise.Disguise
 import app.pocketcalc.disguise.SecretCode
@@ -56,6 +58,26 @@ import app.pocketcalc.disguise.SecretCode
  */
 @Composable
 fun SetupScreen(onFinished: (code: String, disguise: Disguise) -> Unit) {
+    val guide = remember { Guide() }
+    GuidedSetup(guide) { Steps(guide, onFinished) }
+}
+
+/** Where someone is in the setup: Mochi's room, how far along it is, and how she takes it. Runs once for each [step]. */
+@Composable
+private fun At(guide: Guide, step: String, progress: Float, room: Guide.Room = Guide.Room.STEP, face: BunnyFace = BunnyFace.HAPPY, anim: Anim? = null, says: String? = null) {
+    LaunchedEffect(step) {
+        guide.room = room
+        guide.progress = progress
+        guide.lookAway(false)
+        guide.feel(face)
+        anim?.let(guide::play)
+        guide.say(says)
+    }
+}
+
+@Composable
+private fun Steps(guide: Guide, onFinished: (code: String, disguise: Disguise) -> Unit) {
+    var begun by remember { mutableStateOf(false) }
     // Plain remember, not rememberSaveable: the code must never be written into saved instance state.
     var chosenCode by remember { mutableStateOf<String?>(null) }
     var vaultReady by remember { mutableStateOf(Session.isUnlocked) }
@@ -69,23 +91,37 @@ fun SetupScreen(onFinished: (code: String, disguise: Disguise) -> Unit) {
     var askedModels by remember { mutableStateOf(false) }
     val code = chosenCode
     val chosen = disguise
-    if (code == null) {
+    if (!begun) {
+        At(guide, "hello", 0f, Guide.Room.WELCOME)
+        SecurePage("Hi, I'm Mochi.", "I look after a little space for two, hidden inside an ordinary app. Let's make yours.") {
+            PrimaryButton("Start", Modifier.fillMaxWidth()) { begun = true }
+            Text("No account. No phone number.", color = Palette.TextDim, fontSize = 14.sp)
+        }
+    } else if (code == null) {
+        At(guide, "code", 0.12f, says = "I won't look!")
         CodeStep(onCodeChosen = { chosenCode = it })
     } else if (!vaultReady) {
+        At(guide, "passphrase", 0.3f)
         // The app was closed halfway through an earlier setup, after the passphrase: the vault is there already.
         if (remember { Session.vaultExists(context) }) UnlockScreen(onUnlocked = { vaultReady = true })
         else CreatePassphraseScreen(migrating = false, onCreated = { vaultReady = true })
     } else if (!askedFinger && remember { Finger.possible(context) }) {
+        At(guide, "finger", 0.45f, face = BunnyFace.LOVING)
         FingerStep(onDone = { askedFinger = true })
     } else if (!settled) {
+        At(guide, "move", 0.55f, anim = Anim.LOOK_AROUND)
         MoveStep(onNew = { settled = true }, onMoved = { moved = true; settled = true })
     } else if (chosen != null && !askedModels && remember { Kit.missing(context).isNotEmpty() }) {
+        At(guide, "models", 0.8f, face = BunnyFace.EXCITED, anim = Anim.HEART_EYES)
         ModelsStep(onDone = { askedModels = true })
     } else if (chosen != null) {
+        At(guide, "tutorial", 0.88f, anim = Anim.BOUNCE)
         Tutorial(chosen, finger = remember { Finger.isOn(context) }, moved, onDone = { onFinished(code, chosen) })
     } else if (sky) {
+        At(guide, "sky", 0.72f, Guide.Room.NONE)
         SkySetupScreen(onDone = { disguise = Disguise.SATELLA }, onBack = { sky = false })
     } else {
+        At(guide, "disguise", 0.68f, face = BunnyFace.PLAYFUL, anim = Anim.HIDE, says = "Hide and seek!")
         DisguiseStep(onChosen = { if (it == Disguise.SATELLA) sky = true else disguise = it })
     }
 }
@@ -209,6 +245,11 @@ private fun Tutorial(disguise: Disguise, finger: Boolean, moved: Boolean, onDone
     val all = remember { lessons(disguise, finger, moved) }
     var at by remember { mutableIntStateOf(0) }
     val lesson = all[at]
+    val guide = LocalGuide.current
+    LaunchedEffect(at) {
+        guide?.progress = 0.88f + 0.12f * at / all.lastIndex
+        if (at > 0) guide?.play(if (at == all.lastIndex) Anim.JUMP else Anim.NUZZLE)
+    }
     // A new page each time, so its parts come in again.
     key(at) {
         SecurePage(lesson.title, lesson.text, icon = lesson.icon) {
@@ -222,27 +263,41 @@ private fun Tutorial(disguise: Disguise, finger: Boolean, moved: Boolean, onDone
 
 @Composable
 private fun CodeStep(onCodeChosen: (String) -> Unit) {
+    val guide = LocalGuide.current
     var code by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf("") }
+    var repeating by remember { mutableStateOf(false) }
+    val matches = repeating && confirm == code
     val error = when {
+        repeating -> if (confirm.length >= code.length && !matches) "The codes don't match." else null
         code == SecretCode.START -> "That one only starts the setup. Choose another."
-        code.isNotEmpty() && !SecretCode.isValid(code) -> "Use ${SecretCode.MIN_LENGTH}–${SecretCode.MAX_LENGTH} digits."
-        confirm.isNotEmpty() && confirm != code -> "The codes don't match."
+        code.length >= SecretCode.MIN_LENGTH && !SecretCode.isValid(code) -> "Use ${SecretCode.MIN_LENGTH}–${SecretCode.MAX_LENGTH} digits."
         else -> null
     }
-
-    SecurePage(
-        "Choose your secret code",
-        "It opens your private space from the disguise you pick next. Everyone else just sees an ordinary app.",
-        icon = AppIcons.Keypad,
-    ) {
-        Field(error = code.isNotEmpty() && !SecretCode.canChoose(code), info = "a good code" to "Avoid birthdays and anniversaries: they're the first things someone would try.") {
-            PrivateTextField(value = code, onValueChange = { code = it }, hint = "Secret code", numericSecret = true, modifier = Modifier.fillMaxWidth())
+    LaunchedEffect(code.isNotEmpty(), matches) { guide?.lookAway(code.isNotEmpty() && !matches) }
+    LaunchedEffect(matches) {
+        if (matches) {
+            guide?.play(Anim.JUMP)
+            guide?.say("They match!")
         }
-        Field(error = confirm.isNotEmpty() && confirm != code) {
-            PrivateTextField(value = confirm, onValueChange = { confirm = it }, hint = "Repeat code", numericSecret = true, modifier = Modifier.fillMaxWidth())
+    }
+    key(repeating) {
+        if (!repeating) SecurePage(
+            "Choose your secret code",
+            "It opens your private space from the disguise you pick next. Everyone else just sees an ordinary app.",
+            icon = AppIcons.Keypad,
+        ) {
+            Field(error = error != null, info = "a good code" to "Avoid birthdays and anniversaries: they're the first things someone would try.") {
+                PrivateTextField(value = code, onValueChange = { code = it; guide?.heard() }, hint = "${SecretCode.MIN_LENGTH} to ${SecretCode.MAX_LENGTH} digits", numericSecret = true, modifier = Modifier.fillMaxWidth())
+            }
+            FormMessage(error)
+            PrimaryButton("Next", Modifier.fillMaxWidth(), enabled = SecretCode.canChoose(code)) { repeating = true }
+        } else SecurePage("Type it once more", "Just to be sure.", onBack = { repeating = false; confirm = "" }, icon = AppIcons.Keypad) {
+            Field(error = error != null) {
+                PrivateTextField(value = confirm, onValueChange = { confirm = it; guide?.heard() }, hint = "Repeat code", numericSecret = true, modifier = Modifier.fillMaxWidth())
+            }
+            FormMessage(error)
+            PrimaryButton("Set code", Modifier.fillMaxWidth(), enabled = matches) { onCodeChosen(code) }
         }
-        FormMessage(error)
-        PrimaryButton("Set code", Modifier.fillMaxWidth(), enabled = SecretCode.canChoose(code) && code == confirm) { onCodeChosen(code) }
     }
 }

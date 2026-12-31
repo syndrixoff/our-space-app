@@ -7,6 +7,7 @@ import app.pocketcalc.crypto.Sealer
 import java.io.File
 import java.nio.file.Files
 import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
@@ -77,6 +78,13 @@ class VaultTest {
     @Test
     fun weakPassphrasesAreRejected() {
         assertNotNull(Vault.problem("short"))
+        assertNotNull(Vault.problem("elevenchars"))
+        assertEquals(listOf(0, 1, 2, 3, 4), listOf("", "short", "kadal karai s", "kadal karai sunset", "our password is a purple giraffe").map(Vault::strength))
+        assertNotNull(Vault.problem("aaaaaaaaaaaaaaaa"))
+        assertNotNull(Vault.problem("sunsetsunsetsunset"))
+        assertNotNull(Vault.problem("Password 123456"))
+        assertNotNull(Vault.problem("I love you 1234"))
+        assertNull(Vault.problem("our password is a purple giraffe"))
         assertNotNull(Vault.problem("1234567890"))
         assertNotNull(Vault.problem("        "))
         assertNull(Vault.problem("kadal karai sunset"))

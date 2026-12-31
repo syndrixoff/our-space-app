@@ -24,32 +24,47 @@ There is no message server. Two phones pair once, then talk to each other over T
 > [!WARNING]
 > This is an early test version and nobody outside has checked its security yet. Do not trust it with anything that must stay secret. In an emergency, call 112 first.
 
-## See it in 40 seconds
+## See it in a minute
 
 <p align="center">
-  <a href="docs/media/launch.mp4"><img src="docs/media/launch-preview.webp" alt="Launch film: a calculator, the code that opens it, and the space behind it" width="300"></a>
+  <a href="docs/media/launch.mp4"><img src="docs/media/launch-preview.webp" alt="Launch film: a calculator, the code that opens it, and the space behind it" width="100%"></a>
   <br>
-  <sub><a href="docs/media/launch.mp4">Watch it with sound</a></sub>
+  <sub><a href="docs/media/launch.mp4"><b>Watch it with sound</b></a>. Music: "Uplifting Bass" by Lily J. Music and sound effects from <a href="https://mixkit.co/license/">Mixkit</a>, under its free licences. The voice is computer-made.</sub>
 </p>
 
 ## What is inside
 
 <table>
   <tr>
-    <td width="25%"><img src="docs/media/chat.webp" alt="Chat screen with messages, a voice note and a seen time"></td>
-    <td width="25%"><img src="docs/media/us.webp" alt="The Us screen with days together, a daily question and moods"></td>
+    <td width="25%"><img src="docs/media/chat.webp" alt="Chat screen with messages, a photo, a voice note and seen times"></td>
+    <td width="25%"><img src="docs/media/us.webp" alt="The Us screen with moods, the next date and the days left"></td>
     <td width="25%"><img src="docs/media/mochi.webp" alt="Mochi, a white bunny with a teal scarf, in her room"></td>
-    <td width="25%"><img src="docs/media/map.webp" alt="Map screen with both people and a one hour sharing timer"></td>
+    <td width="25%"><img src="docs/media/map.webp" alt="Map screen with the partner's place and the distance between them"></td>
   </tr>
   <tr valign="top">
-    <td><b>Talk, only you two</b><br>Messages, photos, voice notes and voice calls, encrypted from phone to phone.</td>
+    <td><b>Talk, only you two</b><br>Messages, photos, voice notes, voice and video calls, encrypted from phone to phone.</td>
     <td><b>A place for both of you</b><br>A question a day, moods, notes, and letters that open on the day you choose.</td>
     <td><b>Raise Mochi together</b><br>Feed her, play with her, and hide a note with her for the other to find.</td>
     <td><b>Share your location</b><br>You start it, you choose how long, and it stops by itself.</td>
   </tr>
 </table>
 
-<sub>The pictures are the app's own design screens, with made-up names and messages.</sub>
+<table>
+  <tr>
+    <td width="25%"><img src="docs/media/calculator.webp" alt="The calculator cover"></td>
+    <td width="25%"><img src="docs/media/notes.webp" alt="The notes cover with ordinary notes"></td>
+    <td width="25%"><img src="docs/media/satella.webp" alt="The solar system cover"></td>
+    <td width="25%"><img src="docs/media/setup.webp" alt="Setup: Mochi hides her eyes while a passphrase is typed"></td>
+  </tr>
+  <tr valign="top">
+    <td><b>A calculator</b><br>It really calculates. Your code and <code>=</code> open the space.</td>
+    <td><b>Or a notebook</b><br>With notes of its own. A note titled with the code opens the space.</td>
+    <td><b>Or a solar system</b><br>Planets move as they really do. A sleeping bunny keeps the way in.</td>
+    <td><b>Mochi helps you start</b><br>She walks you through setup and closes her eyes for the passphrase.</td>
+  </tr>
+</table>
+
+<sub>Screenshots of the app itself, with an invented couple.</sub>
 
 ## Get the app
 

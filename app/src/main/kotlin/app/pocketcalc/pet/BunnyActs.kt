@@ -393,6 +393,22 @@ internal object BunnyActs {
         out[Ch.BLUSH] = 0.4f
     }
 
+    /** Not looking: both paws over her shut eyes, head bowed, ears low, swaying a little as she waits. */
+    fun cover(s: Float, out: FloatArray) {
+        out[Ch.ARM_UP_L] = 1f
+        out[Ch.ARM_UP_R] = 1f
+        out[Ch.ARM_L] = -10f
+        out[Ch.ARM_R] = -10f
+        out[Ch.EYES_SHUT] = 1f
+        out[Ch.HEAD_NOD] = 8f
+        out[Ch.EAR_L] = 26f
+        out[Ch.EAR_R] = 26f
+        out[Ch.SQUASH] = -0.05f
+        out[Ch.HEAD_TILT] = 4f * sin(TAU * 0.28f * s)
+        out[Ch.TILT] = 1.5f * sin(TAU * 0.28f * s + 0.6f)
+        out[Ch.BLUSH] = 0.3f
+    }
+
     /** The face she wears while idling this way, or null for her own. */
     fun face(idle: Idle): BunnyFace? = when (idle) {
         Idle.NAP -> BunnyFace.SLEEPY

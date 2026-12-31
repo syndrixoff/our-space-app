@@ -7,6 +7,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -18,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import android.os.SystemClock
 import android.provider.Settings
+import app.pocketcalc.pet.Anim
 import app.pocketcalc.data.Finger
 import app.pocketcalc.data.Session
 import app.pocketcalc.data.ThrottleStore
@@ -72,37 +74,53 @@ fun CreatePassphraseScreen(migrating: Boolean, onCreated: () -> Unit) {
     var confirm by remember { mutableStateOf("") }
     var working by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
-    val problem = when {
-        passphrase.isNotEmpty() -> Vault.problem(passphrase) ?: if (confirm.isNotEmpty() && confirm != passphrase) "The passphrases don't match." else null
-        else -> null
+    val guide = LocalGuide.current
+    var repeating by remember { mutableStateOf(false) }
+    val problem = if (passphrase.isEmpty()) null else Vault.problem(passphrase)
+    val matches = passphrase.isNotEmpty() && confirm == passphrase
+    LaunchedEffect(passphrase.isNotEmpty(), repeating, working, matches) { guide?.lookAway(!working && !matches && (passphrase.isNotEmpty() || repeating)) }
+    LaunchedEffect(repeating) { guide?.say(if (repeating) "Still not looking!" else "I won't look!") }
+    LaunchedEffect(matches) {
+        if (matches && repeating) {
+            guide?.play(Anim.JUMP)
+            guide?.say("They match!")
+        }
     }
+    LaunchedEffect(working) { if (working) guide?.play(Anim.DANCE) }
 
-    SecurePage(
-        if (migrating) "Add a passphrase" else "Choose a passphrase",
-        if (migrating) "Your messages will also need it after your phone restarts. Nothing is lost." else
-            "It encrypts everything here. You type it only after a restart or a full lock; the rest of the time your code is enough.",
-    ) {
-        Field(error = problem != null, info = "a good passphrase" to "A short sentence is easier to remember than a word, and harder to guess.") {
-            PrivateTextField(value = passphrase, onValueChange = { passphrase = it }, hint = "Passphrase", textSecret = true, modifier = Modifier.fillMaxWidth())
-        }
-        Field(error = confirm.isNotEmpty() && confirm != passphrase) {
-            PrivateTextField(value = confirm, onValueChange = { confirm = it }, hint = "Repeat passphrase", textSecret = true, modifier = Modifier.fillMaxWidth())
-        }
-        FormMessage(problem ?: failure)
-        Warn("If you forget it, no one can recover your messages.")
-        if (working) {
-            Working("Securing your vault…")
-        } else {
-            PrimaryButton(
-                if (migrating) "Protect" else "Create vault",
-                Modifier.fillMaxWidth(),
-                enabled = passphrase.isNotEmpty() && problem == null && confirm == passphrase,
-            ) {
-                working = true
-                scope.launch {
-                    val created = withContext(Dispatchers.Default) { runCatching { Session.create(context, passphrase) }.isSuccess }
-                    working = false
-                    if (created) onCreated() else failure = "Couldn't create the vault. Try again."
+    key(repeating) {
+        if (!repeating) SecurePage(
+            if (migrating) "Add a passphrase" else "Choose a passphrase",
+            if (migrating) "Your messages will also need it after your phone restarts. Nothing is lost." else
+                "It encrypts everything here. You only need it after a restart or a full lock.",
+        ) {
+            Field(error = problem != null && passphrase.length >= Vault.MIN_PASSPHRASE, info = "a good passphrase" to "A short sentence is easier to remember than a word, and harder to guess. At least ${Vault.MIN_PASSPHRASE} characters.") {
+                PrivateTextField(value = passphrase, onValueChange = { passphrase = it; guide?.heard() }, hint = "Passphrase", textSecret = true, modifier = Modifier.fillMaxWidth())
+            }
+            val strength = Vault.strength(passphrase)
+            Hearts(strength, listOf("Try four words", "Keep going", "Good enough", "Strong", "Very strong")[strength])
+            // While it is only too short, the hearts say so already.
+            FormMessage(problem?.takeIf { passphrase.length >= Vault.MIN_PASSPHRASE })
+            PrimaryButton("Next", Modifier.fillMaxWidth(), enabled = passphrase.isNotEmpty() && problem == null) { repeating = true }
+        } else SecurePage(
+            "Type it once more", "So a slip of the finger can't lock you out.",
+            onBack = { if (!working) { repeating = false; confirm = "" } },
+        ) {
+            Field(error = confirm.length >= passphrase.length && !matches) {
+                PrivateTextField(value = confirm, onValueChange = { confirm = it; guide?.heard() }, hint = "Repeat passphrase", textSecret = true, enabled = !working, modifier = Modifier.fillMaxWidth())
+            }
+            FormMessage(if (confirm.length >= passphrase.length && !matches) "The passphrases don't match." else failure)
+            Warn("If you forget it, no one can recover your messages.")
+            if (working) {
+                Working("Securing your vault…")
+            } else {
+                PrimaryButton(if (migrating) "Protect" else "Create vault", Modifier.fillMaxWidth(), enabled = matches && problem == null) {
+                    working = true
+                    scope.launch {
+                        val created = withContext(Dispatchers.Default) { runCatching { Session.create(context, passphrase) }.isSuccess }
+                        working = false
+                        if (created) onCreated() else failure = "Couldn't create the vault. Try again."
+                    }
                 }
             }
         }

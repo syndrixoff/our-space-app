@@ -110,6 +110,12 @@ private fun MoveHere(onMoved: () -> Unit, onBack: () -> Unit) {
     val move = remember { MoveIn(context) }
     val state by move.state.collectAsState()
     DisposableEffect(Unit) { onDispose { move.close() } }
+    // The code to scan needs the room more than she does.
+    val guide = LocalGuide.current
+    DisposableEffect(guide) {
+        guide?.room = Guide.Room.SMALL
+        onDispose { guide?.room = Guide.Room.STEP }
+    }
     fun begin() {
         scope.launch(Dispatchers.IO) { move.start() }
     }
